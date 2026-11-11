@@ -46,8 +46,18 @@ jobs:
           Get-Content (Join-Path $env:LOCALAPPDATA 'PCRemote\agent.log') | Select-Object -Last 15
           if (-not $s.tunnel) { throw 'tunnel did not come up' }
           $ok = $false
-          foreach ($i in 1..10) {
-            try { if ((Invoke-WebRequest "$($s.tunnel)/health" -TimeoutSec 15).Content -eq 'ok') { $ok = $true; break } } catch { Start-Sleep 3 }
+          $hostName = ([uri]$s.tunnel).Host
+          foreach ($i in 1..30) {
+            try {
+              $r = Invoke-WebRequest "$($s.tunnel)/health" -TimeoutSec 15
+              if ("$($r.Content)".Trim() -eq 'ok') { $ok = $true; "answered after try $i"; break }
+              "try ${i}: unexpected reply $($r.StatusCode)"
+            } catch {
+              "try ${i}: $($_.Exception.Message)"
+              if ($i % 5 -eq 1) { try { "public DNS: " + ((Resolve-DnsName $hostName -Server 1.1.1.1 -ErrorAction Stop | Select-Object -First 1).IPAddress) } catch { "public DNS: not yet" } }
+              Clear-DnsClientCache
+              Start-Sleep 4
+            }
           }
           "reachable through the internet tunnel: $ok"
           if (-not $s.announced) { throw 'presence was not published' }

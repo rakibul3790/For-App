@@ -169,7 +169,7 @@ func tunnelWatch(cmd *exec.Cmd, dead chan struct{}) {
 			res.Body.Close()
 			fails = 0
 		}
-		if fails >= 2 {
+		if fails >= 3 {
 			log.Printf("tunnel not responding, restarting")
 			cmd.Process.Kill()
 			return
