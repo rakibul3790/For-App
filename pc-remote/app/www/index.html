@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0b0e15">
+<title>PC Remote</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ───────────── pairing ───────────── -->
+<section id="v-pair" class="view" hidden>
+  <div class="pair-wrap">
+    <div class="brand"><img src="icons/icon.svg" alt="" width="64" height="64"></div>
+    <h1>PC Remote</h1>
+    <p class="lead">মোবাইল থেকে আপনার পিসি দেখুন ও নিয়ন্ত্রণ করুন</p>
+
+    <ol class="steps">
+      <li><b>পিসিতে</b> <code>pc-remote.exe</code> চালান। একটি পাতা খুলবে যেখানে QR কোড ও ১৬ অক্ষরের কোড থাকবে।</li>
+      <li>নিচের বোতাম দিয়ে সেই QR স্ক্যান করুন, অথবা কোডটি লিখুন।</li>
+    </ol>
+
+    <button id="scanBtn" class="btn primary big" type="button"><span data-i="qr"></span>QR কোড স্ক্যান করুন</button>
+    <div class="or"><span>অথবা কোড লিখুন</span></div>
+    <input id="codeInput" class="code-input" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" aria-label="জোড়া লাগানোর কোড">
+    <button id="pairBtn" class="btn" type="button" disabled>যুক্ত করুন</button>
+    <p id="pairErr" class="err" hidden></p>
+  </div>
+</section>
+
+<!-- ───────────── QR scanner ───────────── -->
+<section id="v-scan" class="view full" hidden>
+  <video id="scanVideo" playsinline muted></video>
+  <div class="scan-frame"></div>
+  <p class="scan-hint">পিসির পর্দায় দেখানো QR কোডটি ফ্রেমের ভেতরে আনুন</p>
+  <button id="scanClose" class="fab-close" type="button" aria-label="বন্ধ করুন"><span data-i="x"></span></button>
+</section>
+
+<!-- ───────────── home ───────────── -->
+<section id="v-home" class="view" hidden>
+  <header class="top">
+    <div class="pc">
+      <div id="pcName" class="pc-name">—</div>
+      <div id="status" class="status"><i></i><span>সংযোগ হচ্ছে…</span></div>
+    </div>
+    <button id="settingsBtn" class="icon-btn" type="button" aria-label="সেটিংস"><span data-i="gear"></span></button>
+  </header>
+
+  <div id="offline" class="offline card" hidden>
+    <div class="off-ic"><span data-i="pcoff"></span></div>
+    <h2 id="offTitle">পিসি পাওয়া যাচ্ছে না</h2>
+    <p id="offText">পিসি বন্ধ থাকতে পারে, অথবা ইন্টারনেটে যুক্ত নেই।</p>
+    <button id="retryBtn" class="btn primary" type="button">আবার চেষ্টা করুন</button>
+  </div>
+
+  <div id="online" hidden>
+    <button id="heroBtn" class="hero" type="button">
+      <canvas id="thumb" width="640" height="360"></canvas>
+      <span class="hero-cta"><span data-i="cursor"></span>স্ক্রিন দেখুন ও নিয়ন্ত্রণ করুন</span>
+    </button>
+
+    <div class="stats">
+      <div class="stat"><span>CPU</span><b id="stCpu">—</b><i class="bar"><u id="barCpu"></u></i></div>
+      <div class="stat"><span>RAM</span><b id="stRam">—</b><i class="bar"><u id="barRam"></u></i></div>
+      <div class="stat"><span id="stThirdLabel">চালু আছে</span><b id="stThird">—</b></div>
+    </div>
+
+    <h3>পাওয়ার</h3>
+    <div class="grid5">
+      <button class="tile" data-power="lock" type="button"><span data-i="lock"></span>লক</button>
+      <button class="tile" data-power="screenoff" type="button"><span data-i="moon"></span>স্ক্রিন বন্ধ</button>
+      <button class="tile" data-power="sleep" type="button"><span data-i="sleep"></span>স্লিপ</button>
+      <button class="tile warn" data-power="restart" type="button"><span data-i="restart"></span>রিস্টার্ট</button>
+      <button class="tile danger" data-power="shutdown" type="button"><span data-i="power"></span>বন্ধ</button>
+    </div>
+
+    <h3>শব্দ ও মিডিয়া</h3>
+    <div class="media card">
+      <button data-key="voldown" type="button" aria-label="শব্দ কমান"><span data-i="volminus"></span></button>
+      <button data-key="volmute" type="button" aria-label="মিউট"><span data-i="mute"></span></button>
+      <button data-key="volup" type="button" aria-label="শব্দ বাড়ান"><span data-i="volplus"></span></button>
+      <i class="vsep"></i>
+      <button data-key="mediaprev" type="button" aria-label="আগেরটি"><span data-i="prev"></span></button>
+      <button data-key="mediaplay" type="button" aria-label="চালু/বিরতি"><span data-i="play"></span></button>
+      <button data-key="medianext" type="button" aria-label="পরেরটি"><span data-i="next"></span></button>
+    </div>
+
+    <h3>টুল</h3>
+    <div class="list card">
+      <button data-go="files" type="button"><span class="li-ic c1" data-i="folder"></span><span><b>ফাইল</b><small>পিসির ফাইল দেখুন, নামান বা পাঠান</small></span><span data-i="chev"></span></button>
+      <button data-go="clip" type="button"><span class="li-ic c2" data-i="clip"></span><span><b>ক্লিপবোর্ড</b><small>লেখা কপি-পেস্ট আদান-প্রদান</small></span><span data-i="chev"></span></button>
+      <button data-go="procs" type="button"><span class="li-ic c3" data-i="apps"></span><span><b>চলমান প্রোগ্রাম</b><small>কী চলছে দেখুন, বন্ধ করুন</small></span><span data-i="chev"></span></button>
+      <button data-go="term" type="button"><span class="li-ic c4" data-i="term"></span><span><b>কমান্ড</b><small>পিসিতে কমান্ড চালান</small></span><span data-i="chev"></span></button>
+    </div>
+    <p id="osLine" class="os-line"></p>
+  </div>
+</section>
+
+<!-- ───────────── remote screen ───────────── -->
+<section id="v-screen" class="view full" hidden>
+  <div id="stage">
+    <canvas id="screen"></canvas>
+    <div id="cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 3l14 8-6 1.5 3.5 6.5-2.6 1.4L10.5 14 6 18z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+    <div id="scrLoading" class="scr-loading"><div class="spin"></div><p>স্ক্রিন আনা হচ্ছে…</p></div>
+    <div id="fps" class="fps"></div>
+    <div id="hint" class="hint" hidden></div>
+  </div>
+  <div id="keysPanel" class="keys" hidden>
+    <div class="krow">
+      <button class="k mod" data-mod="ctrl" type="button">Ctrl</button><button class="k mod" data-mod="alt" type="button">Alt</button><button class="k mod" data-mod="shift" type="button">Shift</button><button class="k mod" data-mod="win" type="button">Win</button>
+      <button class="k" data-k="escape" type="button">Esc</button><button class="k" data-k="tab" type="button">Tab</button><button class="k" data-k="enter" type="button">Enter</button><button class="k" data-k="backspace" type="button">⌫</button><button class="k" data-k="delete" type="button">Del</button>
+      <button class="k" data-k="left" type="button">←</button><button class="k" data-k="up" type="button">↑</button><button class="k" data-k="down" type="button">↓</button><button class="k" data-k="right" type="button">→</button>
+      <button class="k" data-k="home" type="button">Home</button><button class="k" data-k="end" type="button">End</button><button class="k" data-k="pageup" type="button">PgUp</button><button class="k" data-k="pagedown" type="button">PgDn</button>
+      <button class="k" data-k="f2" type="button">F2</button><button class="k" data-k="f5" type="button">F5</button><button class="k" data-k="f11" type="button">F11</button><button class="k" data-k="printscreen" type="button">PrtSc</button>
+    </div>
+    <div class="krow">
+      <button class="k s" data-combo="ctrl+c" type="button">কপি</button><button class="k s" data-combo="ctrl+v" type="button">পেস্ট</button><button class="k s" data-combo="ctrl+x" type="button">কাট</button><button class="k s" data-combo="ctrl+z" type="button">আনডু</button><button class="k s" data-combo="ctrl+a" type="button">সব সিলেক্ট</button><button class="k s" data-combo="ctrl+s" type="button">সেভ</button>
+      <button class="k s" data-combo="alt+tab" type="button">Alt+Tab</button><button class="k s" data-combo="win+d" type="button">ডেস্কটপ</button><button class="k s" data-combo="win+e" type="button">ফাইল এক্সপ্লোরার</button><button class="k s" data-combo="win" type="button">স্টার্ট মেনু</button><button class="k s" data-combo="alt+f4" type="button">জানালা বন্ধ</button><button class="k s" data-combo="ctrl+shift+escape" type="button">টাস্ক ম্যানেজার</button>
+    </div>
+  </div>
+  <nav id="scrBar" class="scr-bar">
+    <button id="scrBack" type="button" aria-label="ফিরে যান"><span data-i="back"></span></button>
+    <button id="kbBtn" type="button"><span data-i="kb"></span><small>কিবোর্ড</small></button>
+    <button id="keysBtn" type="button"><span data-i="keys"></span><small>বিশেষ কী</small></button>
+    <button id="modeBtn" type="button"><span data-i="touch"></span><small id="modeLbl">টাচ</small></button>
+    <button id="rclickBtn" type="button"><span data-i="rclick"></span><small>রাইট ক্লিক</small></button>
+    <button id="moreBtn" type="button"><span data-i="dots"></span><small>আরও</small></button>
+  </nav>
+  <textarea id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="পিসিতে টাইপ করুন"></textarea>
+</section>
+
+<!-- ───────────── files ───────────── -->
+<section id="v-files" class="view page" hidden>
+  <header class="top"><button class="icon-btn" data-back type="button" aria-label="ফিরে যান"><span data-i="back"></span></button><h2>ফাইল</h2>
+    <button id="upBtn" class="icon-btn" type="button" aria-label="পিসিতে ফাইল পাঠান" disabled><span data-i="upload"></span></button></header>
+  <div id="crumbs" class="crumbs"></div>
+  <div id="fileList" class="flist"></div>
+  <input id="upInput" type="file" multiple hidden>
+</section>
+
+<!-- ───────────── clipboard ───────────── -->
+<section id="v-clip" class="view page" hidden>
+  <header class="top"><button class="icon-btn" data-back type="button" aria-label="ফিরে যান"><span data-i="back"></span></button><h2>ক্লিপবোর্ড</h2><span class="sp"></span></header>
+  <div class="pad">
+    <h3>পিসির ক্লিপবোর্ডে যা আছে</h3>
+    <div id="clipPc" class="clip-box muted">…</div>
+    <div class="row2"><button id="clipRefresh" class="btn" type="button">আবার আনুন</button><button id="clipCopy" class="btn primary" type="button">মোবাইলে কপি করুন</button></div>
+    <h3>পিসিতে পাঠান</h3>
+    <textarea id="clipText" class="ta" rows="5" placeholder="এখানে লিখুন বা পেস্ট করুন…"></textarea>
+    <button id="clipSend" class="btn primary" type="button">পিসির ক্লিপবোর্ডে পাঠান</button>
+  </div>
+</section>
+
+<!-- ───────────── processes ───────────── -->
+<section id="v-procs" class="view page" hidden>
+  <header class="top"><button class="icon-btn" data-back type="button" aria-label="ফিরে যান"><span data-i="back"></span></button><h2>চলমান প্রোগ্রাম</h2>
+    <button id="procRefresh" class="icon-btn" type="button" aria-label="আবার আনুন"><span data-i="restart"></span></button></header>
+  <div class="pad tight"><input id="procSearch" class="search" type="search" placeholder="নাম দিয়ে খুঁজুন…"></div>
+  <div id="procList" class="flist"></div>
+</section>
+
+<!-- ───────────── terminal ───────────── -->
+<section id="v-term" class="view page" hidden>
+  <header class="top"><button class="icon-btn" data-back type="button" aria-label="ফিরে যান"><span data-i="back"></span></button><h2>কমান্ড</h2><span class="sp"></span></header>
+  <pre id="termOut" class="term-out"><span class="muted">পিসিতে যেকোনো কমান্ড চালান, যেমন: ipconfig, dir, tasklist
+প্রতিটি কমান্ড সর্বোচ্চ ৩০ সেকেন্ড চলবে।</span>
+</pre>
+  <form id="termForm" class="term-in"><span>&gt;</span><input id="termCmd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="কমান্ড লিখুন" enterkeyhint="send"><button class="icon-btn" type="submit" aria-label="চালান"><span data-i="send"></span></button></form>
+</section>
+
+<!-- ───────────── settings ───────────── -->
+<section id="v-settings" class="view page" hidden>
+  <header class="top"><button class="icon-btn" data-back type="button" aria-label="ফিরে যান"><span data-i="back"></span></button><h2>সেটিংস</h2><span class="sp"></span></header>
+  <div class="pad">
+    <div class="card set">
+      <label class="set-row"><span><b>পিসি চালু হলে জানাও</b><small>পিসি চালু হয়ে ইন্টারনেটে এলে নোটিফিকেশন আসবে</small></span><span class="switch"><input id="setNotify" type="checkbox"><i></i></span></label>
+      <button id="setBattery" class="set-row" type="button" hidden><span><b>ব্যাটারি সাশ্রয় থেকে বাদ দিন</b><small>নোটিফিকেশন দেরিতে এলে এটি চালু করুন</small></span><span data-i="chev"></span></button>
+    </div>
+    <div class="card set">
+      <div class="set-row"><span><b>স্ক্রিনের মান</b><small>কম মান = দ্রুত, কম ডাটা</small></span>
+        <select id="setQuality"><option value="auto">স্বয়ংক্রিয়</option><option value="low">সাশ্রয়ী</option><option value="mid">স্বাভাবিক</option><option value="high">ধারালো</option></select></div>
+    </div>
+    <div class="card set">
+      <div class="set-row"><span><b id="setPcName">—</b><small id="setPcVia">—</small></span></div>
+      <button id="unpairBtn" class="set-row danger-t" type="button"><span><b>এই পিসি সরিয়ে দিন</b><small>অন্য পিসি যুক্ত করতে বা নতুন কোড দিতে</small></span></button>
+    </div>
+    <p class="os-line">PC Remote 1.0 · সংযোগ দুই প্রান্তে এনক্রিপ্টেড</p>
+  </div>
+</section>
+
+<div id="xfer" class="xfer" hidden><div><b id="xferName"></b><small id="xferPct"></small></div><i class="bar"><u id="xferBar"></u></i><button id="xferCancel" class="icon-btn" type="button" aria-label="বাতিল"><span data-i="x"></span></button></div>
+<div id="modal" class="modal" hidden><div class="modal-card"><h2 id="mTitle"></h2><p id="mText"></p><div id="mBody"></div><div class="modal-btns"><button id="mCancel" class="btn" type="button">বাতিল</button><button id="mOk" class="btn primary" type="button">ঠিক আছে</button></div></div></div>
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

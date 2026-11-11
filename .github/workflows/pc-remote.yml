@@ -1,0 +1,107 @@
+name: PC Remote - build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pc-remote/**'
+      - '.github/workflows/pc-remote.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  agent:
+    name: Windows program
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: pc-remote/agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: pc-remote/agent/go.sum
+      - name: Test on real Windows (screen, mouse, clipboard, files)
+        run: go test -tags smoke -run Smoke -v .
+      - name: Build pc-remote.exe
+        run: go build -ldflags "-H windowsgui -s -w" -o pc-remote.exe .
+      - name: Live check (internet tunnel and presence)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'pcr'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          Start-Process .\pc-remote.exe -ArgumentList '--no-install','--background'
+          $s = $null
+          foreach ($i in 1..45) {
+            Start-Sleep 2
+            try { $s = Invoke-RestMethod 'http://127.0.0.1:47601/api/state' } catch { continue }
+            if ($s.tunnel -and $s.announced) { break }
+          }
+          if (-not $s) { Get-Content (Join-Path $env:LOCALAPPDATA 'PCRemote\agent.log') -ErrorAction SilentlyContinue; throw 'program did not start' }
+          "lan=$($s.lan -join ',') tunnelStatus=$($s.tunnelStatus) tunnel=$([bool]$s.tunnel) announced=$($s.announced)"
+          Get-Content (Join-Path $env:LOCALAPPDATA 'PCRemote\agent.log') | Select-Object -Last 15
+          if (-not $s.tunnel) { throw 'tunnel did not come up' }
+          $ok = $false
+          foreach ($i in 1..10) {
+            try { if ((Invoke-WebRequest "$($s.tunnel)/health" -TimeoutSec 15).Content -eq 'ok') { $ok = $true; break } } catch { Start-Sleep 3 }
+          }
+          "reachable through the internet tunnel: $ok"
+          if (-not $s.announced) { throw 'presence was not published' }
+          if (-not $ok) { throw 'tunnel address did not answer' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-remote-windows
+          path: pc-remote/agent/pc-remote.exe
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pc-remote/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pc-remote/app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install dependencies and build web assets
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Generate launcher icons
+        continue-on-error: true
+        run: npx --yes @capacitor/assets@4 generate --android --iconBackgroundColor '#141926' --iconBackgroundColorDark '#141926'
+      - name: Build debug APK
+        working-directory: pc-remote/app/android
+        run: ./gradlew assembleDebug --no-daemon
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk pc-remote.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-remote-android
+          path: pc-remote/app/pc-remote.apk
+
+  release:
+    name: Publish
+    needs: [agent, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete pc-remote-latest --yes --cleanup-tag || true
+          gh release create pc-remote-latest pc-remote.apk pc-remote.exe --target "$GITHUB_SHA" --title "PC Remote (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. pc-remote.exe = run on the Windows PC. pc-remote.apk = install on the Android phone."

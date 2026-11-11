@@ -1,0 +1,332 @@
+package main
+
+import (
+	"crypto/hmac"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+var upgrader = websocket.Upgrader{
+	ReadBufferSize:  64 << 10,
+	WriteBufferSize: 256 << 10,
+	CheckOrigin:     func(r *http.Request) bool { return true }, // every connection must pass the key handshake
+}
+
+type M = map[string]any
+
+type session struct {
+	ws      *websocket.Conn
+	wmu     sync.Mutex
+	out, in *sealer
+	remote  string
+	via     string
+	done    chan struct{}
+	once    sync.Once
+
+	stream  *streamer
+	upMu    sync.Mutex
+	uploads map[string]*upload
+	dlMu    sync.Mutex
+	dls     map[string]chan bool
+}
+
+var (
+	sessMu   sync.Mutex
+	sessions = map[*session]bool{}
+	failMu   sync.Mutex
+	fails    = map[string][]time.Time{}
+)
+
+func sessionCount() int { sessMu.Lock(); defer sessMu.Unlock(); return len(sessions) }
+
+func clientIP(r *http.Request) (ip, via string) {
+	if v := r.Header.Get("Cf-Connecting-Ip"); v != "" {
+		return v, "remote"
+	}
+	host := r.RemoteAddr
+	if i := strings.LastIndex(host, ":"); i > 0 {
+		host = host[:i]
+	}
+	return host, "lan"
+}
+
+func tooManyFails(ip string) bool {
+	failMu.Lock()
+	defer failMu.Unlock()
+	cut := time.Now().Add(-5 * time.Minute)
+	keep := fails[ip][:0]
+	for _, t := range fails[ip] {
+		if t.After(cut) {
+			keep = append(keep, t)
+		}
+	}
+	fails[ip] = keep
+	return len(keep) >= 8
+}
+
+func noteFail(ip string) { failMu.Lock(); fails[ip] = append(fails[ip], time.Now()); failMu.Unlock() }
+
+func handleWS(w http.ResponseWriter, r *http.Request) {
+	ip, via := clientIP(r)
+	if tooManyFails(ip) {
+		http.Error(w, "too many attempts", http.StatusTooManyRequests)
+		return
+	}
+	ws, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	ws.SetReadLimit(8 << 20)
+
+	k := deriveKeys(cfg.get().Code)
+	nonce := randHex(16)
+	ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	if err := ws.WriteJSON(M{"t": "hello", "v": 1, "nonce": nonce, "name": cfg.get().Name}); err != nil {
+		return
+	}
+	ws.SetReadDeadline(time.Now().Add(15 * time.Second))
+	var auth struct{ T, Cnonce, Mac string }
+	if err := ws.ReadJSON(&auth); err != nil {
+		return
+	}
+	want := mac(k.auth, "c|"+nonce+"|"+auth.Cnonce)
+	got, _ := hex.DecodeString(auth.Mac)
+	if len(auth.Cnonce) < 16 || !hmac.Equal(want, got) {
+		noteFail(ip)
+		time.Sleep(time.Second)
+		ws.WriteJSON(M{"t": "fail"})
+		return
+	}
+	ws.WriteJSON(M{"t": "ok", "mac": hex.EncodeToString(mac(k.auth, "s|"+nonce+"|"+auth.Cnonce))})
+	ws.SetReadDeadline(time.Time{})
+	ws.SetWriteDeadline(time.Time{})
+
+	sk := k.sessionKey(nonce, auth.Cnonce)
+	s := &session{ws: ws, out: newSealer(sk, 1), in: newSealer(sk, 2), remote: ip, via: via,
+		done: make(chan struct{}), uploads: map[string]*upload{}, dls: map[string]chan bool{}}
+	sessMu.Lock()
+	sessions[s] = true
+	sessMu.Unlock()
+	log.Printf("phone connected (%s, %s)", via, ip)
+	defer func() {
+		s.close()
+		sessMu.Lock()
+		delete(sessions, s)
+		sessMu.Unlock()
+		log.Printf("phone disconnected (%s)", ip)
+	}()
+
+	for {
+		ws.SetReadDeadline(time.Now().Add(90 * time.Second)) // the phone pings every 20 s
+		mt, data, err := ws.ReadMessage()
+		if err != nil {
+			return
+		}
+		if mt != websocket.BinaryMessage {
+			continue
+		}
+		plain, err := s.in.open(data)
+		if err != nil || len(plain) < 4 {
+			return
+		}
+		ml := int(binary.BigEndian.Uint32(plain))
+		if ml > len(plain)-4 {
+			return
+		}
+		var meta M
+		if json.Unmarshal(plain[4:4+ml], &meta) != nil {
+			return
+		}
+		s.dispatch(meta, plain[4+ml:])
+	}
+}
+
+func (s *session) close() {
+	s.once.Do(func() {
+		close(s.done)
+		s.ws.Close()
+		if s.stream != nil {
+			s.stream.stop()
+		}
+		s.upMu.Lock()
+		for _, u := range s.uploads {
+			u.abort()
+		}
+		s.upMu.Unlock()
+	})
+}
+
+func (s *session) send(meta M, payload []byte) error {
+	mj, _ := json.Marshal(meta)
+	buf := make([]byte, 4+len(mj)+len(payload))
+	binary.BigEndian.PutUint32(buf, uint32(len(mj)))
+	copy(buf[4:], mj)
+	copy(buf[4+len(mj):], payload)
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	s.ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	err := s.ws.WriteMessage(websocket.BinaryMessage, s.out.seal(buf))
+	if err != nil {
+		go s.close()
+	}
+	return err
+}
+
+func (s *session) reply(req M, res M, err error) {
+	id, ok := req["id"]
+	if !ok {
+		return
+	}
+	if res == nil {
+		res = M{}
+	}
+	res["re"] = id
+	if err != nil {
+		res["ok"] = false
+		res["err"] = err.Error()
+	} else {
+		res["ok"] = true
+	}
+	s.send(res, nil)
+}
+
+func str(m M, k string) string  { v, _ := m[k].(string); return v }
+func num(m M, k string) float64 { v, _ := m[k].(float64); return v }
+func boolv(m M, k string) bool  { v, _ := m[k].(bool); return v }
+func strs(m M, k string) []string {
+	var out []string
+	if a, ok := m[k].([]any); ok {
+		for _, v := range a {
+			if s, ok := v.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+var inputMu sync.Mutex
+var lastInput atomic.Int64
+
+func (s *session) dispatch(m M, payload []byte) {
+	switch str(m, "t") {
+	case "ping":
+		s.reply(m, M{"now": time.Now().UnixMilli()}, nil)
+	case "info":
+		s.reply(m, M{"info": getSysInfo(), "version": version, "autostart": autostartEnabled()}, nil)
+
+	case "screen":
+		if s.stream != nil {
+			s.stream.stop()
+			s.stream = nil
+		}
+		if boolv(m, "on") {
+			s.stream = startStream(s, int(num(m, "display")), int(num(m, "maxW")), int(num(m, "q")))
+		}
+		s.reply(m, nil, nil)
+	case "ack":
+		if s.stream != nil {
+			s.stream.ack()
+		}
+
+	case "m":
+		inputMu.Lock()
+		s.mouse(m)
+		inputMu.Unlock()
+	case "key":
+		inputMu.Lock()
+		tapKey(str(m, "k"), strs(m, "mods"))
+		inputMu.Unlock()
+	case "text":
+		inputMu.Lock()
+		typeText(str(m, "s"))
+		inputMu.Unlock()
+
+	case "power":
+		a := str(m, "a")
+		s.reply(m, nil, nil) // answer first: the connection may drop
+		go func() { time.Sleep(300 * time.Millisecond); power(a) }()
+	case "clip.get":
+		txt, err := clipGet()
+		s.reply(m, M{"text": txt}, err)
+	case "clip.set":
+		s.reply(m, nil, clipSet(str(m, "text")))
+	case "ps":
+		go func() { p, err := listProcs(); s.reply(m, M{"procs": p}, err) }()
+	case "kill":
+		go func() { s.reply(m, nil, killProc(int(num(m, "pid")), str(m, "name"))) }()
+	case "run":
+		go func() {
+			out, code, err := runCommand(str(m, "cmd"), str(m, "cwd"))
+			s.reply(m, M{"out": out, "code": code}, err)
+		}()
+
+	case "ls":
+		go func() { res, err := listDir(str(m, "path")); s.reply(m, res, err) }()
+	case "dl":
+		go s.download(m)
+	case "dl.ack":
+		s.dlMu.Lock()
+		if c := s.dls[str(m, "dl")]; c != nil {
+			select {
+			case c <- !boolv(m, "cancel"):
+			default:
+			}
+		}
+		s.dlMu.Unlock()
+	case "ul.start":
+		s.reply(m, nil, s.uploadStart(m))
+	case "ul.chunk":
+		s.reply(m, nil, s.uploadChunk(m, payload))
+	case "ul.cancel":
+		s.uploadCancel(str(m, "ul"))
+	default:
+		s.reply(m, nil, errors.New("unknown request"))
+	}
+}
+
+func (s *session) mouse(m M) {
+	lastInput.Store(time.Now().UnixMilli())
+	switch str(m, "a") {
+	case "move":
+		ds := displays()
+		d := int(num(m, "display"))
+		if d < 0 || d >= len(ds) {
+			d = 0
+		}
+		if len(ds) == 0 {
+			return
+		}
+		b := ds[d]
+		mouseMove(b.X+int(num(m, "x")*float64(b.W)), b.Y+int(num(m, "y")*float64(b.H)))
+	case "rel":
+		x, y := cursorPos()
+		mouseMove(x+int(num(m, "dx")), y+int(num(m, "dy")))
+	case "down":
+		mouseButton(str(m, "b"), true)
+	case "up":
+		mouseButton(str(m, "b"), false)
+	case "click":
+		n := int(num(m, "n"))
+		if n < 1 {
+			n = 1
+		}
+		for i := 0; i < n; i++ {
+			mouseButton(str(m, "b"), true)
+			mouseButton(str(m, "b"), false)
+		}
+	case "wheel":
+		mouseWheel(int(num(m, "dy")), int(num(m, "dx")))
+	}
+}
