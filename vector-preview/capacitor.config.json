@@ -1,0 +1,6 @@
+{
+  "appId": "com.rakib.vectorpreview",
+  "appName": "Vector Preview",
+  "webDir": "www",
+  "android": { "backgroundColor": "#101216" }
+}

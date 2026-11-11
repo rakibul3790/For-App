@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#101216">
+<title>Vector Preview</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="home" class="screen">
+  <header class="home-head">
+    <img src="icons/icon.svg" alt="" width="40" height="40">
+    <div>
+      <h1>Vector Preview</h1>
+      <p>SVG · EPS · AI · PDF ফাইল দেখুন</p>
+    </div>
+  </header>
+
+  <button id="openBtn" class="open-card" type="button">
+    <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <strong>ফাইল খুলুন</strong>
+    <span>এক বা একাধিক ফাইল বেছে নিন</span>
+    <span class="chips"><i class="k-svg">SVG</i><i class="k-eps">EPS</i><i class="k-ai">AI</i><i class="k-pdf">PDF</i><i class="k-img">PNG/JPG</i></span>
+  </button>
+  <input id="fileInput" type="file" multiple hidden>
+
+  <section id="recentSec" hidden>
+    <div class="sec-head">
+      <h2>সাম্প্রতিক ফাইল</h2>
+      <button id="clearBtn" class="link" type="button">সব মুছুন</button>
+    </div>
+    <div id="recent" class="grid"></div>
+  </section>
+
+  <p class="foot">ফাইল আপনার ফোনেই থাকে — কোথাও আপলোড হয় না।</p>
+</main>
+
+<section id="viewer" class="screen" hidden>
+  <div id="stage">
+    <div id="paper"></div>
+    <canvas id="base"></canvas>
+    <canvas id="detail"></canvas>
+  </div>
+
+  <header id="topbar" class="bar">
+    <button id="backBtn" class="icon" type="button" aria-label="ফিরে যান">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="title">
+      <span id="badge" class="badge"></span>
+      <span id="fname"></span>
+    </div>
+    <button id="infoBtn" class="icon" type="button" aria-label="তথ্য">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+    </button>
+  </header>
+
+  <footer id="bottombar" class="bar">
+    <div id="pager" hidden>
+      <button id="prevBtn" class="icon" type="button" aria-label="আগের পৃষ্ঠা"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="pageBtn" class="pill" type="button"></button>
+      <button id="nextBtn" class="icon" type="button" aria-label="পরের পৃষ্ঠা"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <div class="tools">
+      <button id="zoomOutBtn" class="icon" type="button" aria-label="ছোট করুন"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+      <button id="fitBtn" class="pill" type="button" aria-label="স্ক্রিনে ফিট করুন">100%</button>
+      <button id="zoomInBtn" class="icon" type="button" aria-label="বড় করুন"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+      <span class="sep"></span>
+      <button id="bgBtn" class="icon" type="button" aria-label="ব্যাকগ্রাউন্ড বদলান"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16" /></svg></button>
+      <button id="saveBtn" class="icon" type="button" aria-label="PNG হিসেবে সেভ করুন"><svg viewBox="0 0 24 24"><path d="M12 4v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg></button>
+    </div>
+  </footer>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <div class="sheet-head"><h2>ফাইলের তথ্য</h2><button id="sheetClose" class="icon" type="button" aria-label="বন্ধ করুন"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <dl id="infoList"></dl>
+    </div>
+  </div>
+</section>
+
+<div id="loading" hidden><div class="spin"></div><p id="loadingText"></p></div>
+<div id="toast" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
