@@ -50,6 +50,31 @@ public class HostPlugin extends Plugin {
         ContextCompat.startForegroundService(ctx, i);
     }
 
+    /** Colours the system bars to match the app's light or dark theme. */
+    @PluginMethod
+    public void theme(PluginCall call) {
+        final boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", true));
+        final int color;
+        try {
+            color = android.graphics.Color.parseColor(call.getString("color", "#08090b"));
+        } catch (Exception e) {
+            call.reject("bad color");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                android.view.Window w = getActivity().getWindow();
+                w.getDecorView().setBackgroundColor(color);
+                w.setStatusBarColor(color);
+                w.setNavigationBarColor(color);
+                androidx.core.view.WindowInsetsControllerCompat c = androidx.core.view.WindowCompat.getInsetsController(w, w.getDecorView());
+                c.setAppearanceLightStatusBars(!dark);
+                c.setAppearanceLightNavigationBars(!dark);
+            } catch (Exception ignored) {}
+        });
+        call.resolve();
+    }
+
     @PluginMethod
     public void status(PluginCall call) {
         Context ctx = getContext();

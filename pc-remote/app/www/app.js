@@ -148,6 +148,8 @@ function applyTheme(animate) {
     document.querySelector('meta[name=theme-color]').content = next === 'light' ? '#f4f4f1' : '#08090b';
     $('themeBtn').innerHTML = icon(next === 'dark' ? 'sun' : 'moon');
     segSet($('themeSeg'), ['system', 'light', 'dark'].indexOf(pref));
+    const H = plugin('Host');
+    if (H) H.theme({ dark: next === 'dark', color: next === 'light' ? '#f4f4f1' : '#08090b' }).catch(() => {});
   };
   if (animate && document.startViewTransition) document.startViewTransition(run); else run();
 }

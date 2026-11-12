@@ -16,12 +16,16 @@ adb shell settings put secure accessibility_enabled 1
 adb shell appops set $PKG PROJECT_MEDIA allow || true
 
 # 1) the normal app, to see the interface in a real Android WebView
+adb shell cmd uimode night yes || true
 adb shell am start -n $PKG/.MainActivity
-sleep 12
-shot app-1-home
-adb shell input tap 540 1300 || true
-sleep 3
-shot app-2-after-tap
+sleep 25
+shot app-1-home-dark
+adb shell input tap 540 1215 || true
+sleep 4
+shot app-2-add-device-dark
+adb shell cmd uimode night no || true
+sleep 4
+shot app-3-add-device-light
 adb shell am force-stop $PKG
 
 # 2) start sharing
@@ -54,7 +58,7 @@ adb logcat -d -s PCRemoteHost:V AndroidRuntime:E | tail -40 || true
 
 adb forward tcp:47700 tcp:47700
 cd pc-remote/agent
-PCR_HOST=127.0.0.1:47700 PCR_CODE=$CODE PCR_OUT="$OUT" go test -tags hosttest -run Host -v .
+PCR_HOST=127.0.0.1:47700 PCR_CODE=$CODE PCR_OUT="$OUT" go test -count=1 -tags hosttest -run Host -v .
 status=$?
 shot host-3-after-test
 adb logcat -d -s PCRemoteHost:V AndroidRuntime:E | tail -30 || true

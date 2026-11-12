@@ -3,5 +3,5 @@
   "appName": "PC Remote",
   "webDir": "www",
   "server": { "androidScheme": "http", "cleartext": true },
-  "android": { "backgroundColor": "#0e1118", "allowMixedContent": true }
+  "android": { "backgroundColor": "#08090b", "allowMixedContent": true }
 }
