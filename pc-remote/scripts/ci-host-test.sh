@@ -59,6 +59,7 @@ adb forward tcp:47700 tcp:47700
 status=$?
 adb logcat -d -s PCRemoteHost:V AndroidRuntime:E | tail -30 || true
 adb logcat -d -b crash | tail -30 || true
+adb logcat -d | grep -i -E "MediaProjection|HostService|ActivityManager.*pcremote|ForegroundService" | tail -40 || true
 
 # 4) pictures of the interface in a real Android WebView, dark and light
 adb shell cmd uimode night yes || true

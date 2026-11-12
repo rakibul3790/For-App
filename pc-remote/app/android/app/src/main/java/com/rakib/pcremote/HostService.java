@@ -133,6 +133,7 @@ public class HostService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+            Log.i(TAG, "stop requested");
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -150,6 +151,7 @@ public class HostService extends Service {
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
+                    Log.i(TAG, "Android ended the screen capture");
                     stopSelf();
                 }
             }, captureHandler);
@@ -190,6 +192,7 @@ public class HostService extends Service {
 
     @Override
     public void onDestroy() {
+        Log.i(TAG, "hosting stopped");
         running = false;
         clients.set(0);
         for (Session s : sessions) s.close();
