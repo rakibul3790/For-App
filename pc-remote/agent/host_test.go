@@ -120,6 +120,34 @@ func TestHost(t *testing.T) {
 	}
 	key("home")
 
+	// Tapping something reports its name (shown at the top of the main phone's screen).
+	label := ""
+	for _, x := range []float64{0.115, 0.36, 0.64, 0.885, 0.5} {
+		for _, y := range []float64{0.915, 0.80} {
+			if label != "" {
+				break
+			}
+			c.send(M{"t": "gs", "a": "down", "x": x, "y": y}, nil)
+			time.Sleep(60 * time.Millisecond)
+			c.send(M{"t": "gs", "a": "up", "x": x, "y": y}, nil)
+			c.id++
+			id := float64(c.id)
+			c.send(M{"t": "ping", "id": c.id}, nil)
+			c.until(func(m M) bool {
+				if m["t"] == "tap" {
+					label, _ = m["label"].(string)
+				}
+				return m["re"] == id
+			})
+			time.Sleep(1500 * time.Millisecond)
+			key("home")
+		}
+	}
+	t.Logf("tapped label: %q", label)
+	if label == "" {
+		t.Error("tapping icons never reported a name")
+	}
+
 	// Clipboard and files
 	c.request(M{"t": "clip.set", "text": "from the main phone ✓"}, nil)
 	ls := c.request(M{"t": "ls", "path": ""}, nil)

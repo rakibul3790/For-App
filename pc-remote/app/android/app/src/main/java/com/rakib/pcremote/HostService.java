@@ -98,6 +98,7 @@ public class HostService extends Service {
     private Thread announcer, relayThread;
     private volatile RelayClient relayClient;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.ExecutorService labelPool = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private final Object frameLock = new Object();
     private Bitmap latest;          // most recent screen picture
@@ -667,6 +668,8 @@ public class HostService extends Service {
         volatile long lastAck;
         volatile boolean resend;                   // a new stream starts by sending the current picture again
         Thread streamer;
+        float downX, downY;                         // where the current live touch started (pixels)
+        volatile java.util.concurrent.Future<String> downLabel;
         final ConcurrentHashMap<String, Upload> uploads = new ConcurrentHashMap<>();
         final ConcurrentHashMap<String, LinkedBlockingQueue<Boolean>> downloads = new ConcurrentHashMap<>();
 
@@ -715,9 +718,9 @@ public class HostService extends Service {
                     reply(m, new JSONObject().put("now", System.currentTimeMillis()), null);
                     break;
                 case "info":
-                    JSONArray caps = new JSONArray().put("screen").put("touch").put("nav").put("text").put("clipset").put("files").put("relay");
+                    JSONArray caps = new JSONArray().put("screen").put("touch").put("nav").put("text").put("clipset").put("files").put("relay").put("taplabel");
                     if (Build.VERSION.SDK_INT >= 26) caps.put("live");
-                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.0").put("caps", caps), null);
+                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.1").put("caps", caps), null);
                     break;
                 case "screen":
                     streaming = false;
@@ -735,12 +738,34 @@ public class HostService extends Service {
                     lastAck = SystemClock.elapsedRealtime();
                     synchronized (frameLock) { frameLock.notifyAll(); }
                     break;
-                case "g":
-                    Log.i(TAG, "gesture -> " + (control == null ? "control service is off" : String.valueOf(control.gesture(m.getJSONArray("strokes"), realW, realH))));
+                case "g": {
+                    JSONArray strokes = m.getJSONArray("strokes");
+                    if (control != null && strokes.length() == 1 && strokes.getJSONObject(0).getJSONArray("pts").length() == 1) {   // a tap
+                        JSONArray p = strokes.getJSONObject(0).getJSONArray("pts").getJSONArray(0);
+                        tapped(control.labelAt((int) (p.getDouble(0) * realW), (int) (p.getDouble(1) * realH), realW, realH));
+                    }
+                    Log.i(TAG, "gesture -> " + (control == null ? "control service is off" : String.valueOf(control.gesture(strokes, realW, realH))));
                     break;
-                case "gs":
-                    if (control != null) control.live(m.optString("a"), (float) m.optDouble("x", 0) * realW, (float) m.optDouble("y", 0) * realH, realW, realH);
+                }
+                case "gs": {
+                    if (control == null) break;
+                    final String a = m.optString("a");
+                    final float px = (float) m.optDouble("x", 0) * realW, py = (float) m.optDouble("y", 0) * realH;
+                    if ("down".equals(a)) {                  // look at what is under the finger before the touch changes the screen
+                        downX = px; downY = py;
+                        final ControlService cs = control;
+                        downLabel = labelPool.submit(() -> cs.labelAt((int) px, (int) py, realW, realH));
+                    }
+                    control.live(a, px, py, realW, realH);
+                    if ("up".equals(a) && downLabel != null) {
+                        java.util.concurrent.Future<String> f = downLabel;
+                        downLabel = null;
+                        if (Math.hypot(px - downX, py - downY) < Math.max(realW, realH) * 0.02) {      // it was a tap, not a swipe
+                            try { tapped(f.get(350, TimeUnit.MILLISECONDS)); } catch (Exception ignored) {}
+                        }
+                    }
                     break;
+                }
                 case "text":
                     if (control != null) control.type(m.optString("s"));
                     break;
@@ -793,6 +818,12 @@ public class HostService extends Service {
                 default:
                     reply(m, null, "not supported on a phone");
             }
+        }
+
+        /** Reports the name of the thing that was just tapped, so the main phone can show it. */
+        void tapped(String label) {
+            if (label == null || label.isEmpty()) return;
+            try { send(new JSONObject().put("t", "tap").put("label", label), null); } catch (Exception ignored) {}
         }
 
         void download(JSONObject m) {

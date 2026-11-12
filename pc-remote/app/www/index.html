@@ -153,6 +153,7 @@
       <div id="secTools">
         <h4>Tools</h4>
         <div class="list">
+          <button id="tabletBtn" data-cap="tablet" type="button"><span class="li-ic hi" data-i="brush"></span><span><b>Drawing tablet</b><small>Draw on the PC with your finger or a stylus</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="files" data-cap="files" type="button"><span class="li-ic" data-i="folder"></span><span><b>Files</b><small>Browse, download and send files</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="clip" data-cap="clipboard" type="button"><span class="li-ic" data-i="clip"></span><span><b>Clipboard</b><small>Copy text between devices</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="procs" data-cap="procs" type="button"><span class="li-ic" data-i="apps"></span><span><b>Running apps</b><small>See what is open and close it</small></span><span class="chev" data-i="chev"></span></button>
@@ -171,13 +172,17 @@
     <span id="net" class="net"><i></i><i></i><i></i><em id="netText"></em></span>
     <div id="echoKeys" class="echo-keys" aria-live="polite"></div>
   </header>
+  <div class="work">
+  <aside id="rail" class="rail" hidden></aside>
   <div id="stage">
     <canvas id="screen"></canvas>
+    <canvas id="ink"></canvas>
     <div id="cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 3l14 8-6 1.5 3.5 6.5-2.6 1.4L10.5 14 6 18z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
     <div id="ripples"></div>
     <div id="scrLoading" class="scr-loading"><div class="spin"></div><p>Getting the screen…</p></div>
     <div id="hint" class="hint" hidden></div>
     <button id="fsExit" class="fs-exit" type="button" aria-label="Show controls" hidden><span data-i="collapse"></span></button>
+  </div>
   </div>
   <div id="keysPanel" class="keys" hidden>
     <div class="krow">
@@ -291,7 +296,7 @@ Each command may run for up to 30 seconds.</span>
         <button id="setBattery" class="g-row" type="button"><span><b>Allow background activity</b><small>Turn this on if notifications arrive late</small></span><span class="chev" data-i="chev"></span></button>
       </div>
     </div>
-    <p class="fine">PC Remote 3.0 · End-to-end encrypted</p>
+    <p class="fine">PC Remote 3.1 · End-to-end encrypted</p>
   </div>
 </section>
 

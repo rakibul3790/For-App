@@ -80,6 +80,33 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("relative move wrong: %d,%d", x2, y2)
 	}
 
+	// drawing tablet: a pen stroke with pressure, then a mouse-style stroke, and a held key
+	rinfo := c.request(M{"t": "info"}, nil)
+	t.Logf("caps: %v (real pen input available: %v)", rinfo["caps"], penAvailable())
+	for _, ink := range []bool{true, false} {
+		c.send(M{"t": "pen", "a": "hover", "pts": [][]float64{{0.40, 0.40, 0}}, "display": 0, "ink": ink}, nil)
+		c.send(M{"t": "pen", "a": "down", "pts": [][]float64{{0.40, 0.40, 0.3}}, "display": 0, "ink": ink}, nil)
+		c.send(M{"t": "pen", "a": "move", "pts": [][]float64{{0.45, 0.42, 0.6}, {0.50, 0.45, 0.9}, {0.55, 0.50, 0.5}}, "display": 0, "ink": ink}, nil)
+		c.send(M{"t": "pen", "a": "up", "pts": [][]float64{{0.55, 0.50, 0}}, "display": 0, "ink": ink}, nil)
+		c.send(M{"t": "pen", "a": "out", "display": 0, "ink": ink}, nil)
+		c.request(M{"t": "ping"}, nil)
+		px, py := cursorPos()
+		ex, ey := ds[0].X+int(0.55*float64(ds[0].W-1)), ds[0].Y+int(0.50*float64(ds[0].H-1))
+		t.Logf("stroke (ink=%v): pointer ended at %d,%d (stroke ended at %d,%d)", ink, px, py, ex, ey)
+		if !ink && (abs(px-ex) > 3 || abs(py-ey) > 3) {
+			t.Fatal("mouse-style stroke did not end where it should")
+		}
+	}
+	if runtime.GOOS == "windows" && penAvailable() {
+		if !penInject(penHover, penPoint{ds[0].X + 50, ds[0].Y + 50, 0}, false, false) {
+			t.Error("Windows refused the pen input")
+		}
+		penInject(penOut, penPoint{ds[0].X + 50, ds[0].Y + 50, 0}, false, false)
+	}
+	c.send(M{"t": "kd", "k": "shift", "down": true}, nil)
+	c.send(M{"t": "kd", "k": "shift", "down": false}, nil)
+	c.request(M{"t": "ping"}, nil)
+
 	// clipboard, including non-Latin text
 	want := "PC Remote ✓ বাংলা লেখা"
 	c.request(M{"t": "clip.set", "text": want}, nil)

@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -62,10 +63,15 @@ const tunnelBinaryName = "pcr-cloudflared.exe"
 
 func deviceKind() string { return "pc" }
 func deviceCaps() []string {
-	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run"}
+	caps := []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet"}
+	if penAvailable() {
+		caps = append(caps, "ink")
+	}
+	return caps
 }
-func gesture(m M)     {} // touch gestures are only meaningful on a phone
-func gestureLive(m M) {}
+func gesture(m M)         {} // touch gestures are only meaningful on a phone
+func gestureLive(m M)     {}
+func tapLabel(m M) string { return "" }
 
 func platformInit() {
 	// Without this, Windows gives scaled ("virtual") coordinates on high-DPI screens
@@ -211,6 +217,124 @@ func vkFor(key string) (uint16, bool) {
 		}
 	}
 	return 0, false
+}
+
+// keyHold presses or releases a key and leaves it that way.
+func keyHold(key string, down bool) bool {
+	vk, ok := vkFor(key)
+	if !ok {
+		return false
+	}
+	keyUpDown(vk, down)
+	return true
+}
+
+/* ───────────────────────────────────────────── pen (Windows Ink) */
+
+var (
+	pCreateSyntheticPointerDevice = user32.NewProc("CreateSyntheticPointerDevice")
+	pInjectSyntheticPointerInput  = user32.NewProc("InjectSyntheticPointerInput")
+	penDevice                     uintptr
+	penDeviceOnce                 sync.Once
+)
+
+type winPoint struct{ X, Y int32 }
+
+type pointerInfo struct {
+	pointerType           uint32
+	pointerID             uint32
+	frameID               uint32
+	pointerFlags          uint32
+	sourceDevice          uintptr
+	hwndTarget            uintptr
+	ptPixelLocation       winPoint
+	ptHimetricLocation    winPoint
+	ptPixelLocationRaw    winPoint
+	ptHimetricLocationRaw winPoint
+	dwTime                uint32
+	historyCount          uint32
+	inputData             int32
+	dwKeyStates           uint32
+	performanceCount      uint64
+	buttonChangeType      int32
+}
+
+type pointerPenInfo struct {
+	info     pointerInfo
+	penFlags uint32
+	penMask  uint32
+	pressure uint32
+	rotation uint32
+	tiltX    int32
+	tiltY    int32
+}
+
+// POINTER_TYPE_INFO: a type tag followed by a union as large as the touch variant.
+type pointerTypeInfo struct {
+	typ uint32
+	_   uint32
+	pen pointerPenInfo
+	_   [24]byte
+}
+
+// penAvailable reports whether this Windows can inject real pen input (Windows 10 1809 and later).
+func penAvailable() bool {
+	penDeviceOnce.Do(func() {
+		if pCreateSyntheticPointerDevice.Find() != nil || pInjectSyntheticPointerInput.Find() != nil {
+			return
+		}
+		penDevice, _, _ = pCreateSyntheticPointerDevice.Call(3 /* PT_PEN */, 1, 1 /* POINTER_FEEDBACK_DEFAULT */)
+	})
+	return penDevice != 0
+}
+
+func penInject(kind int, p penPoint, eraser, barrel bool) bool {
+	if !penAvailable() {
+		return false
+	}
+	const (
+		inRange   = 0x0002
+		inContact = 0x0004
+		first     = 0x0010
+		fDown     = 0x00010000
+		fUpdate   = 0x00020000
+		fUp       = 0x00040000
+	)
+	var flags uint32
+	switch kind {
+	case penHover:
+		flags = inRange | fUpdate
+	case penDown:
+		flags = inRange | inContact | first | fDown
+	case penMove:
+		flags = inRange | inContact | first | fUpdate
+	case penUp:
+		flags = inRange | fUp
+	case penOut:
+		flags = fUpdate
+	}
+	var in pointerTypeInfo
+	in.typ = 3
+	in.pen.info.pointerType = 3
+	in.pen.info.pointerFlags = flags
+	in.pen.info.ptPixelLocation = winPoint{int32(p.x), int32(p.y)}
+	in.pen.info.ptPixelLocationRaw = in.pen.info.ptPixelLocation
+	in.pen.penMask = 0x0001 // pressure
+	if kind == penDown || kind == penMove {
+		pr := uint32(p.pressure * 1024)
+		if pr < 1 {
+			pr = 1
+		}
+		in.pen.pressure = pr
+	}
+	if eraser {
+		in.pen.penFlags |= 0x0004 | 0x0002 // eraser tip, inverted
+	}
+	if barrel {
+		in.pen.penFlags |= 0x0001
+	}
+	r, _, _ := pInjectSyntheticPointerInput.Call(penDevice, uintptr(unsafe.Pointer(&in)), 1)
+	return r != 0
 }
 
 func keyUpDown(vk uint16, down bool) {

@@ -29,6 +29,8 @@ Android stops screen sharing when the phone restarts, so sharing has to be start
 
 - **PC:** live screen with touch or trackpad control, keyboard and shortcuts, lock / display off / sleep / restart / shut down, Wake-on-LAN, volume and media keys, your own quick actions (open a site, an app or press a shortcut), file browser with download and upload, clipboard, running apps, command line, and a notification when the PC turns on.
 - **Phone:** live screen; touches are performed live (finger down there the moment it goes down here), pinches are replayed; Back / Home / Recents / notifications; typing into the focused field; send text to its clipboard; volume; lock and wake; optional file browser with download and upload.
+- **Drawing tablet (PC):** the phone becomes a graphics tablet. One finger or a stylus draws — as real pen input with pressure (Windows Ink) where Windows allows it, otherwise as a mouse drag; two fingers zoom and move the view. A rail of tools sends the shortcuts of Illustrator, Photoshop or a general set (brush, eraser, undo, brush size, zoom, held Shift/Ctrl/Alt/Space…). Stylus hover, eraser and barrel button are passed on; finger pressure is derived from speed.
+- **Tapped names (phone):** when you tap something on a controlled phone, its name (a button's caption, a keyboard key, an icon's label) appears in the strip at the top.
 - **Both:** a strip above the remote screen shows what you type and which buttons you press; connection quality with automatic picture quality; full-screen mode; save a screenshot to the gallery.
 - **App:** light and dark themes, accent colours, optional fingerprint / screen-lock protection, first-run introduction. The phone's Back button goes one page back and never closes the app.
 

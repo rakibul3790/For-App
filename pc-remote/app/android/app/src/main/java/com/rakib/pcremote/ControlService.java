@@ -6,7 +6,11 @@ import android.graphics.Path;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityEvent;
+import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+import java.util.List;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -147,6 +151,48 @@ public class ControlService extends AccessibilityService {
             }
         }
     };
+
+    /**
+     * The visible name of whatever is at this point of the screen — a button's
+     * caption, a keyboard key, an icon's label — or null if it has none.
+     * Shown on the main phone so its owner can see what a tap landed on.
+     */
+    String labelAt(int x, int y, int screenW, int screenH) {
+        try {
+            long maxArea = (long) screenW * screenH * 2 / 5;
+            List<AccessibilityWindowInfo> windows = getWindows();          // front-most first
+            if (windows != null) {
+                Rect b = new Rect();
+                for (AccessibilityWindowInfo w : windows) {
+                    w.getBoundsInScreen(b);
+                    if (!b.contains(x, y)) continue;
+                    String label = labelIn(w.getRoot(), x, y, 0, maxArea);
+                    if (label != null) return label;
+                }
+            }
+            return labelIn(getRootInActiveWindow(), x, y, 0, maxArea);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String labelIn(AccessibilityNodeInfo node, int x, int y, int depth, long maxArea) {
+        if (node == null || depth > 60) return null;
+        Rect r = new Rect();
+        node.getBoundsInScreen(r);
+        if (!r.contains(x, y) || !node.isVisibleToUser()) return null;
+        for (int i = node.getChildCount() - 1; i >= 0; i--) {             // later children are drawn on top
+            String inner = labelIn(node.getChild(i), x, y, depth + 1, maxArea);
+            if (inner != null) return inner;
+        }
+        if ((long) r.width() * r.height() > maxArea && !node.isClickable()) return null;   // a whole page is not "a button"
+        CharSequence t = node.isPassword() ? null : node.getText();
+        if (t == null || t.toString().trim().isEmpty()) t = node.getContentDescription();
+        if (t == null) return null;
+        String s = t.toString().trim().replace('\n', ' ');
+        if (s.isEmpty()) return null;
+        return s.length() > 32 ? s.substring(0, 31) + "…" : s;
+    }
 
     private static float clamp(float v, float max) {
         return Math.max(0f, Math.min(v, max));

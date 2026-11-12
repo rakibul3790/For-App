@@ -220,6 +220,21 @@ public class HostPlugin extends Plugin {
         });
     }
 
+    /** mode: landscape | portrait | auto */
+    @PluginMethod
+    public void orientation(PluginCall call) {
+        final String mode = call.getString("mode", "auto");
+        getActivity().runOnUiThread(() -> {
+            try {
+                int o = "landscape".equals(mode) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : "portrait".equals(mode) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+                getActivity().setRequestedOrientation(o);
+            } catch (Exception ignored) {}
+        });
+        call.resolve();
+    }
+
     /** Hides or shows the system bars for a full-screen remote view. */
     @PluginMethod
     public void immersive(PluginCall call) {

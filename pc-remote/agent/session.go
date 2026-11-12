@@ -168,6 +168,8 @@ func (s *session) close() {
 		if s.stream != nil {
 			s.stream.stop()
 		}
+		penRelease(s)
+		releaseHeld(s)
 		s.upMu.Lock()
 		for _, u := range s.uploads {
 			u.abort()
@@ -261,6 +263,17 @@ func (s *session) dispatch(m M, payload []byte) {
 		gesture(m)
 	case "gs":
 		gestureLive(m)
+		if l := tapLabel(m); l != "" {
+			s.send(M{"t": "tap", "label": l}, nil)
+		}
+	case "pen":
+		inputMu.Lock()
+		s.penInput(m)
+		inputMu.Unlock()
+	case "kd":
+		inputMu.Lock()
+		s.holdKey(str(m, "k"), boolv(m, "down"))
+		inputMu.Unlock()
 	case "relay.set":
 		s.reply(m, nil, nil)
 	case "text":

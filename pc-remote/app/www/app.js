@@ -65,6 +65,22 @@ const ICONS = {
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>',
   rocket: '<path d="M6 14l-2.5 1 1-3.5C6 7 9.5 4 19.5 4.500 20 14.500 17 18 12.500 19.500L9 20.500l1-2.500zM6 14l4 4"/><circle cx="14.500" cy="9.500" r="1.600"/>',
   type: '<path d="M5 6.500V5h14v1.500M12 5v14M9 19h6"/>',
+  brush: '<path d="M14.5 4.5l5 5L11 18H6v-5zM12.500 6.500l5 5"/><path d="M3.500 21c1.500 0 2.500-1 2.500-3"/>',
+  pencil: '<path d="M4 20l1-5L16.500 3.500l4 4L9 19zM14 6l4 4"/>',
+  eraser: '<path d="M8 19l-4.500-4.500a1.500 1.500 0 0 1 0-2L12 4a1.500 1.500 0 0 1 2 0l6 6a1.500 1.500 0 0 1 0 2L13 19zM8 8.500l7.500 7.500M8 19h12"/>',
+  nib: '<path d="M12 3l5 8-3.500 9h-3L7 11zM12 3v9"/><circle cx="12" cy="13.500" r="1.500"/>',
+  select: '<path d="M6 3l12 9-5.500 1L10 19z"/>',
+  direct: '<path d="M6 3l12 9-5.500 1L10 19z" fill="none"/><path d="M14 16l3 4.500"/>',
+  dropper: '<path d="M14 6l4 4M4 20l1-4 9-9 3 3-9 9zM15.500 4.500a2.100 2.100 0 0 1 3-.0 2.100 2.100 0 0 1 0 3L17 9l-3-3z"/>',
+  hand: '<path d="M8 12V5.500a1.500 1.500 0 0 1 3 0V11m0-6.500a1.500 1.500 0 0 1 3 0V11m0-5a1.500 1.500 0 0 1 3 0v6m0-3a1.500 1.500 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.500a6 6 0 0 1-5-2.500L4 14a1.500 1.500 0 0 1 2.500-1.700L8 14"/>',
+  undo: '<path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3"/>',
+  redo: '<path d="M16 5l4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h3"/>',
+  zoomin: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500M8.500 11h5M11 8.500v5"/>',
+  zoomout: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500M8.500 11h5"/>',
+  sizeup: '<circle cx="12" cy="12" r="7.500"/>',
+  sizedown: '<circle cx="12" cy="12" r="3.500"/>',
+  save: '<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>',
 };
 const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 for (const el of $$('[data-i]')) el.innerHTML = icon(el.dataset.i);
@@ -581,6 +597,7 @@ const QUALITY_PHONE = { low: [480, 40], mid: [720, 55], high: [1080, 70] };
 const LEVELS = ['low', 'mid', 'high'];
 let autoLevel = 1;                 // index into LEVELS while quality is "Automatic"
 function autoStart() { return conn && conn.via === 'lan' ? (isAndroid() ? 1 : 2) : 1; }
+$('tabletBtn').onclick = () => { T.on = true; go('screen'); };
 function qualityNow() {
   let q = store.get('quality', 'auto');
   if (q === 'auto') q = LEVELS[autoLevel];
@@ -688,6 +705,17 @@ function echoBackspace() {
     echoShow();
   } else echoKey('backspace');
 }
+// What a tap landed on, as reported by the controlled phone. Single characters
+// (keyboard keys, PIN digits) collect like typed text; anything else is its own chip.
+function echoTap(label) {
+  if (!label) return;
+  if ([...label].length === 1) { echoType(label); return; }
+  const chip = document.createElement('span');
+  chip.className = 'chipk tap';
+  chip.textContent = label;
+  $('echoKeys').append(chip);
+  trimEcho(); echoShow();
+}
 function echoKey(k, mods) {
   const chip = document.createElement('span');
   chip.className = 'chipk';
@@ -755,14 +783,19 @@ enterHooks.screen = () => {
   setMode(S.mode, false);
   conn.on('frame', onFrame);
   conn.on('cur', (m) => { S.cx = m.cx; S.cy = m.cy; placeCursor(); followCursor(); });
+  conn.on('tap', (m) => echoTap(m.label));
+  tabletEnter();
   requestStream();
   const key = android ? 'hintedPhone' : 'hinted';
-  if (!store.get(key, false)) { store.set(key, true); setTimeout(() => (android ? showHint(caps.includes('live') ? 'Touch the picture exactly as you would touch that phone.' : 'Touch the picture exactly as you would touch that phone. Swipes are sent when you lift your finger.', 4500) : setMode(S.mode, true)), 700); }
+  if (T.on) {
+    if (!store.get('hintedTablet', false)) { store.set('hintedTablet', true); setTimeout(() => showHint('Draw with one finger or a stylus. Use two fingers to zoom and move the view.', 5000), 700); }
+  } else if (!store.get(key, false)) { store.set(key, true); setTimeout(() => (android ? showHint(caps.includes('live') ? 'Touch the picture exactly as you would touch that phone.' : 'Touch the picture exactly as you would touch that phone. Swipes are sent when you lift your finger.', 4500) : setMode(S.mode, true)), 700); }
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => { S.wake = w; }).catch(() => {});
   fitViewport();
 };
 leaveHooks.screen = () => {
-  if (conn) { conn.send({ t: 'screen', on: false }); conn.on('frame', null); conn.on('cur', null); }
+  tabletLeave();
+  if (conn) { conn.send({ t: 'screen', on: false }); conn.on('frame', null); conn.on('cur', null); conn.on('tap', null); }
   kb.blur();
   clearInterval(netTimer);
   if ($('v-screen').classList.contains('immersive')) setImmersive(false);
@@ -884,6 +917,7 @@ stage.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   stage.setPointerCapture(e.pointerId);
   const [x, y] = stagePt(e);
+  if (T.on) { tabDown(e, x, y); return; }
   if (isAndroid()) { androidDown(e, x, y); return; }
   ptrs.set(e.pointerId, { x, y });
   if (ptrs.size === 1) {
@@ -901,6 +935,7 @@ stage.addEventListener('pointerdown', (e) => {
 });
 stage.addEventListener('pointermove', (e) => {
   const [x, y] = stagePt(e);
+  if (T.on) { tabMove(e, x, y); return; }
   if (isAndroid()) { androidMove(e, x, y); return; }
   const p = ptrs.get(e.pointerId);
   if (!p || !G) return;
@@ -939,6 +974,7 @@ stage.addEventListener('pointermove', (e) => {
   }
 });
 function pointerEnd(e) {
+  if (T.on) { tabUp(e); return; }
   if (isAndroid()) { androidUp(e, e.type === 'pointercancel'); return; }
   if (!ptrs.delete(e.pointerId) || !G) return;
   const g = G;
@@ -965,6 +1001,280 @@ stage.addEventListener('pointerup', pointerEnd);
 stage.addEventListener('pointercancel', pointerEnd);
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
 stage.addEventListener('wheel', (e) => { e.preventDefault(); conn && !isAndroid() && conn.send({ t: 'm', a: 'wheel', dy: -Math.sign(e.deltaY) * 120 }); }, { passive: false });
+
+/* ═══════════════════════════ drawing tablet ═══════════════════════════ */
+// The phone's surface becomes a graphics tablet for the PC: one finger or a stylus draws
+// (as real pen input with pressure where Windows allows it); two fingers zoom and move the view.
+
+const T = {
+  on: false, move: false, tool: '', held: new Set(), penSeen: false,
+  stroke: null,            // { id, pen, last:[x,y,t], p }
+  pending: null,           // a touch that will become a stroke unless a second finger arrives
+  touches: new Map(), pinch: null, queue: [], raf: 0, hovering: false, inkFade: 0,
+};
+const PRESETS = {
+  illustrator: { name: 'Illustrator', tools: [['brush', 'Brush', 'b'], ['pencil', 'Pencil', 'n'], ['eraser', 'Eraser', 'shift+e'], ['nib', 'Pen', 'p'], ['select', 'Select', 'v'], ['direct', 'Direct', 'a'], ['dropper', 'Picker', 'i'], ['hand', 'Hand', 'h']], redo: 'ctrl+shift+z' },
+  photoshop: { name: 'Photoshop', tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Move', 'v'], ['nib', 'Pen', 'p'], ['dropper', 'Picker', 'i'], ['hand', 'Hand', 'h']], redo: 'ctrl+shift+z' },
+  general: { name: 'General', tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Select', 'v'], ['hand', 'Hand', 'h']], redo: 'ctrl+y' },
+};
+const tPref = (k, d) => store.get('tab.' + k, d);
+const combo = (c) => { const parts = c.split('+'); sendKey(parts.pop(), parts); };
+
+function buildRail() {
+  const rail = $('rail');
+  const preset = PRESETS[tPref('preset', 'illustrator')] || PRESETS.illustrator;
+  const btn = (ic, label, fn, cls = '') => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = cls;
+    b.innerHTML = icon(ic) + '<span></span>';
+    b.lastElementChild.textContent = label;
+    b.onclick = () => { fn(b); buzz(6); };
+    rail.append(b);
+    return b;
+  };
+  const sep = () => rail.append(document.createElement('hr'));
+  rail.textContent = '';
+  btn('x', 'Close', () => history.back());
+  const mv = btn('cursor', 'Move', () => { T.move = !T.move; mv.classList.toggle('on', T.move); showHint(T.move ? 'Move: your finger moves the pointer without drawing.' : 'Draw: your finger draws again.', 2200); });
+  mv.classList.toggle('on', T.move);
+  sep();
+  btn('undo', 'Undo', () => combo('ctrl+z'));
+  btn('redo', 'Redo', () => combo(preset.redo));
+  sep();
+  for (const [ic, label, keys] of preset.tools) {
+    const b = btn(ic, label, () => { combo(keys); T.tool = label; for (const o of rail.querySelectorAll('.tool')) o.classList.toggle('on', o === b); }, 'tool');
+    b.classList.toggle('on', T.tool === label);
+  }
+  sep();
+  btn('sizedown', 'Smaller', () => sendKey('['));
+  btn('sizeup', 'Bigger', () => sendKey(']'));
+  sep();
+  btn('zoomout', 'Zoom −', () => combo('ctrl+-'));
+  btn('zoomin', 'Zoom +', () => combo('ctrl+='));
+  btn('expand', 'Fit', () => combo('ctrl+0'));
+  sep();
+  for (const k of ['shift', 'ctrl', 'alt', 'space']) {
+    const b = btn('keys', keyName(k), () => {
+      const down = !T.held.has(k);
+      if (down) T.held.add(k); else T.held.delete(k);
+      b.classList.toggle('on', down);
+      conn && conn.send({ t: 'kd', k, down });
+      echoKey(keyName(k) + (down ? ' held' : ' released'));
+    });
+    b.classList.toggle('on', T.held.has(k));
+  }
+  sep();
+  btn('trash', 'Delete', () => sendKey('delete'));
+  btn('save', 'Save', () => combo('ctrl+s'));
+  btn('kb', 'Keys', () => { if (document.activeElement === kb) kb.blur(); else kb.focus(); });
+  btn('sliders', 'Options', tabletOptions);
+}
+
+async function tabletOptions() {
+  const ink = caps.includes('ink');
+  const pr = tPref('pressure', 'auto'), dw = tPref('drawWith', 'auto'), preset = tPref('preset', 'illustrator');
+  const useInk = ink && tPref('ink', true);
+  const v = await sheet({ title: 'Tablet options', options: [
+    { label: 'Shortcuts for: ' + PRESETS[preset].name, value: 'preset', icon: 'apps' },
+    { label: 'Draw with: ' + { auto: 'Finger, or stylus once used', finger: 'Finger and stylus', pen: 'Stylus only' }[dw], value: 'drawWith', icon: 'touch' },
+    { label: 'Pressure: ' + { auto: 'Stylus force · finger speed', speed: 'From speed', off: 'Constant' }[pr], value: 'pressure', icon: 'brush' },
+    { label: 'Input: ' + (useInk ? 'Pen with pressure (Windows Ink)' : ink ? 'Mouse' : 'Mouse (pen input not available on this PC)'), value: 'ink', icon: 'nib' },
+    { label: 'Screen rotation: ' + (tPref('landscape', true) ? 'Landscape' : 'Free'), value: 'rot', icon: 'restart' },
+    { label: 'Fit the picture', value: 'fit', icon: 'collapse' },
+    { label: 'Save a screenshot', value: 'shot', icon: 'camera' },
+  ] });
+  const cycle = (key, list, cur) => store.set('tab.' + key, list[(list.indexOf(cur) + 1) % list.length]);
+  if (v === 'preset') { cycle('preset', Object.keys(PRESETS), preset); T.tool = ''; buildRail(); }
+  else if (v === 'drawWith') cycle('drawWith', ['auto', 'finger', 'pen'], dw);
+  else if (v === 'pressure') cycle('pressure', ['auto', 'speed', 'off'], pr);
+  else if (v === 'ink' && ink) store.set('tab.ink', !useInk);
+  else if (v === 'rot') { store.set('tab.landscape', !tPref('landscape', true)); applyTabletRotation(); }
+  else if (v === 'fit') { S.z = 1; layout(); }
+  else if (v === 'shot') saveScreenshot();
+  if (v && v !== 'fit' && v !== 'shot') tabletOptions();           // show the new choice
+}
+function applyTabletRotation() {
+  const H = plugin('Host');
+  if (H) H.orientation({ mode: T.on && tPref('landscape', true) ? 'landscape' : 'auto' }).catch(() => {});
+}
+function tabletEnter() {
+  $('v-screen').classList.toggle('tablet', T.on);
+  $('rail').hidden = !T.on;
+  if (!T.on) return;
+  T.stroke = null; T.pending = null; T.pinch = null; T.touches.clear(); T.queue = []; T.held.clear(); T.tool = '';
+  buildRail();
+  applyTabletRotation();
+  const H = plugin('Host');
+  if (H) H.immersive({ on: true }).catch(() => {});
+  inkResize();
+}
+function tabletLeave() {
+  if (!T.on) return;
+  if (T.stroke) penSend('up', []);
+  penSend('out', []);
+  for (const k of T.held) conn && conn.send({ t: 'kd', k, down: false });
+  T.held.clear();
+  T.on = false;
+  $('v-screen').classList.remove('tablet');
+  $('rail').hidden = true;
+  const H = plugin('Host');
+  if (H) { H.orientation({ mode: 'auto' }).catch(() => {}); H.immersive({ on: false }).catch(() => {}); }
+}
+
+/* sending pen input: points are batched once per screen refresh */
+function penSend(a, pts, extra) {
+  if (!conn) return;
+  conn.send({ t: 'pen', a, pts, display: S.display, ink: caps.includes('ink') && tPref('ink', true), ...(extra || {}) });
+}
+function penFlush() {
+  T.raf = 0;
+  if (!T.queue.length) return;
+  const pts = T.queue; T.queue = [];
+  penSend(T.stroke ? 'move' : 'hover', T.stroke ? pts : pts.slice(-1));
+}
+function penQueue(pt) { T.queue.push(pt); if (!T.raf) T.raf = requestAnimationFrame(penFlush); }
+
+// Pressure for one sample: a stylus reports real force; for a finger it is derived from speed
+// (slow = heavier), which gives strokes a natural taper.
+function penPressure(e, x, y, t, st) {
+  const mode = tPref('pressure', 'auto');
+  if (mode === 'off') return 0.5;
+  if (mode === 'auto' && e.pointerType === 'pen' && e.pressure > 0) return Math.min(1, e.pressure);
+  let target = 0.55;
+  if (st && st.last) {
+    const dt = Math.max(1, t - st.last[2]);
+    const v = Math.hypot(x - st.last[0], y - st.last[1]) / dt;        // px per ms
+    target = Math.max(0.12, Math.min(0.95, 0.95 - v * 0.42));
+  } else target = 0.25;
+  const prev = st && st.p !== undefined ? st.p : target;
+  return prev + (target - prev) * 0.25;
+}
+const fingerDraws = () => { const dw = tPref('drawWith', 'auto'); return dw === 'finger' || (dw === 'auto' && !T.penSeen); };
+
+/* local ink: an instant preview of the stroke while the PC's picture catches up */
+const inkCv = $('ink'), inkCtx = inkCv.getContext('2d');
+function inkResize() {
+  const r = Math.min(window.devicePixelRatio || 1, 2);
+  inkCv.width = Math.round(stage.clientWidth * r); inkCv.height = Math.round(stage.clientHeight * r);
+  inkCtx.setTransform(r, 0, 0, r, 0, 0);
+}
+function inkSegment(x0, y0, x1, y1, p) {
+  inkCtx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8f81ff';
+  inkCtx.globalAlpha = 0.85; inkCtx.lineCap = 'round';
+  inkCtx.lineWidth = 1.2 + p * 3.2;
+  inkCtx.beginPath(); inkCtx.moveTo(x0, y0); inkCtx.lineTo(x1, y1); inkCtx.stroke();
+}
+function inkClearSoon() {
+  clearTimeout(T.inkFade);
+  T.inkFade = setTimeout(() => { if (!T.stroke) inkCtx.clearRect(0, 0, inkCv.width, inkCv.height); }, 450);
+}
+
+function strokeStart(e, x, y) {
+  const t = performance.now();
+  const st = { id: e.pointerId, pen: e.pointerType === 'pen', last: null, p: undefined };
+  st.p = penPressure(e, x, y, t, st);
+  st.last = [x, y, t];
+  T.stroke = st; T.queue = [];
+  clearTimeout(T.inkFade);
+  const [nx, ny] = toNorm(x, y);
+  penSend('down', [[+nx.toFixed(5), +ny.toFixed(5), +st.p.toFixed(3)]], { er: st.pen && (e.buttons & 32) !== 0, barrel: st.pen && (e.buttons & 2) !== 0 });
+  S.cx = nx; S.cy = ny; placeCursor();
+}
+function strokePoint(e, x, y) {
+  const st = T.stroke, t = performance.now();
+  if (Math.hypot(x - st.last[0], y - st.last[1]) < 0.6) return;
+  const p = penPressure(e, x, y, t, st);
+  inkSegment(st.last[0], st.last[1], x, y, p);
+  st.p = p; st.last = [x, y, t];
+  const [nx, ny] = toNorm(x, y);
+  penQueue([+nx.toFixed(5), +ny.toFixed(5), +p.toFixed(3)]);
+  S.cx = nx; S.cy = ny; placeCursor();
+}
+function strokeEnd() {
+  if (!T.stroke) return;
+  cancelAnimationFrame(T.raf); T.raf = 0;
+  const pts = T.queue; T.queue = [];
+  if (pts.length) penSend('move', pts);
+  penSend('up', []);
+  T.stroke = null;
+  inkClearSoon();
+}
+function hoverTo(x, y) {
+  const [nx, ny] = toNorm(x, y);
+  T.hovering = true;
+  penQueue([+nx.toFixed(5), +ny.toFixed(5), 0]);
+  S.cx = nx; S.cy = ny; placeCursor();
+}
+
+function tabDown(e, x, y) {
+  if (e.pointerType === 'pen') {
+    T.penSeen = true;
+    if (T.pending) { clearTimeout(T.pending.timer); T.pending = null; }
+    if (T.move) hoverTo(x, y); else strokeStart(e, x, y);
+    return;
+  }
+  T.touches.set(e.pointerId, { x, y });
+  if (T.touches.size === 2) {                                    // two fingers: the view, never the drawing
+    if (T.pending) { clearTimeout(T.pending.timer); T.pending = null; }
+    if (T.stroke && !T.stroke.pen) strokeEnd();
+    const [a, b] = [...T.touches.values()];
+    T.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    inkCtx.clearRect(0, 0, inkCv.width, inkCv.height);
+    return;
+  }
+  if (T.touches.size > 2 || T.stroke) return;
+  if (T.move) { hoverTo(x, y); T.pending = null; T.touchMode = 'hover'; return; }
+  if (!fingerDraws()) { T.touchMode = 'pan'; return; }
+  // Wait a moment before drawing, so a two-finger gesture does not leave a dot behind.
+  T.touchMode = 'draw';
+  T.pending = { id: e.pointerId, e, x, y, pts: [[x, y]], timer: setTimeout(() => { const pd = T.pending; if (!pd) return; T.pending = null; strokeStart(pd.e, pd.x, pd.y); for (const [px, py] of pd.pts.slice(1)) strokePoint(pd.e, px, py); }, 70) };
+}
+function tabMove(e, x, y) {
+  if (e.pointerType === 'pen') {
+    if (T.stroke && T.stroke.id === e.pointerId) {
+      const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      if (list.length > 1) { const r = stage.getBoundingClientRect(); for (const c of list) strokePoint(c, c.clientX - r.left, c.clientY - r.top); } else strokePoint(e, x, y);
+    } else if (!T.stroke) hoverTo(x, y);                          // the stylus is hovering above the glass
+    return;
+  }
+  const tp = T.touches.get(e.pointerId);
+  if (!tp) return;
+  const dx = x - tp.x, dy = y - tp.y;
+  tp.x = x; tp.y = y;
+  if (T.pinch && T.touches.size >= 2) {
+    const [a, b] = [...T.touches.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const z = Math.min(8, Math.max(1, S.z * (d / T.pinch.dist))), k = z / S.z;
+    S.tx = mx - (T.pinch.mx - S.tx) * k; S.ty = my - (T.pinch.my - S.ty) * k; S.z = z;
+    T.pinch = { dist: d, mx, my };
+    layout();
+    return;
+  }
+  if (T.pending && T.pending.id === e.pointerId) { T.pending.pts.push([x, y]); return; }
+  if (T.stroke && T.stroke.id === e.pointerId) {
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    if (list.length > 1) { const r = stage.getBoundingClientRect(); for (const c of list) strokePoint(c, c.clientX - r.left, c.clientY - r.top); } else strokePoint(e, x, y);
+  } else if (T.touchMode === 'hover') hoverTo(x, y);
+  else if (T.touchMode === 'pan' && S.z > 1.02) { S.tx += dx; S.ty += dy; layout(); }
+}
+function tabUp(e) {
+  if (e.pointerType === 'pen') {
+    if (T.stroke && T.stroke.id === e.pointerId) strokeEnd();
+    return;
+  }
+  if (!T.touches.delete(e.pointerId)) return;
+  if (T.touches.size < 2) T.pinch = null;
+  if (T.pending && T.pending.id === e.pointerId) {                // a quick tap: a dot / a click
+    const pd = T.pending;
+    clearTimeout(pd.timer); T.pending = null;
+    strokeStart(pd.e, pd.x, pd.y);
+    for (const [px, py] of pd.pts.slice(1)) strokePoint(pd.e, px, py);
+  }
+  if (T.stroke && T.stroke.id === e.pointerId) strokeEnd();
+}
+stage.addEventListener('pointerleave', (e) => { if (T.on && e.pointerType === 'pen' && !T.stroke && T.hovering) { T.hovering = false; penSend('out', []); } });
+window.addEventListener('resize', () => { if (T.on) inkResize(); });
+$('rail').addEventListener('pointerdown', (e) => { if (document.activeElement === kb && !e.target.closest('button:last-of-type')) e.preventDefault(); });
 
 /* ── keyboard ── */
 

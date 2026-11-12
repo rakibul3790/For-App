@@ -28,6 +28,7 @@ var fake struct {
 	clip   string
 	typed  string
 	clicks []image.Point
+	ink    [][3]int
 }
 
 // PCR_FAKE=android makes the stand-in behave like a phone, to test that side of the app.
@@ -43,8 +44,24 @@ func deviceCaps() []string {
 	if fakePhone {
 		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay"}
 	}
-	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run"}
+	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink"}
 }
+
+// The stand-in "draws" pen strokes onto its test picture.
+func penAvailable() bool { return true }
+func penInject(kind int, p penPoint, eraser, barrel bool) bool {
+	fake.Lock()
+	fake.x, fake.y = p.x, p.y
+	if kind == penDown || kind == penMove {
+		fake.ink = append(fake.ink, [3]int{p.x, p.y, 2 + int(p.pressure*10)})
+		if len(fake.ink) > 6000 {
+			fake.ink = fake.ink[len(fake.ink)-6000:]
+		}
+	}
+	fake.Unlock()
+	return true
+}
+func keyHold(key string, down bool) bool { log.Printf("hold %s %v", key, down); return true }
 func gesture(m M) {
 	strokes, _ := m["strokes"].([]any)
 	for _, st := range strokes {
@@ -77,6 +94,18 @@ func gestureLive(m M) {
 		fake.clicks = append(fake.clicks, image.Pt(int(x*float64(d.W)), int(y*float64(d.H))))
 		fake.Unlock()
 	}
+}
+
+// tapLabel pretends the tapped spot had a name, like the real phone reports.
+var fakeLabels = []string{"Messages", "7", "4", "2", "Settings"}
+var fakeLabelN int
+
+func tapLabel(m M) string {
+	if a, _ := m["a"].(string); a != "up" || !fakePhone {
+		return ""
+	}
+	fakeLabelN++
+	return fakeLabels[fakeLabelN%len(fakeLabels)]
 }
 
 func platformInit() { fake.x, fake.y = 640, 360 }
@@ -133,6 +162,9 @@ func capture(display int) (*image.RGBA, error) {
 	fake.Lock()
 	for _, p := range fake.clicks {
 		box(p.X-10, p.Y-10, 20, 20, color.RGBA{230, 50, 80, 255})
+	}
+	for _, p := range fake.ink {
+		box(p[0]-p[2]/2, p[1]-p[2]/2, p[2], p[2], color.RGBA{20, 20, 24, 255})
 	}
 	n := len(fake.typed)
 	fake.Unlock()
