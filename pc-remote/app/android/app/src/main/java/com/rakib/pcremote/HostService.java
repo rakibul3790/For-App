@@ -88,6 +88,7 @@ public class HostService extends Service {
     private final Object frameLock = new Object();
     private Bitmap latest;          // most recent screen picture
     private long frameNo;
+    private int latestW;            // visible width inside `latest` (rows can be padded)
     private int capW, capH, realW, realH;
 
     /* ───────────── identity ───────────── */
@@ -194,7 +195,6 @@ public class HostService extends Service {
         for (Session s : sessions) s.close();
         try { if (server != null) server.stop(500); } catch (Exception ignored) {}
         try { if (display != null) display.release(); } catch (Exception ignored) {}
-        if (captureHandler != null) captureHandler.post(this::dropHeld);
         try { if (reader != null) reader.close(); } catch (Exception ignored) {}
         try { if (projection != null) projection.stop(); } catch (Exception ignored) {}
         if (captureThread != null) captureThread.quitSafely();
@@ -233,7 +233,7 @@ public class HostService extends Service {
     }
 
     private ImageReader newReader() {
-        ImageReader r = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 4);
+        ImageReader r = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
         r.setOnImageAvailableListener(this::onImage, captureHandler);
         return r;
     }
@@ -251,65 +251,53 @@ public class HostService extends Service {
         computeSizes();
         if (ow == capW && oh == capH || display == null) return;
         ImageReader old = reader;
-        dropHeld();
         reader = newReader();
         display.resize(capW, capH, getResources().getDisplayMetrics().densityDpi);
         display.setSurface(reader.getSurface());
         if (old != null) old.close();
     }
 
-    /** Android only delivers a picture when the screen changes; this asks for one right now. */
-    private void forceFrame() {
-        try {
-            if (display != null && reader != null) {
-                display.setSurface(null);
-                display.setSurface(reader.getSurface());
-            }
-        } catch (Exception ignored) {}
-    }
+    private Bitmap spare;           // reused while nobody is watching, so idle copies cost no memory churn
 
-    private Image held;             // newest picture from Android, kept open so it can be copied on demand (capture thread only)
-
+    /**
+     * Android delivers a picture only when the screen changes, so every one is
+     * copied: a stream that starts later can then begin with the current screen.
+     */
     private void onImage(ImageReader r) {
+        Image img = null;
         try {
-            Image img = r.acquireLatestImage();
+            img = r.acquireLatestImage();
             if (img == null) return;
-            if (held != null) held.close();
-            held = img;
-            for (Session s : sessions) {
-                if (s.streaming) { copyHeld(); break; }    // only copy pixels while somebody is watching
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "frame failed", e);
-        }
-    }
-
-    /** Turns the newest picture into a bitmap for the senders. Runs on the capture thread. */
-    private void copyHeld() {
-        Image img = held;
-        if (img == null) return;
-        try {
+            boolean watched = false;
+            for (Session s : sessions) if (s.streaming) { watched = true; break; }
             Image.Plane plane = img.getPlanes()[0];
             int rowPixels = plane.getRowStride() / plane.getPixelStride();
-            Bitmap full = Bitmap.createBitmap(rowPixels, img.getHeight(), Bitmap.Config.ARGB_8888);
-            plane.getBuffer().rewind();
-            full.copyPixelsFromBuffer(plane.getBuffer());
-            Bitmap bmp = rowPixels == img.getWidth() ? full : Bitmap.createBitmap(full, 0, 0, img.getWidth(), img.getHeight());
-            if (bmp != full) full.recycle();
+            int h = img.getHeight();
+            Bitmap bmp;
+            if (watched) {
+                bmp = Bitmap.createBitmap(rowPixels, h, Bitmap.Config.ARGB_8888);   // a sender may still hold the previous one
+            } else {
+                if (spare == null || spare.getWidth() != rowPixels || spare.getHeight() != h) spare = Bitmap.createBitmap(rowPixels, h, Bitmap.Config.ARGB_8888);
+                bmp = spare;
+            }
+            ByteBuffer px = plane.getBuffer();
+            if (px.remaining() < bmp.getByteCount()) {           // some devices leave the last row unpadded
+                ByteBuffer padded = ByteBuffer.allocate(bmp.getByteCount());
+                padded.put(px);
+                padded.rewind();
+                px = padded;
+            }
+            bmp.copyPixelsFromBuffer(px);
             synchronized (frameLock) {
-                latest = bmp;                          // the previous one is left to the garbage collector: a sender may still use it
+                latest = bmp;
+                latestW = img.getWidth();
                 frameNo++;
                 frameLock.notifyAll();
             }
         } catch (Exception e) {
-            Log.w(TAG, "copy failed", e);
-        }
-    }
-
-    private void dropHeld() {
-        if (held != null) {
-            try { held.close(); } catch (Exception ignored) {}
-            held = null;
+            Log.w(TAG, "frame failed", e);
+        } finally {
+            if (img != null) img.close();
         }
     }
 
@@ -446,7 +434,7 @@ public class HostService extends Service {
         volatile int maxW = 720, quality = 55;
         final AtomicInteger inflight = new AtomicInteger();
         volatile long lastAck;
-        volatile long minFrame, freshUntil;        // a new stream starts with a picture taken after it was requested
+        volatile boolean resend;                   // a new stream starts by sending the current picture again
         Thread streamer;
 
         Session(WebSocket ws) {
@@ -539,9 +527,8 @@ public class HostService extends Service {
             streaming = true;
             inflight.set(0);
             lastAck = SystemClock.elapsedRealtime();
-            synchronized (frameLock) { minFrame = frameNo + 1; }
-            freshUntil = SystemClock.elapsedRealtime() + 1500;
-            captureHandler.post(() -> { if (held != null) copyHeld(); else forceFrame(); });
+            resend = true;
+            synchronized (frameLock) { frameLock.notifyAll(); }
             if (streamer != null && streamer.isAlive()) return;
             streamer = new Thread(this::streamLoop, "pcr-stream");
             streamer.start();
@@ -553,25 +540,31 @@ public class HostService extends Service {
             ByteArrayOutputStream bos = new ByteArrayOutputStream(256 * 1024);
             while (!closed && running) {
                 Bitmap bmp;
+                int visibleW;
                 synchronized (frameLock) {
-                    while (!closed && running && (!streaming || frameNo == sent || latest == null || inflight.get() >= 2
-                        || (frameNo < minFrame && SystemClock.elapsedRealtime() < freshUntil))) {
+                    while (!closed && running && (!streaming || (frameNo == sent && !resend) || latest == null || inflight.get() >= 2)) {
                         if (streaming && inflight.get() >= 2 && SystemClock.elapsedRealtime() - lastAck > 4000) {
                             inflight.set(0);                    // lost acknowledgements: start over
                             lastAck = SystemClock.elapsedRealtime();
                             continue;
                         }
-                        try { frameLock.wait(freshUntil > SystemClock.elapsedRealtime() ? 100 : 1000); } catch (InterruptedException e) { return; }
+                        try { frameLock.wait(1000); } catch (InterruptedException e) { return; }
                     }
                     if (closed || !running) return;
                     bmp = latest;
+                    visibleW = latestW;
                     sent = frameNo;
+                    resend = false;
                 }
                 try {
+                    // Crop row padding and scale down in one step.
+                    int outW = Math.min(visibleW, maxW);
+                    int outH = Math.max(2, bmp.getHeight() * outW / visibleW);
                     Bitmap outBmp = bmp;
-                    if (bmp.getWidth() > maxW) {
-                        int h = Math.max(2, bmp.getHeight() * maxW / bmp.getWidth());
-                        outBmp = Bitmap.createScaledBitmap(bmp, maxW, h, true);
+                    if (outW != bmp.getWidth() || visibleW != bmp.getWidth()) {
+                        outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
+                        android.graphics.Canvas cv = new android.graphics.Canvas(outBmp);
+                        cv.drawBitmap(bmp, new android.graphics.Rect(0, 0, visibleW, bmp.getHeight()), new android.graphics.Rect(0, 0, outW, outH), new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
                     }
                     bos.reset();
                     outBmp.compress(Bitmap.CompressFormat.JPEG, quality, bos);
