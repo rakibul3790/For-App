@@ -27,6 +27,13 @@ adb shell cmd uimode night no || true
 sleep 4
 shot app-3-add-device-light
 adb shell am force-stop $PKG
+# Force-stopping an app switches its accessibility service off, so switch it on again.
+adb shell settings put secure enabled_accessibility_services '""'
+sleep 1
+adb shell settings put secure enabled_accessibility_services $PKG/$PKG.ControlService
+adb shell settings put secure accessibility_enabled 1
+sleep 3
+adb shell dumpsys accessibility | grep -i -E "pcremote|Bound services|Enabled services" | head -6 || true
 
 # 2) start sharing
 adb shell am start -n $PKG/.MainActivity --ez autohost true --es code $CODE

@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"image/jpeg"
 	"os"
 	"testing"
@@ -35,7 +36,9 @@ func TestHost(t *testing.T) {
 		t.Fatalf("kind = %v", r["kind"])
 	}
 
-	frame := func(name string) {
+	var prev image.Image
+	// frame fetches one picture and reports how much of it differs from the previous one.
+	frame := func(name string) float64 {
 		c.request(M{"t": "screen", "on": true, "maxW": 720, "q": 70}, nil)
 		fm, jpg := c.until(func(m M) bool { return m["t"] == "frame" })
 		c.send(M{"t": "ack"}, nil)
@@ -51,6 +54,25 @@ func TestHost(t *testing.T) {
 		if dir := os.Getenv("PCR_OUT"); dir != "" {
 			os.WriteFile(dir+"/"+name+".jpg", jpg, 0o644)
 		}
+		changed := 1.0
+		if prev != nil && prev.Bounds() == img.Bounds() {
+			diff, total := 0, 0
+			b := img.Bounds()
+			for y := b.Min.Y; y < b.Max.Y; y += 4 {
+				for x := b.Min.X; x < b.Max.X; x += 4 {
+					r1, g1, b1, _ := prev.At(x, y).RGBA()
+					r2, g2, b2, _ := img.At(x, y).RGBA()
+					if abs(int(r1>>8)-int(r2>>8))+abs(int(g1>>8)-int(g2>>8))+abs(int(b1>>8)-int(b2>>8)) > 60 {
+						diff++
+					}
+					total++
+				}
+			}
+			changed = float64(diff) / float64(total)
+		}
+		prev = img
+		t.Logf("%s: %.0f%% of the picture changed", name, changed*100)
+		return changed
 	}
 	frame("1-start")
 
@@ -58,15 +80,21 @@ func TestHost(t *testing.T) {
 	c.send(M{"t": "key", "k": "home"}, nil)
 	c.request(M{"t": "ping"}, nil)
 	time.Sleep(2 * time.Second)
-	frame("2-home")
+	if frame("2-home") < 0.05 {
+		t.Error("the Home button did not change the screen: control is not working")
+	}
 	c.send(M{"t": "g", "strokes": []M{{"pts": [][]float64{{0.5, 0.8}, {0.5, 0.6}, {0.5, 0.4}, {0.5, 0.2}}, "start": 0, "dur": 250}}}, nil)
 	c.request(M{"t": "ping"}, nil)
 	time.Sleep(2500 * time.Millisecond)
-	frame("3-after-swipe")
+	if frame("3-after-swipe") < 0.05 {
+		t.Error("the swipe did not change the screen: gestures are not working")
+	}
 	c.send(M{"t": "key", "k": "notifications"}, nil)
 	c.request(M{"t": "ping"}, nil)
 	time.Sleep(2 * time.Second)
-	frame("4-notifications")
+	if frame("4-notifications") < 0.05 {
+		t.Error("opening notifications did not change the screen")
+	}
 	c.send(M{"t": "key", "k": "home"}, nil)
 	c.request(M{"t": "ping"}, nil)
 }
