@@ -7,37 +7,27 @@ CODE=TEST-ABCD-EFGH-2345
 OUT="$PWD/host-test-out"
 mkdir -p "$OUT"
 shot() { adb exec-out screencap -p > "$OUT/$1.png" || true; }
+bound() { adb shell dumpsys accessibility | grep "Bound services" | grep -q "PC Remote"; }
 
 adb install -r "$1"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant $PKG android.permission.CAMERA || true
-adb shell settings put secure enabled_accessibility_services $PKG/$PKG.ControlService
-adb shell settings put secure accessibility_enabled 1
 adb shell appops set $PKG PROJECT_MEDIA allow || true
 
-# 1) the normal app, to see the interface in a real Android WebView
-adb shell cmd uimode night yes || true
-adb shell am start -n $PKG/.MainActivity
-sleep 25
-shot app-1-home-dark
-adb shell input tap 540 1215 || true
-sleep 4
-shot app-2-add-device-dark
-adb shell cmd uimode night no || true
-sleep 4
-shot app-3-add-device-light
-adb shell am force-stop $PKG
-# Force-stopping an app switches its accessibility service off, so switch it on again.
-adb shell settings put secure enabled_accessibility_services '""'
-sleep 1
-adb shell settings put secure enabled_accessibility_services $PKG/$PKG.ControlService
-adb shell settings put secure accessibility_enabled 1
-sleep 3
-adb shell dumpsys accessibility | grep -i -E "pcremote|Bound services|Enabled services" | head -6 || true
+# 1) "Allow control": switch the accessibility service on and wait until Android has connected it
+for i in 1 2 3 4 5; do
+  adb shell settings put secure enabled_accessibility_services $PKG/$PKG.ControlService
+  adb shell settings put secure accessibility_enabled 1
+  sleep 4
+  if bound; then echo "control service connected (try $i)"; break; fi
+  adb shell settings delete secure enabled_accessibility_services || true
+  sleep 2
+done
+bound || echo "WARNING: control service is not connected"
 
-# 2) start sharing
+# 2) "Start sharing"
 adb shell am start -n $PKG/.MainActivity --ez autohost true --es code $CODE
-sleep 9
+sleep 12
 shot host-1-consent
 # If Android still shows its permission dialog, press its confirm button.
 for i in 1 2 3; do
@@ -59,15 +49,26 @@ for want in ('Start now', 'Start', 'Share screen', 'Share', 'Allow', 'Next'):
 PY
   sleep 5
 done
+sleep 8
 shot host-2-running
-adb shell dumpsys activity services $PKG | grep -E "ServiceRecord|isForeground" | head -6 || true
-adb logcat -d -s PCRemoteHost:V AndroidRuntime:E | tail -40 || true
+adb shell dumpsys activity services $PKG | grep -E "isForeground" | head -3 || true
 
+# 3) control it like the main phone would
 adb forward tcp:47700 tcp:47700
-cd pc-remote/agent
-PCR_HOST=127.0.0.1:47700 PCR_CODE=$CODE PCR_OUT="$OUT" go test -count=1 -tags hosttest -run Host -v .
+( cd pc-remote/agent && PCR_HOST=127.0.0.1:47700 PCR_CODE=$CODE PCR_OUT="$OUT" go test -count=1 -tags hosttest -run Host -v . )
 status=$?
-shot host-3-after-test
 adb logcat -d -s PCRemoteHost:V AndroidRuntime:E | tail -30 || true
-adb logcat -d -b crash | tail -40 || true
+adb logcat -d -b crash | tail -30 || true
+
+# 4) pictures of the interface in a real Android WebView, dark and light
+adb shell cmd uimode night yes || true
+adb shell am start -n $PKG/.MainActivity
+sleep 6
+shot app-1-home-dark
+adb shell input tap 540 1215 || true
+sleep 4
+shot app-2-add-device-dark
+adb shell cmd uimode night no || true
+sleep 5
+shot app-3-add-device-light
 exit $status
