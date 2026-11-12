@@ -1,0 +1,596 @@
+package com.rakib.pcremote;
+
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.AudioManager;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Base64;
+import android.util.Log;
+import android.view.Display;
+import android.view.WindowManager;
+
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.ServiceCompat;
+
+import org.java_websocket.WebSocket;
+import org.java_websocket.handshake.ClientHandshake;
+import org.java_websocket.server.WebSocketServer;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Makes this phone controllable: shares its screen and accepts touch commands
+ * from the paired main phone over an end-to-end encrypted connection.
+ */
+public class HostService extends Service {
+    static final String TAG = "PCRemoteHost";
+    static final String PREFS = "pcr_host";
+    static final int PORT = 47700;
+    static final String ACTION_STOP = "com.rakib.pcremote.STOP_HOST";
+    private static final String CHANNEL = "pcr_host";
+
+    static volatile boolean running;
+    static final AtomicInteger clients = new AtomicInteger();
+
+    private MediaProjection projection;
+    private VirtualDisplay display;
+    private ImageReader reader;
+    private HandlerThread captureThread;
+    private Handler captureHandler;
+    private Server server;
+    private Thread announcer;
+    private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
+
+    private final Object frameLock = new Object();
+    private Bitmap latest;          // most recent screen picture
+    private long frameNo;
+    private int capW, capH, realW, realH;
+
+    /* ───────────── identity ───────────── */
+
+    static String code(Context ctx) {
+        SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String c = p.getString("code", "");
+        if (HostCrypto.normalize(c == null ? "" : c).length() != 16) {
+            c = HostCrypto.newCode();
+            p.edit().putString("code", c).apply();
+        }
+        return c;
+    }
+
+    static String deviceName(Context ctx) {
+        String n = null;
+        try { n = Settings.Global.getString(ctx.getContentResolver(), "device_name"); } catch (Exception ignored) {}
+        if (n == null || n.isEmpty()) n = Build.MODEL;
+        return n == null || n.isEmpty() ? "Android phone" : n;
+    }
+
+    static List<String> lanAddresses() {
+        List<String> out = new ArrayList<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) out.add(a.getHostAddress() + ":" + PORT);
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /* ───────────── lifecycle ───────────── */
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (running) return START_NOT_STICKY;
+        try {
+            startForegroundNow();
+            int resultCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
+            Intent data = intent.getParcelableExtra("data");
+            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            projection = mpm.getMediaProjection(resultCode, data);
+            if (projection == null) throw new IllegalStateException("screen capture was not granted");
+            captureThread = new HandlerThread("pcr-capture");
+            captureThread.start();
+            captureHandler = new Handler(captureThread.getLooper());
+            projection.registerCallback(new MediaProjection.Callback() {
+                @Override
+                public void onStop() {
+                    stopSelf();
+                }
+            }, captureHandler);
+            startCapture();
+            server = new Server(new InetSocketAddress(PORT));
+            server.setReuseAddr(true);
+            server.setConnectionLostTimeout(60);
+            server.start();
+            running = true;
+            announcer = new Thread(this::announceLoop, "pcr-announce");
+            announcer.start();
+            Log.i(TAG, "hosting on port " + PORT + " " + lanAddresses());
+        } catch (Exception e) {
+            Log.e(TAG, "could not start hosting", e);
+            stopSelf();
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void startForegroundNow() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Screen sharing", NotificationManager.IMPORTANCE_LOW);
+            getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        }
+        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent stop = new Intent(this, HostService.class).setAction(ACTION_STOP);
+        Notification n = new NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_pc)
+            .setContentTitle("This phone can be controlled")
+            .setContentText("Your main phone can see and use this screen")
+            .setOngoing(true)
+            .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+            .addAction(0, "Stop", PendingIntent.getService(this, 1, stop, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+            .build();
+        int type = Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0;
+        ServiceCompat.startForeground(this, 3, n, type);
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        clients.set(0);
+        for (Session s : sessions) s.close();
+        try { if (server != null) server.stop(500); } catch (Exception ignored) {}
+        try { if (display != null) display.release(); } catch (Exception ignored) {}
+        try { if (reader != null) reader.close(); } catch (Exception ignored) {}
+        try { if (projection != null) projection.stop(); } catch (Exception ignored) {}
+        if (captureThread != null) captureThread.quitSafely();
+        if (announcer != null) announcer.interrupt();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (captureHandler != null) captureHandler.post(this::resizeCaptureIfNeeded);   // rotation
+    }
+
+    /* ───────────── screen capture ───────────── */
+
+    private Point realSize() {
+        Point p = new Point();
+        WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Rect r = wm.getMaximumWindowMetrics().getBounds();
+            p.set(r.width(), r.height());
+        } else {
+            Display d = wm.getDefaultDisplay();
+            d.getRealSize(p);
+        }
+        return p;
+    }
+
+    private void computeSizes() {
+        Point p = realSize();
+        realW = p.x;
+        realH = p.y;
+        float k = Math.min(1f, 1280f / Math.max(realW, realH));
+        capW = Math.max(2, Math.round(realW * k) & ~1);
+        capH = Math.max(2, Math.round(realH * k) & ~1);
+    }
+
+    private ImageReader newReader() {
+        ImageReader r = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
+        r.setOnImageAvailableListener(this::onImage, captureHandler);
+        return r;
+    }
+
+    private void startCapture() {
+        computeSizes();
+        reader = newReader();
+        int dpi = getResources().getDisplayMetrics().densityDpi;
+        display = projection.createVirtualDisplay("pcr-screen", capW, capH, dpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, captureHandler);
+    }
+
+    private void resizeCaptureIfNeeded() {
+        int ow = capW, oh = capH;
+        computeSizes();
+        if (ow == capW && oh == capH || display == null) return;
+        ImageReader old = reader;
+        reader = newReader();
+        display.resize(capW, capH, getResources().getDisplayMetrics().densityDpi);
+        display.setSurface(reader.getSurface());
+        if (old != null) old.close();
+    }
+
+    /** Android only delivers a picture when the screen changes; this asks for one right now. */
+    private void forceFrame() {
+        if (captureHandler == null) return;
+        captureHandler.post(() -> {
+            try {
+                if (display != null && reader != null) {
+                    display.setSurface(null);
+                    display.setSurface(reader.getSurface());
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void onImage(ImageReader r) {
+        Image img = null;
+        try {
+            img = r.acquireLatestImage();
+            if (img == null) return;
+            boolean wanted = false;
+            for (Session s : sessions) if (s.streaming) { wanted = true; break; }
+            if (!wanted) return;                       // nobody is watching: skip the copy
+            Image.Plane plane = img.getPlanes()[0];
+            int rowPixels = plane.getRowStride() / plane.getPixelStride();
+            Bitmap full = Bitmap.createBitmap(rowPixels, img.getHeight(), Bitmap.Config.ARGB_8888);
+            full.copyPixelsFromBuffer(plane.getBuffer());
+            Bitmap bmp = rowPixels == img.getWidth() ? full : Bitmap.createBitmap(full, 0, 0, img.getWidth(), img.getHeight());
+            if (bmp != full) full.recycle();
+            synchronized (frameLock) {
+                latest = bmp;                          // the previous one is left to the garbage collector: a sender may still use it
+                frameNo++;
+                frameLock.notifyAll();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "frame failed", e);
+        } finally {
+            if (img != null) img.close();
+        }
+    }
+
+    /* ───────────── presence ───────────── */
+
+    private void announceLoop() {
+        while (running) {
+            try {
+                byte[] master = HostCrypto.master(code(this));
+                JSONObject body = new JSONObject();
+                body.put("v", 1).put("name", deviceName(this)).put("lan", new JSONArray(lanAddresses()))
+                    .put("tunnel", "").put("ts", System.currentTimeMillis() / 1000).put("kind", "beat");
+                byte[] sealed = HostCrypto.sealAnnounce(HostCrypto.hmac(master, "announce"), body.toString().getBytes(StandardCharsets.UTF_8));
+                HttpURLConnection c = (HttpURLConnection) new URL("https://ntfy.sh/" + HostCrypto.topic(master)).openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(15000);
+                c.setDoOutput(true);
+                c.setRequestProperty("Title", "beat");
+                try (OutputStream os = c.getOutputStream()) {
+                    os.write(Base64.encode(sealed, Base64.NO_WRAP));
+                }
+                c.getResponseCode();
+                c.disconnect();
+            } catch (Exception ignored) {
+                // no internet: the main phone can still connect directly over Wi-Fi
+            }
+            try {
+                Thread.sleep(5 * 60 * 1000);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    /* ───────────── connections ───────────── */
+
+    private final List<Long> failures = Collections.synchronizedList(new ArrayList<>());
+
+    private boolean tooManyFailures() {
+        long cut = System.currentTimeMillis() - 5 * 60 * 1000;
+        synchronized (failures) {
+            failures.removeIf(t -> t < cut);
+            return failures.size() >= 8;
+        }
+    }
+
+    private class Server extends WebSocketServer {
+        Server(InetSocketAddress addr) {
+            super(addr);
+        }
+
+        @Override
+        public void onStart() {}
+
+        @Override
+        public void onOpen(WebSocket ws, ClientHandshake h) {
+            if (tooManyFailures() || !"/ws".equals(h.getResourceDescriptor())) {
+                ws.close();
+                return;
+            }
+            Session s = new Session(ws);
+            ws.setAttachment(s);
+            try {
+                ws.send(new JSONObject().put("t", "hello").put("v", 1).put("nonce", s.nonce).put("name", deviceName(HostService.this)).toString());
+            } catch (Exception e) {
+                ws.close();
+            }
+        }
+
+        @Override
+        public void onMessage(WebSocket ws, String text) {
+            Session s = ws.getAttachment();
+            if (s == null || s.ready) return;
+            try {
+                JSONObject m = new JSONObject(text);
+                String cnonce = m.optString("cnonce");
+                byte[] master = HostCrypto.master(code(HostService.this));
+                byte[] auth = HostCrypto.hmac(master, "auth");
+                String want = HostCrypto.hex(HostCrypto.hmac(auth, "c|" + s.nonce + "|" + cnonce));
+                boolean ok = cnonce.length() >= 16 && MessageDigest.isEqual(want.getBytes(StandardCharsets.UTF_8), m.optString("mac").getBytes(StandardCharsets.UTF_8));
+                if (!ok) {
+                    failures.add(System.currentTimeMillis());
+                    Thread.sleep(1000);
+                    ws.send("{\"t\":\"fail\"}");
+                    ws.close();
+                    return;
+                }
+                byte[] sk = HostCrypto.hmac(master, "session|" + s.nonce + "|" + cnonce);
+                s.out = new HostCrypto.Sealer(sk, 1);
+                s.in = new HostCrypto.Sealer(sk, 2);
+                ws.send(new JSONObject().put("t", "ok").put("mac", HostCrypto.hex(HostCrypto.hmac(auth, "s|" + s.nonce + "|" + cnonce))).toString());
+                s.ready = true;
+                sessions.add(s);
+                clients.set(sessions.size());
+            } catch (Exception e) {
+                ws.close();
+            }
+        }
+
+        @Override
+        public void onMessage(WebSocket ws, ByteBuffer data) {
+            Session s = ws.getAttachment();
+            if (s == null || !s.ready) return;
+            try {
+                byte[] ct = new byte[data.remaining()];
+                data.get(ct);
+                byte[] plain = s.in.open(ct);
+                int ml = ByteBuffer.wrap(plain, 0, 4).getInt();
+                JSONObject meta = new JSONObject(new String(plain, 4, ml, StandardCharsets.UTF_8));
+                s.dispatch(meta);
+            } catch (Exception e) {
+                ws.close();
+            }
+        }
+
+        @Override
+        public void onClose(WebSocket ws, int code, String reason, boolean remote) {
+            Session s = ws.getAttachment();
+            if (s != null) s.close();
+        }
+
+        @Override
+        public void onError(WebSocket ws, Exception e) {
+            Log.w(TAG, "socket error", e);
+        }
+    }
+
+    private class Session {
+        final WebSocket ws;
+        final String nonce = HostCrypto.randHex(16);
+        HostCrypto.Sealer out, in;
+        volatile boolean ready, streaming, closed;
+        volatile int maxW = 720, quality = 55;
+        final AtomicInteger inflight = new AtomicInteger();
+        volatile long lastAck;
+        Thread streamer;
+
+        Session(WebSocket ws) {
+            this.ws = ws;
+        }
+
+        void close() {
+            closed = true;
+            streaming = false;
+            sessions.remove(this);
+            clients.set(sessions.size());
+            synchronized (frameLock) { frameLock.notifyAll(); }
+            try { ws.close(); } catch (Exception ignored) {}
+        }
+
+        synchronized void send(JSONObject meta, byte[] payload) {
+            if (closed) return;
+            try {
+                byte[] mj = meta.toString().getBytes(StandardCharsets.UTF_8);
+                int pl = payload == null ? 0 : payload.length;
+                ByteBuffer buf = ByteBuffer.allocate(4 + mj.length + pl);
+                buf.putInt(mj.length).put(mj);
+                if (payload != null) buf.put(payload);
+                ws.send(out.seal(buf.array()));
+            } catch (Exception e) {
+                close();
+            }
+        }
+
+        void reply(JSONObject req, JSONObject res, String err) throws Exception {
+            if (!req.has("id")) return;
+            if (res == null) res = new JSONObject();
+            res.put("re", req.get("id")).put("ok", err == null);
+            if (err != null) res.put("err", err);
+            send(res, null);
+        }
+
+        void dispatch(JSONObject m) throws Exception {
+            ControlService control = ControlService.instance;
+            switch (m.optString("t")) {
+                case "ping":
+                    reply(m, new JSONObject().put("now", System.currentTimeMillis()), null);
+                    break;
+                case "info":
+                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "2.0")
+                        .put("caps", new JSONArray().put("screen").put("touch").put("nav").put("text")), null);
+                    break;
+                case "screen":
+                    streaming = false;
+                    synchronized (frameLock) { frameLock.notifyAll(); }
+                    if (m.optBoolean("on")) {
+                        int w = m.optInt("maxW", 720), q = m.optInt("q", 55);
+                        maxW = w < 240 ? 720 : w;
+                        quality = q < 20 || q > 95 ? 55 : q;
+                        startStream();
+                    }
+                    reply(m, null, null);
+                    break;
+                case "ack":
+                    if (inflight.decrementAndGet() < 0) inflight.set(0);
+                    lastAck = SystemClock.elapsedRealtime();
+                    synchronized (frameLock) { frameLock.notifyAll(); }
+                    break;
+                case "g":
+                    if (control != null) control.gesture(m.getJSONArray("strokes"), realW, realH);
+                    break;
+                case "text":
+                    if (control != null) control.type(m.optString("s"));
+                    break;
+                case "key":
+                    key(m.optString("k"), control);
+                    break;
+                default:
+                    reply(m, null, "not supported on a phone");
+            }
+        }
+
+        void key(String k, ControlService control) {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            switch (k) {
+                case "volup": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); break;
+                case "voldown": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); break;
+                case "volmute": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI); break;
+                case "wake": wake(); break;
+                default: if (control != null) control.key(k);
+            }
+        }
+
+        void startStream() {
+            streaming = true;
+            inflight.set(0);
+            lastAck = SystemClock.elapsedRealtime();
+            forceFrame();
+            if (streamer != null && streamer.isAlive()) return;
+            streamer = new Thread(this::streamLoop, "pcr-stream");
+            streamer.start();
+        }
+
+        void streamLoop() {
+            long sent = -1;
+            int seq = 0;
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(256 * 1024);
+            while (!closed && running) {
+                Bitmap bmp;
+                synchronized (frameLock) {
+                    while (!closed && running && (!streaming || frameNo == sent || latest == null || inflight.get() >= 2)) {
+                        if (streaming && inflight.get() >= 2 && SystemClock.elapsedRealtime() - lastAck > 4000) {
+                            inflight.set(0);                    // lost acknowledgements: start over
+                            lastAck = SystemClock.elapsedRealtime();
+                            continue;
+                        }
+                        try { frameLock.wait(1000); } catch (InterruptedException e) { return; }
+                    }
+                    if (closed || !running) return;
+                    bmp = latest;
+                    sent = frameNo;
+                }
+                try {
+                    Bitmap outBmp = bmp;
+                    if (bmp.getWidth() > maxW) {
+                        int h = Math.max(2, bmp.getHeight() * maxW / bmp.getWidth());
+                        outBmp = Bitmap.createScaledBitmap(bmp, maxW, h, true);
+                    }
+                    bos.reset();
+                    outBmp.compress(Bitmap.CompressFormat.JPEG, quality, bos);
+                    JSONObject meta = new JSONObject().put("t", "frame").put("seq", ++seq)
+                        .put("w", outBmp.getWidth()).put("h", outBmp.getHeight())
+                        .put("sw", realW).put("sh", realH).put("cx", -1).put("cy", -1).put("display", 0);
+                    if (outBmp != bmp) outBmp.recycle();
+                    inflight.incrementAndGet();
+                    send(meta, bos.toByteArray());
+                    Thread.sleep(50);                           // at most ~20 pictures a second
+                } catch (InterruptedException e) {
+                    return;
+                } catch (Exception e) {
+                    Log.w(TAG, "stream failed", e);
+                }
+            }
+        }
+    }
+
+    private JSONObject info() throws Exception {
+        int battery = -1;
+        boolean charging = false;
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b != null) {
+            int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            if (level >= 0 && scale > 0) battery = level * 100 / scale;
+            charging = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        }
+        JSONObject d = new JSONObject().put("index", 0).put("x", 0).put("y", 0).put("w", realW).put("h", realH);
+        return new JSONObject().put("host", deviceName(this)).put("user", Build.MANUFACTURER + " " + Build.MODEL)
+            .put("os", "Android " + Build.VERSION.RELEASE).put("uptime", SystemClock.elapsedRealtime() / 1000)
+            .put("cpu", -1).put("memTotal", 0).put("memUsed", 0).put("battery", battery).put("charging", charging)
+            .put("displays", new JSONArray().put(d));
+    }
+
+    @SuppressWarnings("deprecation")
+    private void wake() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "pcremote:wake");
+            wl.acquire(3000);
+        } catch (Exception ignored) {}
+    }
+}

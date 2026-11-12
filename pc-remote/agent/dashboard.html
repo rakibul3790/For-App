@@ -1,81 +1,77 @@
 <!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PC Remote</title>
 <style>
-  :root { --bg:#0e1118; --card:#171b26; --card2:#1f2433; --line:#2a3042; --text:#eef0f6; --muted:#98a0b5; --accent:#6c8cff; --ok:#40dc96; --warn:#ffb454; }
+  :root { color-scheme: light dark; --bg:#f5f5f2; --card:#fff; --line:rgba(10,12,20,.09); --text:#0d0f14; --muted:#6b7080; --accent:#5b4cf5; --ok:#12a66a; --warn:#d9891c; --soft:#f0f0ec; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0a0b0e; --card:#131519; --line:rgba(255,255,255,.08); --text:#f2f3f5; --muted:#8b90a0; --accent:#8b7dff; --ok:#3ddc97; --warn:#ffb454; --soft:#1a1d23; } }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 "Segoe UI","Nirmala UI",system-ui,sans-serif; }
-  main { max-width: 880px; margin: 0 auto; padding: 36px 20px 48px; }
-  header { display:flex; align-items:center; gap:14px; margin-bottom:26px; }
-  header .logo { width:46px; height:46px; border-radius:13px; background:var(--card2); display:grid; place-items:center; }
-  h1 { font-size:22px; margin:0; } header p { margin:0; color:var(--muted); font-size:14px; }
-  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
-  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px; }
-  h2 { font-size:15px; margin:0 0 14px; color:var(--muted); font-weight:600; }
-  .qr { background:#fff; border-radius:14px; padding:10px; width:220px; height:220px; margin:0 auto 16px; display:block; }
-  .code { font:700 24px/1.2 Consolas,ui-monospace,monospace; letter-spacing:2px; text-align:center; user-select:all; word-spacing:-4px; }
-  .hint { color:var(--muted); font-size:13.5px; text-align:center; margin:10px 0 0; }
-  ol { margin:0; padding-left:22px; } ol li { margin-bottom:9px; }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid var(--line); }
+  body { margin:0; background:var(--bg); color:var(--text); font:15.5px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+  main { max-width: 900px; margin: 0 auto; padding: 44px 22px 56px; }
+  header { display:flex; align-items:center; gap:14px; margin-bottom:30px; }
+  .logo { width:44px; height:44px; border-radius:13px; background:var(--text); color:var(--bg); display:grid; place-items:center; }
+  h1 { font-size:21px; margin:0; letter-spacing:-.02em; } header p { margin:0; color:var(--muted); font-size:14px; }
+  .grid { display:grid; grid-template-columns: 340px 1fr; gap:16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:24px; }
+  h2 { font-size:12px; margin:0 0 16px; color:var(--muted); font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
+  .qr { background:#fff; border-radius:14px; padding:10px; width:100%; aspect-ratio:1; display:block; border:1px solid var(--line); }
+  .code { font:600 21px/1.2 "Cascadia Mono",Consolas,ui-monospace,monospace; letter-spacing:.06em; text-align:center; user-select:all; margin-top:18px; }
+  .hint { color:var(--muted); font-size:13.5px; text-align:center; margin:8px 0 0; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:13px 0; border-top:1px solid var(--line); }
   .row:first-of-type { border-top:0; padding-top:0; }
-  .row span:first-child { color:var(--muted); }
-  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--warn); margin-right:8px; }
+  .row > span:first-child { color:var(--muted); }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--warn); margin-right:8px; }
   .dot.ok { background:var(--ok); }
   .val { text-align:right; font-variant-numeric: tabular-nums; overflow-wrap:anywhere; }
-  button { font:inherit; color:var(--text); background:var(--card2); border:1px solid var(--line); border-radius:11px; padding:9px 14px; cursor:pointer; }
+  button { font:inherit; font-weight:500; color:var(--text); background:var(--soft); border:1px solid var(--line); border-radius:11px; padding:9px 15px; cursor:pointer; }
   button:hover { border-color:var(--accent); }
-  button.danger:hover { border-color:#ff6b7a; color:#ff9aa5; }
-  .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
-  .switch { position:relative; width:46px; height:26px; flex:none; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+  .switch { position:relative; width:44px; height:26px; flex:none; }
   .switch input { opacity:0; width:100%; height:100%; margin:0; cursor:pointer; position:absolute; z-index:1; }
   .switch i { position:absolute; inset:0; background:var(--line); border-radius:13px; transition:.15s; }
-  .switch i::after { content:""; position:absolute; left:3px; top:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:.15s; }
-  .switch input:checked + i { background:var(--accent); } .switch input:checked + i::after { left:23px; }
-  .note { color:var(--muted); font-size:13px; margin-top:22px; text-align:center; }
+  .switch i::after { content:""; position:absolute; left:3px; top:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:.15s; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  .switch input:checked + i { background:var(--accent); } .switch input:checked + i::after { left:21px; }
+  ol { margin:0; padding-left:20px; color:var(--muted); } ol li { margin-bottom:8px; } ol b { color:var(--text); font-weight:600; }
+  .note { color:var(--muted); font-size:13px; margin-top:24px; text-align:center; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#6c8cff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
-    <div><h1>PC Remote</h1><p id="sub">এই পিসি মোবাইল থেকে নিয়ন্ত্রণের জন্য প্রস্তুত</p></div>
+    <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/></svg></div>
+    <div><h1>PC Remote</h1><p id="sub">This PC is ready to be controlled from your phone</p></div>
   </header>
-
   <div class="grid">
     <section class="card">
-      <h2>মোবাইল যুক্ত করুন</h2>
-      <img id="qr" class="qr" alt="QR কোড">
+      <h2>Pair your phone</h2>
+      <img id="qr" class="qr" alt="Pairing QR code">
       <div id="code" class="code">…</div>
-      <p class="hint">মোবাইল অ্যাপে এই QR স্ক্যান করুন, অথবা কোডটি লিখুন</p>
+      <p class="hint">Scan the QR in the app, or type this code</p>
     </section>
-
-    <section class="card">
-      <h2>অবস্থা</h2>
-      <div class="row"><span>পিসির নাম</span><span class="val" id="name">…</span></div>
-      <div class="row"><span>একই Wi-Fi-তে সংযোগ</span><span class="val" id="lan">…</span></div>
-      <div class="row"><span>দূর থেকে সংযোগ (ইন্টারনেট)</span><span class="val" id="tunnel">…</span></div>
-      <div class="row"><span>যুক্ত মোবাইল</span><span class="val" id="clients">…</span></div>
-      <div class="row"><span>Windows চালু হলে নিজে চালু হবে</span><label class="switch"><input type="checkbox" id="auto"><i></i></label></div>
-      <div class="actions">
-        <button id="newcode" class="danger">নতুন কোড তৈরি করুন</button>
-        <button id="quit" class="danger">PC Remote বন্ধ করুন</button>
-      </div>
-    </section>
-
-    <section class="card" style="grid-column: 1 / -1">
-      <h2>কীভাবে ব্যবহার করবেন</h2>
-      <ol>
-        <li>মোবাইলে <b>PC Remote</b> অ্যাপ খুলুন এবং উপরের QR স্ক্যান করুন (বা কোডটি লিখুন)।</li>
-        <li>Windows প্রথমবার "Firewall" অনুমতি চাইলে <b>Allow access</b> চাপুন — নইলে একই Wi-Fi-তে সরাসরি সংযোগ হবে না।</li>
-        <li>এই জানালা বন্ধ করে দিতে পারেন। প্রোগ্রামটি পেছনে চলতে থাকবে; ঘড়ির পাশের আইকন থেকে আবার খোলা যাবে।</li>
-      </ol>
-    </section>
+    <div style="display:grid; gap:16px; align-content:start">
+      <section class="card">
+        <h2>Status</h2>
+        <div class="row"><span>Name</span><span class="val" id="name">…</span></div>
+        <div class="row"><span>Same Wi-Fi</span><span class="val" id="lan">…</span></div>
+        <div class="row"><span>From anywhere</span><span class="val" id="tunnel">…</span></div>
+        <div class="row"><span>Connected phones</span><span class="val" id="clients">…</span></div>
+        <div class="row"><span>Start with Windows</span><label class="switch"><input type="checkbox" id="auto"><i></i></label></div>
+        <div class="actions"><button id="newcode">Generate new code</button><button id="quit">Quit PC Remote</button></div>
+      </section>
+      <section class="card">
+        <h2>How it works</h2>
+        <ol>
+          <li>Open the <b>PC Remote</b> app on your phone, tap <b>Add device</b> and scan the QR.</li>
+          <li>If Windows Firewall asks, choose <b>Allow access</b> so the phone can connect over Wi-Fi.</li>
+          <li>You can close this window. PC Remote keeps running — find it next to the clock.</li>
+        </ol>
+      </section>
+    </div>
   </div>
-  <p class="note">কোডটি কাউকে দেবেন না — যার কাছে কোড আছে সে এই পিসি নিয়ন্ত্রণ করতে পারবে। সন্দেহ হলে "নতুন কোড তৈরি করুন" চাপুন। · সংস্করণ <span id="ver"></span></p>
+  <p class="note">Keep the code private: anyone who has it can control this PC. Generate a new one if in doubt. · v<span id="ver"></span></p>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -87,18 +83,18 @@ async function refresh() {
     if (s.qr !== lastQr) { $('qr').src = s.qr; lastQr = s.qr; }
     $('code').textContent = s.code;
     $('name').textContent = s.name;
-    $('lan').innerHTML = s.lan.length ? '<span class="dot ok"></span>' + s.lan.join('<br>') : '<span class="dot"></span>নেটওয়ার্ক নেই';
-    const ts = { ready: 'চালু আছে', downloading: 'প্রথমবারের জন্য ডাউনলোড হচ্ছে…', starting: 'চালু হচ্ছে…', restarting: 'আবার চালু হচ্ছে…', error: 'চালু করা যায়নি (ইন্টারনেট দেখুন)' };
-    $('tunnel').innerHTML = !s.tunnelEnabled ? 'বন্ধ' : '<span class="dot ' + (s.tunnel ? 'ok' : '') + '"></span>' + (ts[s.tunnelStatus] || 'চালু হচ্ছে…');
-    $('clients').textContent = s.clients ? s.clients + 'টি যুক্ত আছে' : 'এখন কেউ যুক্ত নেই';
+    $('lan').innerHTML = s.lan.length ? '<span class="dot ok"></span>' + s.lan.join('<br>') : '<span class="dot"></span>No network';
+    const ts = { ready: 'Ready', downloading: 'Downloading (first run)…', starting: 'Starting…', restarting: 'Restarting…', error: 'Unavailable — check internet' };
+    $('tunnel').innerHTML = !s.tunnelEnabled ? 'Off' : '<span class="dot ' + (s.tunnel ? 'ok' : '') + '"></span>' + (ts[s.tunnelStatus] || 'Starting…');
+    $('clients').textContent = s.clients ? s.clients + ' connected' : 'None right now';
     $('auto').checked = s.autostart;
     $('ver').textContent = s.version;
-    $('sub').textContent = 'এই পিসি মোবাইল থেকে নিয়ন্ত্রণের জন্য প্রস্তুত';
-  } catch (e) { $('sub').textContent = 'PC Remote বন্ধ আছে — আবার চালু করুন'; }
+    $('sub').textContent = 'This PC is ready to be controlled from your phone';
+  } catch (e) { $('sub').textContent = 'PC Remote is not running — start it again'; }
 }
 $('auto').onchange = (e) => post('/api/autostart?on=' + (e.target.checked ? 1 : 0));
-$('newcode').onclick = async () => { if (confirm('নতুন কোড তৈরি করলে আগের যুক্ত মোবাইল আর সংযোগ করতে পারবে না। চালিয়ে যাবেন?')) { await post('/api/newcode'); refresh(); } };
-$('quit').onclick = async () => { if (confirm('PC Remote বন্ধ করলে মোবাইল থেকে আর নিয়ন্ত্রণ করা যাবে না। বন্ধ করবেন?')) { await post('/api/quit'); setTimeout(refresh, 600); } };
+$('newcode').onclick = async () => { if (confirm('Phones paired with the old code will stop working. Continue?')) { await post('/api/newcode'); refresh(); } };
+$('quit').onclick = async () => { if (confirm('You will not be able to control this PC until PC Remote is started again. Quit?')) { await post('/api/quit'); setTimeout(refresh, 600); } };
 refresh(); setInterval(refresh, 2500);
 </script>
 </body>

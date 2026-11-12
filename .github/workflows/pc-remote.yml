@@ -101,6 +101,41 @@ jobs:
           name: pc-remote-android
           path: pc-remote/app/pc-remote.apk
 
+  host-test:
+    name: Phone control test (emulator)
+    needs: android
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: pc-remote/agent/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: pc-remote-android
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on an Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash pc-remote/scripts/ci-host-test.sh "$PWD/pc-remote.apk"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-test-output
+          path: host-test-out
+
   release:
     name: Publish
     needs: [agent, android]

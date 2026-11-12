@@ -30,6 +30,40 @@ var fake struct {
 	clicks []image.Point
 }
 
+// PCR_FAKE=android makes the stand-in behave like a phone, to test that side of the app.
+var fakePhone = os.Getenv("PCR_FAKE") == "android"
+
+func deviceKind() string {
+	if fakePhone {
+		return "android"
+	}
+	return "pc"
+}
+func deviceCaps() []string {
+	if fakePhone {
+		return []string{"screen", "touch", "nav", "text", "clipboard"}
+	}
+	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run"}
+}
+func gesture(m M) {
+	strokes, _ := m["strokes"].([]any)
+	for _, st := range strokes {
+		sm, _ := st.(map[string]any)
+		pts, _ := sm["pts"].([]any)
+		log.Printf("gesture stroke: %d points, %v ms", len(pts), sm["dur"])
+		if len(pts) > 0 {
+			if p, ok := pts[len(pts)-1].([]any); ok && len(p) == 2 {
+				d := displays()[0]
+				x, _ := p[0].(float64)
+				y, _ := p[1].(float64)
+				fake.Lock()
+				fake.clicks = append(fake.clicks, image.Pt(int(x*float64(d.W)), int(y*float64(d.H))))
+				fake.Unlock()
+			}
+		}
+	}
+}
+
 func platformInit() { fake.x, fake.y = 640, 360 }
 
 func dataDir() string {
@@ -41,33 +75,49 @@ func dataDir() string {
 	return d
 }
 
-func displays() []displayInfo { return []displayInfo{{Index: 0, W: 1920, H: 1080}} }
+func displays() []displayInfo {
+	if fakePhone {
+		return []displayInfo{{Index: 0, W: 1080, H: 2340}}
+	}
+	return []displayInfo{{Index: 0, W: 1920, H: 1080}}
+}
 
 func capture(display int) (*image.RGBA, error) {
-	img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
+	W, H := displays()[0].W, displays()[0].H
+	img := image.NewRGBA(image.Rect(0, 0, W, H))
 	t := int(time.Now().UnixMilli() / 100)
-	for y := 0; y < 1080; y++ {
-		for x := 0; x < 1920; x++ {
+	for y := 0; y < H; y++ {
+		for x := 0; x < W; x++ {
 			i := img.PixOffset(x, y)
-			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = uint8(20+x*60/1920), uint8(60+y*80/1080), 130, 255
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = uint8(28+x*70/W), uint8(40+y*70/H), uint8(120+y*60/H), 255
 		}
 	}
 	box := func(x0, y0, w, h int, c color.RGBA) {
-		for y := y0; y < y0+h && y < 1080; y++ {
-			for x := x0; x < x0+w && x < 1920; x++ {
-				if x >= 0 && y >= 0 {
-					img.SetRGBA(x, y, c)
-				}
+		for y := max(y0, 0); y < y0+h && y < H; y++ {
+			for x := max(x0, 0); x < x0+w && x < W; x++ {
+				img.SetRGBA(x, y, c)
 			}
 		}
 	}
-	box(0, 1040, 1920, 40, color.RGBA{24, 28, 40, 255})              // "taskbar"
-	box(200, 150, 900, 560, color.RGBA{245, 246, 248, 255})          // "window"
-	box(200, 150, 900, 44, color.RGBA{52, 96, 220, 255})             // title bar
-	box(1300+(t%40)*8, 300, 120, 120, color.RGBA{255, 170, 60, 255}) // moving block
+	if fakePhone {
+		box(0, 0, W, 90, color.RGBA{0, 0, 0, 70}) // status bar
+		for r := 0; r < 5; r++ {                  // app icon grid
+			for c := 0; c < 4; c++ {
+				box(110+c*240, 420+r*300, 150, 150, color.RGBA{uint8(250 - r*30), uint8(170 + c*20), uint8(90 + r*30), 255})
+			}
+		}
+		box(80, 2010, W-160, 190, color.RGBA{255, 255, 255, 60}) // dock
+		box(380, 2290, 320, 12, color.RGBA{255, 255, 255, 220})  // gesture bar
+		box(420+(t%30)*6, 200, 60, 60, color.RGBA{255, 255, 255, 230})
+	} else {
+		box(0, H-40, W, 40, color.RGBA{24, 28, 40, 255})                 // "taskbar"
+		box(200, 150, 900, 560, color.RGBA{245, 246, 248, 255})          // "window"
+		box(200, 150, 900, 44, color.RGBA{52, 96, 220, 255})             // title bar
+		box(1300+(t%40)*8, 300, 120, 120, color.RGBA{255, 170, 60, 255}) // moving block
+	}
 	fake.Lock()
 	for _, p := range fake.clicks {
-		box(p.X-8, p.Y-8, 16, 16, color.RGBA{230, 50, 80, 255})
+		box(p.X-10, p.Y-10, 20, 20, color.RGBA{230, 50, 80, 255})
 	}
 	n := len(fake.typed)
 	fake.Unlock()
@@ -132,7 +182,11 @@ func runCommand(command, cwd string) (string, int, error) {
 
 func getSysInfo() sysInfo {
 	host, _ := os.Hostname()
-	return sysInfo{Host: host, User: os.Getenv("USER"), OS: "Windows 11 Pro 24H2 (test)", UptimeS: uptimeSeconds(), CPU: 23,
+	osName := "Windows 11 Pro 24H2"
+	if fakePhone {
+		osName = "Android 14"
+	}
+	return sysInfo{Host: host, User: os.Getenv("USER"), OS: osName, UptimeS: uptimeSeconds(), CPU: 23,
 		MemTotal: 16 << 30, MemUsed: 9 << 30, Battery: 78, Charging: true, Displays: displays()}
 }
 

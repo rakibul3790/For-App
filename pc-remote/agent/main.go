@@ -96,7 +96,7 @@ func lanAddrs() []string {
 
 func pairLink() string {
 	c := cfg.get()
-	return "pcremote://pair?c=" + c.Code + "&n=" + url.QueryEscape(c.Name) + "&h=" + strings.Join(lanAddrs(), ",")
+	return "pcremote://pair?k=pc&c=" + c.Code + "&n=" + url.QueryEscape(c.Name) + "&h=" + strings.Join(lanAddrs(), ",")
 }
 
 //go:embed dashboard.html

@@ -224,7 +224,7 @@ func (s *session) dispatch(m M, payload []byte) {
 	case "ping":
 		s.reply(m, M{"now": time.Now().UnixMilli()}, nil)
 	case "info":
-		s.reply(m, M{"info": getSysInfo(), "version": version, "autostart": autostartEnabled()}, nil)
+		s.reply(m, M{"info": getSysInfo(), "version": version, "kind": deviceKind(), "caps": deviceCaps()}, nil)
 
 	case "screen":
 		if s.stream != nil {
@@ -248,6 +248,8 @@ func (s *session) dispatch(m M, payload []byte) {
 		inputMu.Lock()
 		tapKey(str(m, "k"), strs(m, "mods"))
 		inputMu.Unlock()
+	case "g":
+		gesture(m)
 	case "text":
 		inputMu.Lock()
 		typeText(str(m, "s"))

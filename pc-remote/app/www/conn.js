@@ -35,13 +35,14 @@ export async function deriveKeys(code) {
 // Parses "pcremote://pair?c=…&n=…&h=ip:port,…" (the QR content) or a bare code.
 export function parsePairing(input) {
   const text = String(input || '').trim();
-  const out = { code: '', name: '', lan: [], rendezvous: DEFAULT_RENDEZVOUS };
+  const out = { code: '', name: '', lan: [], rendezvous: DEFAULT_RENDEZVOUS, kind: 'pc' };
   if (/^pcremote:\/\//i.test(text)) {
     const q = new URLSearchParams(text.slice(text.indexOf('?') + 1));
     out.code = normalizeCode(q.get('c'));
     out.name = q.get('n') || '';
     out.lan = (q.get('h') || '').split(',').map((s) => s.trim()).filter((s) => /^[\w.-]+:\d+$/.test(s));
     if (q.get('r')) out.rendezvous = q.get('r');
+    if (q.get('k') === 'android') out.kind = 'android';
   } else {
     out.code = normalizeCode(text);
   }

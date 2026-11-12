@@ -27,15 +27,15 @@ public class WatchPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
-        String topic = call.getString("topic", "");
+        String topic = call.getString("topics", "");
         if (topic == null || topic.isEmpty()) {
-            call.reject("topic missing");
+            call.reject("topics missing");
             return;
         }
         getContext().getSharedPreferences(WatchService.PREFS, Context.MODE_PRIVATE).edit()
             .putString("topic", topic)
             .putString("base", call.getString("base", "https://ntfy.sh"))
-            .putString("name", call.getString("name", "PC"))
+            .putString("names", call.getString("names", "{}"))
             .apply();
         if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
             requestPermissionForAlias("notifications", call, "permissionDone");

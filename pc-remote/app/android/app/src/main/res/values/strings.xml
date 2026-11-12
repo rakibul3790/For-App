@@ -4,4 +4,6 @@
     <string name="title_activity_main">PC Remote</string>
     <string name="package_name">com.rakib.pcremote</string>
     <string name="custom_url_scheme">com.rakib.pcremote</string>
+    <string name="control_service_description">Lets your own main phone tap, swipe and type on this phone while you are sharing its screen with PC Remote. Nothing is done unless you connect from the paired phone.</string>
+    <string name="control_service_label">PC Remote</string>
 </resources>

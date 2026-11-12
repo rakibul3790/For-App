@@ -50,10 +50,10 @@ public class WatchService extends Service {
         super.onCreate();
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = getSystemService(NotificationManager.class);
-            NotificationChannel status = new NotificationChannel(CH_STATUS, "পটভূমিতে চালু থাকা", NotificationManager.IMPORTANCE_MIN);
+            NotificationChannel status = new NotificationChannel(CH_STATUS, "Running in the background", NotificationManager.IMPORTANCE_MIN);
             status.setShowBadge(false);
             nm.createNotificationChannel(status);
-            nm.createNotificationChannel(new NotificationChannel(CH_ALERT, "পিসি চালু হওয়ার খবর", NotificationManager.IMPORTANCE_HIGH));
+            nm.createNotificationChannel(new NotificationChannel(CH_ALERT, "PC turned on", NotificationManager.IMPORTANCE_HIGH));
         }
     }
 
@@ -70,7 +70,7 @@ public class WatchService extends Service {
         Notification n = new NotificationCompat.Builder(this, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat_pc)
             .setContentTitle("PC Remote")
-            .setContentText("পিসি চালু হলে আপনাকে জানানো হবে")
+            .setContentText("You will be told when your PC turns on")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setContentIntent(openApp())
@@ -138,7 +138,11 @@ public class WatchService extends Service {
                     if (!id.isEmpty()) since = id;
                     long age = System.currentTimeMillis() / 1000 - ev.optLong("time", 0);
                     if ("boot".equals(ev.optString("title")) && age < 20 * 60) {
-                        alert(prefs.getString("name", "PC"));
+                        String name = "Your PC";
+                        try {
+                            name = new JSONObject(prefs.getString("names", "{}")).optString(ev.optString("topic"), name);
+                        } catch (Exception ignored) {}
+                        alert(name);
                     }
                 }
             } catch (Exception ignored) {
@@ -160,8 +164,8 @@ public class WatchService extends Service {
     private void alert(String name) {
         Notification n = new NotificationCompat.Builder(this, CH_ALERT)
             .setSmallIcon(R.drawable.ic_stat_pc)
-            .setContentTitle("পিসি চালু হয়েছে")
-            .setContentText(name + " এখন অনলাইনে — নিয়ন্ত্রণ করতে ট্যাপ করুন")
+            .setContentTitle(name + " is on")
+            .setContentText("It just came online — tap to control it")
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)

@@ -16,9 +16,9 @@ func runTray(onOpen, onQuit func()) {
 	systray.Run(func() {
 		systray.SetIcon(trayIcon)
 		systray.SetTooltip("PC Remote")
-		open := systray.AddMenuItem("PC Remote খুলুন", "")
+		open := systray.AddMenuItem("Open PC Remote", "")
 		systray.AddSeparator()
-		quit := systray.AddMenuItem("বন্ধ করুন", "")
+		quit := systray.AddMenuItem("Quit", "")
 		go func() {
 			for {
 				select {
