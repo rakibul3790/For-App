@@ -9,6 +9,13 @@ mkdir -p "$OUT"
 shot() { adb exec-out screencap -p > "$OUT/$1.png" || true; }
 bound() { adb shell dumpsys accessibility | grep "Bound services" | grep -q "PC Remote"; }
 
+# A freshly booted emulator is busy for a while; starting too early gets apps killed.
+adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 1; done'
+sleep 40
+adb shell input keyevent KEYCODE_WAKEUP || true
+adb shell wm dismiss-keyguard || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+
 adb install -r "$1"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant $PKG android.permission.CAMERA || true
