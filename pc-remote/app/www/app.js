@@ -649,7 +649,8 @@ async function onFrame(meta, payload) {
     bmp.close();
   } catch (_) {}
   if (c) c.send({ t: 'ack' });
-  S.cx = meta.cx; S.cy = meta.cy; S.sw = meta.sw;
+  S.sw = meta.sw;
+  if (!penOwnsCursor()) { S.cx = meta.cx; S.cy = meta.cy; }
   placeCursor(); followCursor();
   S.frames++;
 }
@@ -782,7 +783,7 @@ enterHooks.screen = () => {
   $$('#scrBar [data-android]').forEach((b) => { b.hidden = !android; });
   setMode(S.mode, false);
   conn.on('frame', onFrame);
-  conn.on('cur', (m) => { S.cx = m.cx; S.cy = m.cy; placeCursor(); followCursor(); });
+  conn.on('cur', (m) => { if (penOwnsCursor()) return; S.cx = m.cx; S.cy = m.cy; placeCursor(); followCursor(); });
   conn.on('tap', (m) => echoTap(m.label));
   tabletEnter();
   requestStream();
@@ -1018,6 +1019,8 @@ const PRESETS = {
   general: { name: 'General', tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Select', 'v'], ['hand', 'Hand', 'h']], redo: 'ctrl+y' },
 };
 const tPref = (k, d) => store.get('tab.' + k, d);
+// Real pen input does not move the PC's mouse pointer, so in that mode the pointer shown here follows the finger itself.
+function penOwnsCursor() { return T.on && caps.includes('ink') && tPref('ink', true); }
 const combo = (c) => { const parts = c.split('+'); sendKey(parts.pop(), parts); };
 
 function buildRail() {
