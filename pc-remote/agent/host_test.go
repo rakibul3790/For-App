@@ -4,12 +4,16 @@ package main
 
 // Checks a phone that is sharing its screen (the Android side of the app).
 //   PCR_HOST=127.0.0.1:47700 PCR_CODE=XXXX-… go test -tags hosttest -run Host -v .
+// Optional: PCR_RELAY=127.0.0.1:47600 PCR_RELAY_KEY=<hex> PCR_RELAY_FOR_PHONE=ws://10.0.2.2:47600
+// also checks reaching the phone through a PC's relay.
 
 import (
 	"bytes"
+	"encoding/hex"
 	"image"
 	"image/jpeg"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,7 +42,7 @@ func TestHost(t *testing.T) {
 
 	var prev image.Image
 	// frame fetches one picture and reports how much of it differs from the previous one.
-	frame := func(name string) float64 {
+	frameOn := func(c *client, name string) float64 {
 		c.request(M{"t": "screen", "on": true, "maxW": 720, "q": 70}, nil)
 		fm, jpg := c.until(func(m M) bool { return m["t"] == "frame" })
 		c.send(M{"t": "ack"}, nil)
@@ -47,7 +51,6 @@ func TestHost(t *testing.T) {
 		if err != nil {
 			t.Fatalf("frame is not a JPEG: %v", err)
 		}
-		t.Logf("%s: %dx%d, %d bytes, screen %vx%v", name, img.Bounds().Dx(), img.Bounds().Dy(), len(jpg), fm["sw"], fm["sh"])
 		if img.Bounds().Dx() < 200 || len(jpg) < 1500 {
 			t.Fatal("frame looks empty")
 		}
@@ -71,30 +74,111 @@ func TestHost(t *testing.T) {
 			changed = float64(diff) / float64(total)
 		}
 		prev = img
-		t.Logf("%s: %.0f%% of the picture changed", name, changed*100)
+		t.Logf("%s: %dx%d of screen %vx%v, %.0f%% of the picture changed", name, img.Bounds().Dx(), img.Bounds().Dy(), fm["sw"], fm["sh"], changed*100)
 		return changed
+	}
+	frame := func(name string) float64 { return frameOn(c, name) }
+	key := func(k string) {
+		c.send(M{"t": "key", "k": k}, nil)
+		c.request(M{"t": "ping"}, nil)
+		time.Sleep(2 * time.Second)
 	}
 	frame("1-start")
 
-	// Go to the home screen, then swipe up (opens the app drawer on a stock launcher).
-	c.send(M{"t": "key", "k": "home"}, nil)
-	c.request(M{"t": "ping"}, nil)
-	time.Sleep(2 * time.Second)
+	key("home")
 	if frame("2-home") < 0.05 {
 		t.Error("the Home button did not change the screen: control is not working")
 	}
+
+	// A recorded swipe up (opens the app drawer on a stock launcher).
 	c.send(M{"t": "g", "strokes": []M{{"pts": [][]float64{{0.5, 0.8}, {0.5, 0.6}, {0.5, 0.4}, {0.5, 0.2}}, "start": 0, "dur": 250}}}, nil)
 	c.request(M{"t": "ping"}, nil)
 	time.Sleep(2500 * time.Millisecond)
 	if frame("3-after-swipe") < 0.05 {
 		t.Error("the swipe did not change the screen: gestures are not working")
 	}
-	c.send(M{"t": "key", "k": "notifications"}, nil)
+
+	key("home")
+	frame("4-home-again")
+
+	// A live touch: finger down, moved step by step, finger up.
+	c.send(M{"t": "gs", "a": "down", "x": 0.5, "y": 0.8}, nil)
+	for y := 0.76; y > 0.22; y -= 0.04 {
+		time.Sleep(25 * time.Millisecond)
+		c.send(M{"t": "gs", "a": "move", "x": 0.5, "y": y}, nil)
+	}
+	c.send(M{"t": "gs", "a": "up", "x": 0.5, "y": 0.2}, nil)
 	c.request(M{"t": "ping"}, nil)
-	time.Sleep(2 * time.Second)
-	if frame("4-notifications") < 0.05 {
+	time.Sleep(2500 * time.Millisecond)
+	if frame("5-after-live-swipe") < 0.05 {
+		t.Error("the live swipe did not change the screen")
+	}
+
+	key("notifications")
+	if frame("6-notifications") < 0.05 {
 		t.Error("opening notifications did not change the screen")
 	}
-	c.send(M{"t": "key", "k": "home"}, nil)
-	c.request(M{"t": "ping"}, nil)
+	key("home")
+
+	// Clipboard and files
+	c.request(M{"t": "clip.set", "text": "from the main phone ✓"}, nil)
+	ls := c.request(M{"t": "ls", "path": ""}, nil)
+	roots := ls["entries"].([]any)
+	t.Logf("file roots: %d (storage at %v)", len(roots), ls["root"])
+	if len(roots) == 0 {
+		t.Fatal("no storage listed")
+	}
+	dir := ls["root"].(string) + "/Download"
+	data := bytes.Repeat([]byte("pc-remote-file-test-"), 20000) // 400 KB = 2 chunks
+	c.request(M{"t": "ul.start", "ul": "u1", "dir": dir, "name": "pcr-test.bin", "size": len(data)}, nil)
+	for off := 0; off < len(data); off += chunkSize {
+		end := min(off+chunkSize, len(data))
+		c.request(M{"t": "ul.chunk", "ul": "u1", "last": end == len(data)}, data[off:end])
+	}
+	found := ""
+	for _, e := range c.request(M{"t": "ls", "path": dir}, nil)["entries"].([]any) {
+		if n := e.(map[string]any)["name"].(string); strings.HasPrefix(n, "pcr-test") {
+			found = e.(map[string]any)["path"].(string)
+		}
+	}
+	if found == "" {
+		t.Fatal("uploaded file is not in the Download folder")
+	}
+	head := c.request(M{"t": "dl", "path": found}, nil)
+	var got []byte
+	for {
+		m, p := c.until(func(m M) bool { return m["t"] == "dl.chunk" })
+		got = append(got, p...)
+		if m["last"] == true {
+			break
+		}
+		c.send(M{"t": "dl.ack", "dl": head["dl"]}, nil)
+	}
+	if !bytes.Equal(got, data) {
+		t.Fatalf("downloaded file differs (%d of %d bytes)", len(got), len(data))
+	}
+	t.Logf("file sent to the phone and read back: %d bytes", len(got))
+
+	// Reaching the phone through a PC's relay, as when it is on another network.
+	relay, rkeyHex := os.Getenv("PCR_RELAY"), os.Getenv("PCR_RELAY_KEY")
+	if relay == "" || rkeyHex == "" {
+		return
+	}
+	rkey, _ := hex.DecodeString(rkeyHex)
+	c.request(M{"t": "relay.set", "base": "http://127.0.0.1:9", "topic": "none", "akey": "00", "rkey": rkeyHex, "url": "", "lan": []string{os.Getenv("PCR_RELAY_FOR_PHONE")}}, nil)
+	room := deriveKeys(code).room
+	relayURL := "ws://" + relay + "/relay?room=" + room + "&role=client&auth=" + hex.EncodeToString(mac(rkey, "relay|"+room+"|client"))
+	var rc *client
+	for i := 0; i < 30 && rc == nil; i++ {
+		time.Sleep(2 * time.Second)
+		rc = tryDial(relayURL, code, t)
+	}
+	if rc == nil {
+		t.Fatal("the phone never appeared on the relay")
+	}
+	defer rc.ws.Close()
+	ri := rc.request(M{"t": "info"}, nil)
+	t.Logf("through the relay: kind=%v", ri["kind"])
+	prev = nil
+	frameOn(rc, "7-through-relay")
 }

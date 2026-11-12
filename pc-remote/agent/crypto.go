@@ -52,6 +52,8 @@ type keys struct {
 	auth     []byte
 	announce []byte
 	master   []byte
+	relay    []byte // lets this PC's other devices use it as a relay
+	room     string // this device's own room name on a relay
 	topic    string
 }
 
@@ -62,6 +64,8 @@ func deriveKeys(code string) keys {
 		master:   master,
 		auth:     mac(master, "auth"),
 		announce: mac(master, "announce"),
+		relay:    mac(master, "relay"),
+		room:     hex.EncodeToString(mac(master, "room"))[:32],
 		topic:    "pcr-" + hex.EncodeToString(mac(master, "topic"))[:32],
 	}
 }

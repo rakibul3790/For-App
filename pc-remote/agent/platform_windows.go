@@ -64,7 +64,8 @@ func deviceKind() string { return "pc" }
 func deviceCaps() []string {
 	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run"}
 }
-func gesture(m M) {} // touch gestures are only meaningful on a phone
+func gesture(m M)     {} // touch gestures are only meaningful on a phone
+func gestureLive(m M) {}
 
 func platformInit() {
 	// Without this, Windows gives scaled ("virtual") coordinates on high-DPI screens

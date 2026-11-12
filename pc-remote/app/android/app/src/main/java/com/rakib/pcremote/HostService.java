@@ -39,27 +39,40 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 
 import org.java_websocket.WebSocket;
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.handshake.ServerHandshake;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
+import java.net.URI;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -82,7 +95,8 @@ public class HostService extends Service {
     private HandlerThread captureThread;
     private Handler captureHandler;
     private Server server;
-    private Thread announcer;
+    private Thread announcer, relayThread;
+    private volatile RelayClient relayClient;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
 
     private final Object frameLock = new Object();
@@ -163,6 +177,8 @@ public class HostService extends Service {
             running = true;
             announcer = new Thread(this::announceLoop, "pcr-announce");
             announcer.start();
+            relayThread = new Thread(this::relayLoop, "pcr-relay");
+            relayThread.start();
             Log.i(TAG, "hosting on port " + PORT + " " + lanAddresses());
         } catch (Exception e) {
             Log.e(TAG, "could not start hosting", e);
@@ -202,6 +218,8 @@ public class HostService extends Service {
         try { if (projection != null) projection.stop(); } catch (Exception ignored) {}
         if (captureThread != null) captureThread.quitSafely();
         if (announcer != null) announcer.interrupt();
+        if (relayThread != null) relayThread.interrupt();
+        try { RelayClient rc = relayClient; if (rc != null) rc.close(); } catch (Exception ignored) {}
         super.onDestroy();
     }
 
@@ -361,6 +379,60 @@ public class HostService extends Service {
         }
     }
 
+    /** Starts the key handshake on a connection, however it was made (direct or through the relay). */
+    private Session openSession(WebSocket ws) {
+        Session s = new Session(ws);
+        try {
+            ws.send(new JSONObject().put("t", "hello").put("v", 1).put("nonce", s.nonce).put("name", deviceName(this)).toString());
+        } catch (Exception e) {
+            ws.close();
+        }
+        return s;
+    }
+
+    private void onText(WebSocket ws, Session s, String text) {
+        if (s == null || s.ready) return;
+        try {
+            JSONObject m = new JSONObject(text);
+            String cnonce = m.optString("cnonce");
+            byte[] master = HostCrypto.master(code(this));
+            byte[] auth = HostCrypto.hmac(master, "auth");
+            String want = HostCrypto.hex(HostCrypto.hmac(auth, "c|" + s.nonce + "|" + cnonce));
+            boolean ok = cnonce.length() >= 16 && MessageDigest.isEqual(want.getBytes(StandardCharsets.UTF_8), m.optString("mac").getBytes(StandardCharsets.UTF_8));
+            if (!ok) {
+                failures.add(System.currentTimeMillis());
+                Thread.sleep(1000);
+                ws.send("{\"t\":\"fail\"}");
+                ws.close();
+                return;
+            }
+            byte[] sk = HostCrypto.hmac(master, "session|" + s.nonce + "|" + cnonce);
+            s.out = new HostCrypto.Sealer(sk, 1);
+            s.in = new HostCrypto.Sealer(sk, 2);
+            ws.send(new JSONObject().put("t", "ok").put("mac", HostCrypto.hex(HostCrypto.hmac(auth, "s|" + s.nonce + "|" + cnonce))).toString());
+            s.ready = true;
+            sessions.add(s);
+            clients.set(sessions.size());
+        } catch (Exception e) {
+            ws.close();
+        }
+    }
+
+    private void onBinary(WebSocket ws, Session s, ByteBuffer data) {
+        if (s == null || !s.ready) return;
+        try {
+            byte[] ct = new byte[data.remaining()];
+            data.get(ct);
+            byte[] plain = s.in.open(ct);
+            int ml = ByteBuffer.wrap(plain, 0, 4).getInt();
+            JSONObject meta = new JSONObject(new String(plain, 4, ml, StandardCharsets.UTF_8));
+            s.dispatch(meta, Arrays.copyOfRange(plain, 4 + ml, plain.length));
+        } catch (Exception e) {
+            Log.w(TAG, "bad message", e);
+            ws.close();
+        }
+    }
+
     private class Server extends WebSocketServer {
         Server(InetSocketAddress addr) {
             super(addr);
@@ -375,59 +447,17 @@ public class HostService extends Service {
                 ws.close();
                 return;
             }
-            Session s = new Session(ws);
-            ws.setAttachment(s);
-            try {
-                ws.send(new JSONObject().put("t", "hello").put("v", 1).put("nonce", s.nonce).put("name", deviceName(HostService.this)).toString());
-            } catch (Exception e) {
-                ws.close();
-            }
+            ws.setAttachment(openSession(ws));
         }
 
         @Override
         public void onMessage(WebSocket ws, String text) {
-            Session s = ws.getAttachment();
-            if (s == null || s.ready) return;
-            try {
-                JSONObject m = new JSONObject(text);
-                String cnonce = m.optString("cnonce");
-                byte[] master = HostCrypto.master(code(HostService.this));
-                byte[] auth = HostCrypto.hmac(master, "auth");
-                String want = HostCrypto.hex(HostCrypto.hmac(auth, "c|" + s.nonce + "|" + cnonce));
-                boolean ok = cnonce.length() >= 16 && MessageDigest.isEqual(want.getBytes(StandardCharsets.UTF_8), m.optString("mac").getBytes(StandardCharsets.UTF_8));
-                if (!ok) {
-                    failures.add(System.currentTimeMillis());
-                    Thread.sleep(1000);
-                    ws.send("{\"t\":\"fail\"}");
-                    ws.close();
-                    return;
-                }
-                byte[] sk = HostCrypto.hmac(master, "session|" + s.nonce + "|" + cnonce);
-                s.out = new HostCrypto.Sealer(sk, 1);
-                s.in = new HostCrypto.Sealer(sk, 2);
-                ws.send(new JSONObject().put("t", "ok").put("mac", HostCrypto.hex(HostCrypto.hmac(auth, "s|" + s.nonce + "|" + cnonce))).toString());
-                s.ready = true;
-                sessions.add(s);
-                clients.set(sessions.size());
-            } catch (Exception e) {
-                ws.close();
-            }
+            onText(ws, ws.getAttachment(), text);
         }
 
         @Override
         public void onMessage(WebSocket ws, ByteBuffer data) {
-            Session s = ws.getAttachment();
-            if (s == null || !s.ready) return;
-            try {
-                byte[] ct = new byte[data.remaining()];
-                data.get(ct);
-                byte[] plain = s.in.open(ct);
-                int ml = ByteBuffer.wrap(plain, 0, 4).getInt();
-                JSONObject meta = new JSONObject(new String(plain, 4, ml, StandardCharsets.UTF_8));
-                s.dispatch(meta);
-            } catch (Exception e) {
-                ws.close();
-            }
+            onBinary(ws, ws.getAttachment(), data);
         }
 
         @Override
@@ -442,6 +472,191 @@ public class HostService extends Service {
         }
     }
 
+    /* ───────────── remote access through the owner's PC ───────────── */
+
+    /**
+     * Away from the main phone's Wi-Fi the two phones meet on the owner's PC:
+     * this phone connects out to it and waits; the PC passes messages along.
+     * They stay encrypted with this phone's own key, so the PC cannot read them.
+     */
+    private class RelayClient extends WebSocketClient {
+        final CountDownLatch closed = new CountDownLatch(1);
+        Session session;
+
+        RelayClient(URI uri) {
+            super(uri);
+        }
+
+        @Override
+        public void onOpen(ServerHandshake h) {
+            Log.i(TAG, "waiting on the relay");
+        }
+
+        @Override
+        public void onMessage(String text) {
+            if (session == null) {
+                if (text.contains("\"relay.open\"")) session = openSession(this);
+            } else if (text.contains("\"relay.close\"")) {
+                close();                                   // one visit per connection: reconnect and wait again
+            } else {
+                onText(this, session, text);
+            }
+        }
+
+        @Override
+        public void onMessage(ByteBuffer data) {
+            onBinary(this, session, data);
+        }
+
+        @Override
+        public void onClose(int code, String reason, boolean remote) {
+            if (session != null) session.close();
+            closed.countDown();
+        }
+
+        @Override
+        public void onError(Exception e) {}
+    }
+
+    private static String asWs(String url) {
+        String u = url.trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        if (u.startsWith("https://")) return "wss://" + u.substring(8);
+        if (u.startsWith("http://")) return "ws://" + u.substring(7);
+        return u;
+    }
+
+    /** Finds where the PC can be reached right now: its tunnel address from its presence note, else what we were told. */
+    private String relayBase(SharedPreferences p) {
+        try {
+            String base = p.getString("relay_base", "https://ntfy.sh");
+            while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "/" + p.getString("relay_topic", "") + "/json?poll=1&since=12h").openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            String last = null;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.contains("\"message\"")) last = line;
+                }
+            }
+            c.disconnect();
+            if (last != null) {
+                byte[] sealed = Base64.decode(new JSONObject(last).optString("message").trim(), Base64.DEFAULT);
+                JSONObject note = new JSONObject(new String(HostCrypto.openAnnounce(HostCrypto.unhex(p.getString("relay_akey", "")), sealed), StandardCharsets.UTF_8));
+                String tunnel = note.optString("tunnel");
+                if (!tunnel.isEmpty()) {
+                    p.edit().putString("relay_url", tunnel).apply();
+                    return asWs(tunnel);
+                }
+            }
+        } catch (Exception ignored) {
+            // no internet or no fresh note: fall back to what the main phone told us
+        }
+        String url = p.getString("relay_url", "");
+        if (!url.isEmpty()) return asWs(url);
+        try {
+            JSONArray lan = new JSONArray(p.getString("relay_lan", "[]"));
+            if (lan.length() > 0) return asWs(lan.getString(0));
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private void relayLoop() {
+        long wait = 3000;
+        while (running) {
+            try {
+                SharedPreferences p = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                String rkey = p.getString("relay_rkey", "");
+                String base = rkey.isEmpty() ? null : relayBase(p);
+                if (base == null) {
+                    Thread.sleep(rkey.isEmpty() ? 5000 : 30000);
+                    continue;
+                }
+                byte[] master = HostCrypto.master(code(this));
+                String room = HostCrypto.hex(HostCrypto.hmac(master, "room")).substring(0, 32);
+                String auth = HostCrypto.hex(HostCrypto.hmac(HostCrypto.unhex(rkey), "relay|" + room + "|host"));
+                RelayClient c = new RelayClient(new URI(base + "/relay?room=" + room + "&role=host&auth=" + auth));
+                c.setConnectionLostTimeout(40);
+                relayClient = c;
+                if (c.connectBlocking(15, TimeUnit.SECONDS)) {
+                    wait = 1500;
+                    c.closed.await();
+                } else {
+                    c.close();
+                    wait = Math.min(wait * 2, 60000);
+                }
+                relayClient = null;
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                if (!running) return;                       // otherwise: new settings arrived, go round again
+            } catch (Exception e) {
+                Log.w(TAG, "relay", e);
+                try { Thread.sleep(15000); } catch (InterruptedException ie) { if (!running) return; }
+            }
+        }
+    }
+
+    /* ───────────── files ───────────── */
+
+    private boolean filesAllowed() {
+        if (Build.VERSION.SDK_INT >= 30) return android.os.Environment.isExternalStorageManager();
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private JSONObject entry(String name, File f, String kind) throws Exception {
+        JSONObject o = new JSONObject().put("name", name).put("path", f.getAbsolutePath()).put("dir", f.isDirectory())
+            .put("size", f.isDirectory() ? 0 : f.length()).put("mtime", f.lastModified());
+        if (kind != null) o.put("kind", kind);
+        return o;
+    }
+
+    private JSONObject listDir(String path) throws Exception {
+        if (!filesAllowed()) throw new IOException("no file access");
+        File root = android.os.Environment.getExternalStorageDirectory();
+        JSONArray out = new JSONArray();
+        JSONObject res = new JSONObject().put("root", root.getAbsolutePath());
+        if (path == null || path.isEmpty()) {
+            out.put(entry("Internal storage", root, "drive"));
+            for (String n : new String[] { "Download", "DCIM", "Pictures", "Movies", "Music", "Documents" }) {
+                File f = new File(root, n);
+                if (f.isDirectory()) out.put(entry(n, f, "folder"));
+            }
+            return res.put("path", "").put("parent", JSONObject.NULL).put("entries", out);
+        }
+        File dir = new File(path).getCanonicalFile();
+        File[] files = dir.listFiles();
+        if (files == null) throw new IOException(dir.exists() ? "access denied" : "not found");
+        Arrays.sort(files, (x, y) -> x.isDirectory() != y.isDirectory() ? (x.isDirectory() ? -1 : 1) : x.getName().compareToIgnoreCase(y.getName()));
+        for (File f : files) {
+            if (!f.getName().startsWith(".")) out.put(entry(f.getName(), f, null));
+        }
+        boolean top = dir.equals(root) || dir.getParentFile() == null;
+        return res.put("path", dir.getAbsolutePath()).put("parent", top ? "" : dir.getParent()).put("entries", out);
+    }
+
+    private static class Upload {
+        File tmp, target;
+        FileOutputStream out;
+
+        void abort() {
+            try { out.close(); } catch (Exception ignored) {}
+            tmp.delete();
+        }
+    }
+
+    private static File freeName(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 1; ; i++) {
+            f = new File(dir, stem + " (" + i + ")" + ext);
+            if (!f.exists()) return f;
+        }
+    }
+
     private class Session {
         final WebSocket ws;
         final String nonce = HostCrypto.randHex(16);
@@ -452,6 +667,8 @@ public class HostService extends Service {
         volatile long lastAck;
         volatile boolean resend;                   // a new stream starts by sending the current picture again
         Thread streamer;
+        final ConcurrentHashMap<String, Upload> uploads = new ConcurrentHashMap<>();
+        final ConcurrentHashMap<String, LinkedBlockingQueue<Boolean>> downloads = new ConcurrentHashMap<>();
 
         Session(WebSocket ws) {
             this.ws = ws;
@@ -463,6 +680,9 @@ public class HostService extends Service {
             sessions.remove(this);
             clients.set(sessions.size());
             synchronized (frameLock) { frameLock.notifyAll(); }
+            for (Upload u : uploads.values()) u.abort();
+            uploads.clear();
+            for (LinkedBlockingQueue<Boolean> q : downloads.values()) q.offer(false);
             try { ws.close(); } catch (Exception ignored) {}
         }
 
@@ -488,15 +708,16 @@ public class HostService extends Service {
             send(res, null);
         }
 
-        void dispatch(JSONObject m) throws Exception {
+        void dispatch(JSONObject m, byte[] payload) throws Exception {
             ControlService control = ControlService.instance;
             switch (m.optString("t")) {
                 case "ping":
                     reply(m, new JSONObject().put("now", System.currentTimeMillis()), null);
                     break;
                 case "info":
-                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "2.0")
-                        .put("caps", new JSONArray().put("screen").put("touch").put("nav").put("text")), null);
+                    JSONArray caps = new JSONArray().put("screen").put("touch").put("nav").put("text").put("clipset").put("files").put("relay");
+                    if (Build.VERSION.SDK_INT >= 26) caps.put("live");
+                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.0").put("caps", caps), null);
                     break;
                 case "screen":
                     streaming = false;
@@ -517,14 +738,132 @@ public class HostService extends Service {
                 case "g":
                     Log.i(TAG, "gesture -> " + (control == null ? "control service is off" : String.valueOf(control.gesture(m.getJSONArray("strokes"), realW, realH))));
                     break;
+                case "gs":
+                    if (control != null) control.live(m.optString("a"), (float) m.optDouble("x", 0) * realW, (float) m.optDouble("y", 0) * realH, realW, realH);
+                    break;
                 case "text":
                     if (control != null) control.type(m.optString("s"));
                     break;
+                case "clip.set": {
+                    final String text = m.optString("text");
+                    new Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("PC Remote", text));
+                        } catch (Exception ignored) {}
+                    });
+                    reply(m, null, null);
+                    break;
+                }
+                case "relay.set":
+                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                        .putString("relay_base", m.optString("base", "https://ntfy.sh")).putString("relay_topic", m.optString("topic"))
+                        .putString("relay_akey", m.optString("akey")).putString("relay_rkey", m.optString("rkey"))
+                        .putString("relay_url", m.optString("url")).putString("relay_lan", String.valueOf(m.optJSONArray("lan") == null ? "[]" : m.optJSONArray("lan")))
+                        .apply();
+                    reply(m, null, null);
+                    try { RelayClient rc = relayClient; if (rc != null) rc.close(); } catch (Exception ignored) {}
+                    if (relayThread != null) relayThread.interrupt();
+                    break;
+                case "ls":
+                    try { reply(m, listDir(m.optString("path")), null); } catch (Exception e) { reply(m, null, e.getMessage() == null ? "failed" : e.getMessage()); }
+                    break;
+                case "dl":
+                    new Thread(() -> download(m), "pcr-download").start();
+                    break;
+                case "dl.ack": {
+                    LinkedBlockingQueue<Boolean> q = downloads.get(m.optString("dl"));
+                    if (q != null) q.offer(!m.optBoolean("cancel"));
+                    break;
+                }
+                case "ul.start":
+                    reply(m, null, uploadStart(m));
+                    break;
+                case "ul.chunk":
+                    reply(m, null, uploadChunk(m, payload));
+                    break;
+                case "ul.cancel": {
+                    Upload u = uploads.remove(m.optString("ul"));
+                    if (u != null) u.abort();
+                    break;
+                }
                 case "key":
                     key(m.optString("k"), control);
                     break;
                 default:
                     reply(m, null, "not supported on a phone");
+            }
+        }
+
+        void download(JSONObject m) {
+            String id = HostCrypto.randHex(6);
+            LinkedBlockingQueue<Boolean> acks = new LinkedBlockingQueue<>();
+            try {
+                if (!filesAllowed()) { reply(m, null, "no file access"); return; }
+                File f = new File(m.optString("path"));
+                if (!f.isFile()) { reply(m, null, "not found"); return; }
+                downloads.put(id, acks);
+                reply(m, new JSONObject().put("dl", id).put("size", f.length()).put("name", f.getName()), null);
+                byte[] buf = new byte[256 * 1024];
+                long off = 0, size = f.length();
+                try (FileInputStream in = new FileInputStream(f)) {
+                    while (!closed) {
+                        int n = 0;
+                        while (n < buf.length) {
+                            int r = in.read(buf, n, buf.length - n);
+                            if (r < 0) break;
+                            n += r;
+                        }
+                        boolean last = off + n >= size || n < buf.length;
+                        send(new JSONObject().put("t", "dl.chunk").put("dl", id).put("off", off).put("last", last), Arrays.copyOf(buf, n));
+                        off += n;
+                        if (last) return;
+                        Boolean ok = acks.poll(60, TimeUnit.SECONDS);
+                        if (ok == null || !ok) return;
+                    }
+                }
+            } catch (Exception e) {
+                try { send(new JSONObject().put("t", "dl.chunk").put("dl", id).put("err", "read failed"), null); } catch (Exception ignored) {}
+            } finally {
+                downloads.remove(id);
+            }
+        }
+
+        String uploadStart(JSONObject m) {
+            try {
+                if (!filesAllowed()) return "no file access";
+                File dir = new File(m.optString("dir"));
+                String name = new File(m.optString("name").replace('\\', '/')).getName();
+                if (name.isEmpty() || name.equals(".") || name.equals("..")) return "bad file name";
+                if (!dir.isDirectory()) return "folder not found";
+                Upload u = new Upload();
+                u.target = freeName(dir, name);
+                u.tmp = new File(dir, u.target.getName() + ".part");
+                u.out = new FileOutputStream(u.tmp);
+                uploads.put(m.optString("ul"), u);
+                return null;
+            } catch (Exception e) {
+                return "access denied";
+            }
+        }
+
+        String uploadChunk(JSONObject m, byte[] data) {
+            String id = m.optString("ul");
+            Upload u = uploads.get(id);
+            if (u == null) return "upload not found";
+            try {
+                u.out.write(data);
+                if (m.optBoolean("last")) {
+                    uploads.remove(id);
+                    u.out.close();
+                    if (!u.tmp.renameTo(u.target)) return "could not save";
+                    android.media.MediaScannerConnection.scanFile(HostService.this, new String[] { u.target.getAbsolutePath() }, null, null);
+                }
+                return null;
+            } catch (Exception e) {
+                uploads.remove(id);
+                u.abort();
+                return "write failed";
             }
         }
 

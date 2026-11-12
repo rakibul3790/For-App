@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.os.Bundle;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 
@@ -19,6 +20,20 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WatchPlugin.class);
         registerPlugin(HostPlugin.class);
         super.onCreate(savedInstanceState);
+
+        // Back button: let the app go one page back; only leave (to the background) from its first page.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                try {
+                    getBridge().getWebView().evaluateJavascript("(window.__pcrBack && window.__pcrBack()) ? 'handled' : 'leave'", value -> {
+                        if (value == null || !value.contains("handled")) moveTaskToBack(true);
+                    });
+                } catch (Exception e) {
+                    moveTaskToBack(true);
+                }
+            }
+        });
 
         // Automated tests of debug builds start sharing without tapping through the app:
         //   am start -n com.rakib.pcremote/.MainActivity --ez autohost true --es code XXXX-…

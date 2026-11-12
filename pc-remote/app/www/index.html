@@ -98,6 +98,7 @@
       <h3 id="offTitle">Can't reach this device</h3>
       <p id="offText"></p>
       <button id="retryBtn" class="btn primary" type="button">Try again</button>
+      <button id="wakeBtn" class="btn" type="button" hidden><span data-i="bolt"></span>Wake this PC</button>
     </div>
 
     <div id="connecting" class="connecting" hidden>
@@ -144,6 +145,11 @@
         </div>
       </div>
 
+      <div id="secActions" hidden>
+        <h4>Quick actions</h4>
+        <div id="actionTiles" class="tiles three"></div>
+      </div>
+
       <div id="secTools">
         <h4>Tools</h4>
         <div class="list">
@@ -154,19 +160,24 @@
         </div>
       </div>
       <p id="osLine" class="fine"></p>
+      <p id="relayLine" class="fine tight" hidden></p>
     </div>
   </div>
 </section>
 
 <!-- ═════════ Remote screen ═════════ -->
 <section id="v-screen" class="view full" hidden>
+  <header id="echo" class="echo">
+    <span id="net" class="net"><i></i><i></i><i></i><em id="netText"></em></span>
+    <div id="echoKeys" class="echo-keys" aria-live="polite"></div>
+  </header>
   <div id="stage">
     <canvas id="screen"></canvas>
     <div id="cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 3l14 8-6 1.5 3.5 6.5-2.6 1.4L10.5 14 6 18z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
     <div id="ripples"></div>
     <div id="scrLoading" class="scr-loading"><div class="spin"></div><p>Getting the screen…</p></div>
-    <div id="fps" class="fps"></div>
     <div id="hint" class="hint" hidden></div>
+    <button id="fsExit" class="fs-exit" type="button" aria-label="Show controls" hidden><span data-i="collapse"></span></button>
   </div>
   <div id="keysPanel" class="keys" hidden>
     <div class="krow">
@@ -189,6 +200,7 @@
     <button id="keysBtn" data-pc type="button" aria-label="Special keys"><span data-i="keys"></span></button>
     <button id="modeBtn" data-pc type="button" aria-label="Touch mode"><span data-i="touch"></span></button>
     <button id="rclickBtn" data-pc type="button" aria-label="Right click"><span data-i="rclick"></span></button>
+    <button id="monBtn" data-pc type="button" aria-label="Next monitor" hidden><span data-i="monitors"></span></button>
     <!-- Android tools -->
     <button data-nav="back" data-android type="button" aria-label="Back"><span data-i="nav-back"></span></button>
     <button data-nav="home" data-android type="button" aria-label="Home"><span data-i="nav-home"></span></button>
@@ -249,10 +261,27 @@ Each command may run for up to 30 seconds.</span>
       <i class="seg-thumb"></i>
     </div>
 
+    <h4>Accent colour</h4>
+    <div id="accentRow" class="accents">
+      <button data-accent="iris" type="button" aria-label="Iris" style="--c:#8f81ff"></button>
+      <button data-accent="blue" type="button" aria-label="Blue" style="--c:#4c9dff"></button>
+      <button data-accent="mint" type="button" aria-label="Mint" style="--c:#2fcf9a"></button>
+      <button data-accent="amber" type="button" aria-label="Amber" style="--c:#f5a524"></button>
+      <button data-accent="rose" type="button" aria-label="Rose" style="--c:#ff6b9d"></button>
+    </div>
+
     <h4>Screen</h4>
     <div class="group">
       <div class="g-row"><span><b>Picture quality</b><small>Lower is faster and uses less data</small></span>
         <select id="setQuality"><option value="auto">Automatic</option><option value="low">Data saver</option><option value="mid">Balanced</option><option value="high">Sharp</option></select></div>
+      <label class="g-row"><span><b>Vibrate on actions</b><small>A short buzz when you tap or press a key</small></span><span class="switch"><input id="setHaptics" type="checkbox"><i></i></span></label>
+    </div>
+
+    <div id="lockGroup">
+      <h4>Privacy</h4>
+      <div class="group">
+        <label class="g-row"><span><b>Lock the app</b><small>Ask for fingerprint or screen lock when opening</small></span><span class="switch"><input id="setLock" type="checkbox"><i></i></span></label>
+      </div>
     </div>
 
     <div id="notifyGroup">
@@ -262,7 +291,7 @@ Each command may run for up to 30 seconds.</span>
         <button id="setBattery" class="g-row" type="button"><span><b>Allow background activity</b><small>Turn this on if notifications arrive late</small></span><span class="chev" data-i="chev"></span></button>
       </div>
     </div>
-    <p class="fine">PC Remote 2.0 · End-to-end encrypted</p>
+    <p class="fine">PC Remote 3.0 · End-to-end encrypted</p>
   </div>
 </section>
 
@@ -274,6 +303,7 @@ Each command may run for up to 30 seconds.</span>
       <p class="lead">Let your main phone see and control this phone. Do these once:</p>
       <div class="group">
         <button id="hostAcc" class="g-row step" type="button"><span class="num">1</span><span><b>Allow control</b><small>Turn on "PC Remote" in Accessibility settings so taps and swipes can be performed</small></span><span id="hostAccState" class="state"></span></button>
+        <button id="hostFiles" class="g-row step" type="button"><span class="num">+</span><span><b>Allow file access <em class="opt">optional</em></b><small>Lets your main phone browse, download and send files here</small></span><span id="hostFilesState" class="state"></span></button>
         <button id="hostStart" class="g-row step" type="button"><span class="num">2</span><span><b>Start sharing the screen</b><small>Android asks for permission — choose "Entire screen", then Start</small></span><span id="hostRunState" class="state"></span></button>
       </div>
       <p id="hostUnsupported" class="err" hidden>This only works inside the installed Android app.</p>
@@ -294,6 +324,16 @@ Each command may run for up to 30 seconds.</span>
   </div>
 </section>
 
+<div id="intro" class="intro" hidden>
+  <button id="introSkip" class="intro-skip" type="button">Skip</button>
+  <div id="introTrack" class="intro-track">
+    <article><div class="orbit"><span class="orbit-core" data-i="pc"></span><i></i><i></i></div><h1>Your PC, in your pocket</h1><p>See the screen, move the mouse, type, manage files and power — from wherever you are.</p></article>
+    <article><div class="orbit"><span class="orbit-core" data-i="phone"></span><i></i><i></i></div><h1>Your other phones too</h1><p>Tap and swipe on a second Android phone as if it were in your hand.</p></article>
+    <article><div class="orbit"><span class="orbit-core" data-i="lock"></span><i></i><i></i></div><h1>Private by design</h1><p>Everything is encrypted between your own devices. Nobody in the middle can see your screen or files.</p></article>
+  </div>
+  <div class="intro-foot"><div id="introDots" class="dots"><i class="on"></i><i></i><i></i></div><button id="introNext" class="btn primary lg" type="button">Continue</button></div>
+</div>
+<div id="lock" class="lock" hidden><div class="orbit"><span class="orbit-core" data-i="lock"></span><i></i><i></i></div><h1>PC Remote is locked</h1><button id="unlockBtn" class="btn primary lg" type="button">Unlock</button></div>
 <div id="xfer" class="xfer" hidden><div><b id="xferName"></b><small id="xferPct"></small></div><i class="bar-p"><u id="xferBar"></u></i><button id="xferCancel" class="ib" type="button" aria-label="Cancel"><span data-i="x"></span></button></div>
 <div id="modal" class="modal" hidden><div class="sheet"><i class="grab"></i><h3 id="mTitle"></h3><p id="mText"></p><div id="mBody"></div><div class="sheet-btns"><button id="mCancel" class="btn" type="button">Cancel</button><button id="mOk" class="btn primary" type="button">OK</button></div></div></div>
 <div id="toast" class="toast" hidden></div>

@@ -81,6 +81,18 @@ final class HostCrypto {
         return out;
     }
 
+    static byte[] openAnnounce(byte[] key, byte[] sealed) throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, sealed, 0, 12));
+        return c.doFinal(sealed, 12, sealed.length - 12);
+    }
+
+    static byte[] unhex(String s) {
+        byte[] out = new byte[s.length() / 2];
+        for (int i = 0; i < out.length; i++) out[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
+        return out;
+    }
+
     /** One direction of an encrypted session. Nonce = 4-byte direction + 8-byte counter. */
     static final class Sealer {
         private final SecretKeySpec key;

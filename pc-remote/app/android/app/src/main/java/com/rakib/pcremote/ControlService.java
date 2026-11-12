@@ -61,6 +61,7 @@ public class ControlService extends AccessibilityService {
                     float x = clamp((float) p.getDouble(0) * w, w - 1);
                     float y = clamp((float) p.getDouble(1) * h, h - 1);
                     if (j == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                    if (pts.length() == 1) path.lineTo(x, y);
                 }
                 long start = Math.max(0, Math.min(s.optLong("start", 0), max - 2));
                 long dur = Math.max(1, Math.min(s.optLong("dur", 60), max - start - 1));
@@ -71,6 +72,81 @@ public class ControlService extends AccessibilityService {
             return false;
         }
     }
+
+    /* ── live touch: the finger goes down on this phone the moment it goes down on the main phone ── */
+
+    private GestureDescription.StrokeDescription liveStroke;   // the touch that is currently held down
+    private boolean liveBusy, liveEnding, liveHasTarget;
+    private float liveX, liveY, liveTargetX, liveTargetY;
+
+    /** a = down | move | up | cancel, at pixel x, y. */
+    synchronized void live(String a, float x, float y, int w, int h) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        x = clamp(x, w - 1);
+        y = clamp(y, h - 1);
+        try {
+            if ("down".equals(a)) {
+                Path p = new Path();
+                p.moveTo(x, y);
+                p.lineTo(x, y);
+                liveStroke = new GestureDescription.StrokeDescription(p, 0, 30, true);
+                liveX = x; liveY = y;
+                liveEnding = false; liveHasTarget = false; liveBusy = true;
+                if (!dispatchGesture(new GestureDescription.Builder().addStroke(liveStroke).build(), liveCallback, null)) resetLive();
+            } else if (liveStroke != null) {
+                liveTargetX = x; liveTargetY = y;
+                liveHasTarget = true;
+                if (!"move".equals(a)) liveEnding = true;
+                if (!liveBusy) liveStep();
+            }
+        } catch (Exception e) {
+            resetLive();
+        }
+    }
+
+    private void resetLive() {
+        liveStroke = null;
+        liveBusy = false;
+        liveEnding = false;
+        liveHasTarget = false;
+    }
+
+    /** Sends the next piece of the held touch. Called when the previous piece has finished. */
+    private void liveStep() {
+        if (liveStroke == null || Build.VERSION.SDK_INT < 26 || (!liveHasTarget && !liveEnding)) return;
+        try {
+            float tx = liveHasTarget ? liveTargetX : liveX, ty = liveHasTarget ? liveTargetY : liveY;
+            Path p = new Path();
+            p.moveTo(liveX, liveY);
+            p.lineTo(tx, ty);
+            boolean more = !liveEnding;
+            GestureDescription.StrokeDescription next = liveStroke.continueStroke(p, 0, more ? 24 : 12, more);
+            liveX = tx; liveY = ty;
+            liveHasTarget = false;
+            liveStroke = more ? next : null;
+            liveBusy = true;
+            if (!dispatchGesture(new GestureDescription.Builder().addStroke(next).build(), liveCallback, null)) resetLive();
+        } catch (Exception e) {
+            resetLive();
+        }
+    }
+
+    private final GestureResultCallback liveCallback = new GestureResultCallback() {
+        @Override
+        public void onCompleted(GestureDescription g) {
+            synchronized (ControlService.this) {
+                liveBusy = false;
+                liveStep();
+            }
+        }
+
+        @Override
+        public void onCancelled(GestureDescription g) {
+            synchronized (ControlService.this) {
+                resetLive();
+            }
+        }
+    };
 
     private static float clamp(float v, float max) {
         return Math.max(0f, Math.min(v, max));

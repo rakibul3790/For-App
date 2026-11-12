@@ -98,6 +98,30 @@ func dial(t *testing.T, url, code string) *client {
 	return &client{t: t, ws: ws, out: newSealer(sk, 2), in: newSealer(sk, 1)}
 }
 
+// tryDial is dial for an address that may not be ready yet: nil instead of a failed test.
+func tryDial(url, code string, t *testing.T) *client {
+	ws, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		return nil
+	}
+	ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	var hello struct{ T, Nonce, Name string }
+	if ws.ReadJSON(&hello) != nil || hello.T != "hello" {
+		ws.Close()
+		return nil
+	}
+	k := deriveKeys(code)
+	cnonce := randHex(16)
+	ws.WriteJSON(M{"t": "auth", "cnonce": cnonce, "mac": hex.EncodeToString(mac(k.auth, "c|"+hello.Nonce+"|"+cnonce))})
+	var res struct{ T, Mac string }
+	if ws.ReadJSON(&res) != nil || res.T != "ok" {
+		ws.Close()
+		return nil
+	}
+	sk := k.sessionKey(hello.Nonce, cnonce)
+	return &client{t: t, ws: ws, out: newSealer(sk, 2), in: newSealer(sk, 1)}
+}
+
 func abs(a int) int {
 	if a < 0 {
 		return -a

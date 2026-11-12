@@ -87,6 +87,12 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.Close()
+	serveSession(ws, ip, via)
+}
+
+// serveSession runs the key handshake and then the encrypted conversation on an
+// open connection, however that connection was made (direct, tunnel or relay).
+func serveSession(ws *websocket.Conn, ip, via string) {
 	ws.SetReadLimit(8 << 20)
 
 	k := deriveKeys(cfg.get().Code)
@@ -134,6 +140,9 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if mt != websocket.BinaryMessage {
+			if strings.Contains(string(data), `"relay.close"`) { // the other side left the relay
+				return
+			}
 			continue
 		}
 		plain, err := s.in.open(data)
@@ -224,7 +233,7 @@ func (s *session) dispatch(m M, payload []byte) {
 	case "ping":
 		s.reply(m, M{"now": time.Now().UnixMilli()}, nil)
 	case "info":
-		s.reply(m, M{"info": getSysInfo(), "version": version, "kind": deviceKind(), "caps": deviceCaps()}, nil)
+		s.reply(m, M{"info": getSysInfo(), "version": version, "kind": deviceKind(), "caps": deviceCaps(), "wol": wolTargets()}, nil)
 
 	case "screen":
 		if s.stream != nil {
@@ -250,6 +259,10 @@ func (s *session) dispatch(m M, payload []byte) {
 		inputMu.Unlock()
 	case "g":
 		gesture(m)
+	case "gs":
+		gestureLive(m)
+	case "relay.set":
+		s.reply(m, nil, nil)
 	case "text":
 		inputMu.Lock()
 		typeText(str(m, "s"))

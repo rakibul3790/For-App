@@ -8,6 +8,9 @@ const unhex = (s) => new Uint8Array((s.match(/../g) || []).map((h) => parseInt(h
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 export const DEFAULT_RENDEZVOUS = 'https://ntfy.sh';
 
+export const toHex = hex;
+export const relayAuth = async (relayKey, room, role) => hex(await hmac(relayKey, `relay|${room}|${role}`));
+
 export function normalizeCode(code) {
   return [...String(code || '').toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).join('');
 }
@@ -28,6 +31,8 @@ export async function deriveKeys(code) {
     master,
     auth: await hmac(master, 'auth'),
     announce: await hmac(master, 'announce'),
+    relay: await hmac(master, 'relay'),
+    room: hex(await hmac(master, 'room')).slice(0, 32),
     topic: 'pcr-' + hex(await hmac(master, 'topic')).slice(0, 32),
   };
 }
@@ -205,7 +210,7 @@ async function tryAll(addrs, keys, timeoutMs, via) {
 
 // Finds the PC: first directly on the local network (fast), then through the
 // internet tunnel. `pc` is updated in place with the freshest addresses.
-export async function connect(pc, onUpdate) {
+export async function connect(pc, onUpdate, relayUrl) {
   const keys = await deriveKeys(pc.code);
   const announceP = fetchAnnounce(pc).catch(() => null);
   let badCode = false;
@@ -228,6 +233,15 @@ export async function connect(pc, onUpdate) {
   if (pc.tunnel) {
     conn = await attempt([pc.tunnel], 12000, 'remote');
     if (conn) return conn;
+  }
+  if (relayUrl) {                                   // meet on the owner's PC
+    try {
+      const url = await relayUrl();
+      if (url) {
+        const sockets = [];
+        try { return await openOne(url, keys, 15000, 'relay', sockets); } catch (e) { if (e.badCode) badCode = true; }
+      }
+    } catch (_) {}
   }
   const err = new Error(badCode ? 'badcode' : 'offline');
   err.badCode = badCode;

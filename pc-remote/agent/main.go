@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -20,7 +21,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-const version = "1.0.0"
+const version = "3.0.0"
 
 type config struct {
 	Code   string `json:"code"`
@@ -146,10 +147,16 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", handleWS)
+	mux.HandleFunc("/relay", handleRelay)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") })
 	go http.Serve(mainLn, mux)
 	go http.Serve(dashLn, dashboardMux(dashPort))
 
+	if u, kx := os.Getenv("PCR_RELAY_URL"), os.Getenv("PCR_RELAY_KEY"); u != "" && kx != "" { // test stand-in acting as a phone
+		if key, err := hex.DecodeString(kx); err == nil {
+			go relayHostLoop(u, key)
+		}
+	}
 	killOrphans()
 	if c.Tunnel && !*noTunnel {
 		go runTunnel(c.Port)
@@ -208,7 +215,8 @@ func dashboardMux(port int) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(M{"name": c.Name, "code": c.Code, "link": link, "qr": qr, "lan": lanAddrs(),
 			"tunnel": tunnelURL(), "tunnelEnabled": c.Tunnel, "tunnelStatus": tunnelStatus(), "clients": sessionCount(),
-			"autostart": autostartEnabled(), "version": version, "announced": lastAnnounceOK()})
+			"autostart": autostartEnabled(), "version": version, "announced": lastAnnounceOK(),
+			"relayKey": hex.EncodeToString(deriveKeys(c.Code).relay)})
 	}))
 	mux.HandleFunc("/api/newcode", guard(func(w http.ResponseWriter, r *http.Request) {
 		cfg.update(func(c *config) { c.Code = newCode() })

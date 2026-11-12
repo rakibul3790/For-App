@@ -19,7 +19,7 @@ Both are published under **Releases → PC Remote (latest build)**.
 
 1. Install the same `pc-remote.apk` on that phone.
 2. Open it and tap **Make this phone controllable**.
-3. Step 1, **Allow control**: turn on *PC Remote* under Accessibility. If Android says the setting is restricted (apps installed from a file), open *App info → ⋮ → Allow restricted settings* first.
+3. Step 1, **Allow control**: turn on *PC Remote* under Accessibility. If Android says "Restricted setting", choose that option in the app: it opens *App info*, where *⋮ → Allow restricted settings* unlocks it.
 4. Step 2, **Start sharing the screen**: accept Android's prompt. A QR code appears.
 5. On the main phone: **Add a device → Android phone → Scan QR code**.
 
@@ -27,23 +27,26 @@ Android stops screen sharing when the phone restarts, so sharing has to be start
 
 ## What it does
 
-- **PC:** live screen with touch or trackpad control, keyboard and shortcuts, lock / display off / sleep / restart / shut down, volume and media keys, file browser with download and upload, clipboard, running apps, command line, and a notification when the PC turns on.
-- **Phone:** live screen; taps, swipes, long presses and pinches are replayed on it; Back / Home / Recents / notifications; typing into the focused field; volume; lock and wake.
+- **PC:** live screen with touch or trackpad control, keyboard and shortcuts, lock / display off / sleep / restart / shut down, Wake-on-LAN, volume and media keys, your own quick actions (open a site, an app or press a shortcut), file browser with download and upload, clipboard, running apps, command line, and a notification when the PC turns on.
+- **Phone:** live screen; touches are performed live (finger down there the moment it goes down here), pinches are replayed; Back / Home / Recents / notifications; typing into the focused field; send text to its clipboard; volume; lock and wake; optional file browser with download and upload.
+- **Both:** a strip above the remote screen shows what you type and which buttons you press; connection quality with automatic picture quality; full-screen mode; save a screenshot to the gallery.
+- **App:** light and dark themes, accent colours, optional fingerprint / screen-lock protection, first-run introduction. The phone's Back button goes one page back and never closes the app.
 
 ## How devices connect
 
 - **Same Wi-Fi:** direct connection (PC port 47600, phone port 47700).
 - **PC from anywhere:** the PC opens a free Cloudflare quick tunnel (`cloudflared` is downloaded on first run), so no router setup or rented server is needed.
+- **Phone from anywhere:** the controlled phone connects out to your PC (through that tunnel) and waits there; the main phone joins it. The PC only passes encrypted messages along. This needs a paired PC that is on; it is set up automatically the first time the main phone connects to the other phone over Wi-Fi.
 - **Finding a device:** each device posts its current address, encrypted, to a private [ntfy.sh](https://ntfy.sh) channel named after its pairing code.
-- **Security:** the pairing code never travels over the network. Both sides prove they know it (HMAC), then everything — screen, input, files — is encrypted with AES-256-GCM, so the Wi-Fi, Cloudflare and ntfy cannot read it.
+- **Security:** the pairing code never travels over the network. Both sides prove they know it (HMAC), then everything — screen, input, files — is encrypted with AES-256-GCM, so the Wi-Fi, Cloudflare, ntfy and the relaying PC cannot read it.
 
 ## Limits
 
-- A controlled phone is reachable only on the same Wi-Fi as the main phone.
-- Swipes on a controlled phone are replayed when the finger is lifted, not live.
+- Reaching a controlled phone away from Wi-Fi needs your PC to be on.
 - Typing on a controlled phone appends to the end of the focused field.
+- Android blocks Accessibility for apps installed from a file until "Allow restricted settings" is chosen in App info; the app walks through this.
+- Wake-on-LAN works only on the PC's own network and only if the PC's hardware and settings support it.
 - On the PC: nothing runs before Windows sign-in; the lock screen, UAC prompts and windows of programs running as administrator cannot be controlled.
-- A PC that is off or asleep cannot be woken.
 
 ## Development
 

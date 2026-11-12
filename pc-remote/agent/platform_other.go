@@ -41,7 +41,7 @@ func deviceKind() string {
 }
 func deviceCaps() []string {
 	if fakePhone {
-		return []string{"screen", "touch", "nav", "text", "clipboard"}
+		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay"}
 	}
 	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run"}
 }
@@ -61,6 +61,21 @@ func gesture(m M) {
 				fake.Unlock()
 			}
 		}
+	}
+}
+
+func gestureLive(m M) {
+	x, _ := m["x"].(float64)
+	y, _ := m["y"].(float64)
+	a, _ := m["a"].(string)
+	if a != "move" {
+		log.Printf("live %s %.2f %.2f", a, x, y)
+	}
+	if a == "up" {
+		d := displays()[0]
+		fake.Lock()
+		fake.clicks = append(fake.clicks, image.Pt(int(x*float64(d.W)), int(y*float64(d.H))))
+		fake.Unlock()
 	}
 }
 
