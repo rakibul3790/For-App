@@ -2,7 +2,8 @@ name: PC Remote - build
 
 on:
   push:
-    branches: [main]
+    # main builds the latest version; a branch named backup/pc-remote-vX.Y keeps that version as its own release
+    branches: [main, 'backup/pc-remote-*']
     paths:
       - 'pc-remote/**'
       - '.github/workflows/pc-remote.yml'
@@ -136,7 +137,7 @@ jobs:
           name: host-test-output
           path: host-test-out
       - name: Publish test pictures
-        if: always()
+        if: always() && github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -157,5 +158,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release delete pc-remote-latest --yes --cleanup-tag || true
-          gh release create pc-remote-latest pc-remote.apk pc-remote.exe --target "$GITHUB_SHA" --title "PC Remote (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. pc-remote.exe = run on the Windows PC. pc-remote.apk = install on the Android phone."
+          if [[ "$GITHUB_REF_NAME" == backup/* ]]; then
+            TAG="${GITHUB_REF_NAME#backup/}"
+            TITLE="PC Remote ${TAG#pc-remote-v} (backup)"
+          else
+            TAG=pc-remote-latest
+            TITLE="PC Remote (latest build)"
+          fi
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" pc-remote.apk pc-remote.exe --target "$GITHUB_SHA" --title "$TITLE" --notes "Automatic build from ${GITHUB_SHA::7}. pc-remote.exe = run on the Windows PC. pc-remote.apk = install on the Android phones."
