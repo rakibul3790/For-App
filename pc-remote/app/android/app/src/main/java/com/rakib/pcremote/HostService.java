@@ -259,6 +259,18 @@ public class HostService extends Service {
 
     private Bitmap spare;           // reused while nobody is watching, so idle copies cost no memory churn
 
+    /** Asks Android for a picture right now (it normally sends one only when the screen changes). */
+    private void forceFrame() {
+        try {
+            if (display != null && reader != null) {
+                display.setSurface(null);
+                display.setSurface(reader.getSurface());
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "could not request a frame", e);
+        }
+    }
+
     /**
      * Android delivers a picture only when the screen changes, so every one is
      * copied: a stream that starts later can then begin with the current screen.
@@ -291,6 +303,7 @@ public class HostService extends Service {
             synchronized (frameLock) {
                 latest = bmp;
                 latestW = img.getWidth();
+                if (frameNo == 0) Log.i(TAG, "first picture " + img.getWidth() + "x" + h + " (row " + rowPixels + ")");
                 frameNo++;
                 frameLock.notifyAll();
             }
@@ -529,6 +542,7 @@ public class HostService extends Service {
             lastAck = SystemClock.elapsedRealtime();
             resend = true;
             synchronized (frameLock) { frameLock.notifyAll(); }
+            if (captureHandler != null) captureHandler.post(HostService.this::forceFrame);   // in case nothing has been delivered yet
             if (streamer != null && streamer.isAlive()) return;
             streamer = new Thread(this::streamLoop, "pcr-stream");
             streamer.start();
