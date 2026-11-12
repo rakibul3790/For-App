@@ -135,6 +135,15 @@ jobs:
         with:
           name: host-test-output
           path: host-test-out
+      - name: Publish test pictures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd host-test-out && zip -q ../host-test-pictures.zip *.png *.jpg || exit 0
+          cd .. && gh release delete pc-remote-test --yes --cleanup-tag || true
+          gh release create pc-remote-test host-test-pictures.zip --prerelease --target "$GITHUB_SHA" --title "PC Remote - emulator test pictures" --notes "Screens captured while the app was tested on an Android emulator."
 
   release:
     name: Publish
