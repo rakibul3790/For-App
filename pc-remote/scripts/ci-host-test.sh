@@ -69,4 +69,5 @@ PCR_HOST=127.0.0.1:47700 PCR_CODE=$CODE PCR_OUT="$OUT" go test -count=1 -tags ho
 status=$?
 shot host-3-after-test
 adb logcat -d -s PCRemoteHost:V AndroidRuntime:E | tail -30 || true
+adb shell dumpsys accessibility | grep -i -E "Bound services|Enabled services|Crashed" | head -6 || true
 exit $status

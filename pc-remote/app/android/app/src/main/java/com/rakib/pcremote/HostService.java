@@ -88,6 +88,7 @@ public class HostService extends Service {
     private final Object frameLock = new Object();
     private Bitmap latest;          // most recent screen picture
     private long frameNo;
+    private volatile boolean dirty = true;   // the screen changed while nobody was watching
     private int capW, capH, realW, realH;
 
     /* ───────────── identity ───────────── */
@@ -276,7 +277,7 @@ public class HostService extends Service {
             if (img == null) return;
             boolean wanted = false;
             for (Session s : sessions) if (s.streaming) { wanted = true; break; }
-            if (!wanted) return;                       // nobody is watching: skip the copy
+            if (!wanted) { dirty = true; return; }     // nobody is watching: skip the copy
             Image.Plane plane = img.getPlanes()[0];
             int rowPixels = plane.getRowStride() / plane.getPixelStride();
             Bitmap full = Bitmap.createBitmap(rowPixels, img.getHeight(), Bitmap.Config.ARGB_8888);
@@ -286,6 +287,7 @@ public class HostService extends Service {
             synchronized (frameLock) {
                 latest = bmp;                          // the previous one is left to the garbage collector: a sender may still use it
                 frameNo++;
+                dirty = false;
                 frameLock.notifyAll();
             }
         } catch (Exception e) {
@@ -428,6 +430,7 @@ public class HostService extends Service {
         volatile int maxW = 720, quality = 55;
         final AtomicInteger inflight = new AtomicInteger();
         volatile long lastAck;
+        volatile long freshUntil;                  // wait this long for an up-to-date picture before sending an old one
         Thread streamer;
 
         Session(WebSocket ws) {
@@ -492,7 +495,7 @@ public class HostService extends Service {
                     synchronized (frameLock) { frameLock.notifyAll(); }
                     break;
                 case "g":
-                    if (control != null) control.gesture(m.getJSONArray("strokes"), realW, realH);
+                    Log.i(TAG, "gesture -> " + (control == null ? "control service is off" : String.valueOf(control.gesture(m.getJSONArray("strokes"), realW, realH))));
                     break;
                 case "text":
                     if (control != null) control.type(m.optString("s"));
@@ -512,7 +515,7 @@ public class HostService extends Service {
                 case "voldown": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); break;
                 case "volmute": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI); break;
                 case "wake": wake(); break;
-                default: if (control != null) control.key(k);
+                default: Log.i(TAG, "key " + k + " -> " + (control == null ? "control service is off" : String.valueOf(control.key(k))));
             }
         }
 
@@ -520,6 +523,7 @@ public class HostService extends Service {
             streaming = true;
             inflight.set(0);
             lastAck = SystemClock.elapsedRealtime();
+            freshUntil = dirty ? SystemClock.elapsedRealtime() + 700 : 0;
             forceFrame();
             if (streamer != null && streamer.isAlive()) return;
             streamer = new Thread(this::streamLoop, "pcr-stream");
@@ -533,13 +537,14 @@ public class HostService extends Service {
             while (!closed && running) {
                 Bitmap bmp;
                 synchronized (frameLock) {
-                    while (!closed && running && (!streaming || frameNo == sent || latest == null || inflight.get() >= 2)) {
+                    while (!closed && running && (!streaming || frameNo == sent || latest == null || inflight.get() >= 2
+                        || (dirty && SystemClock.elapsedRealtime() < freshUntil))) {
                         if (streaming && inflight.get() >= 2 && SystemClock.elapsedRealtime() - lastAck > 4000) {
                             inflight.set(0);                    // lost acknowledgements: start over
                             lastAck = SystemClock.elapsedRealtime();
                             continue;
                         }
-                        try { frameLock.wait(1000); } catch (InterruptedException e) { return; }
+                        try { frameLock.wait(freshUntil > SystemClock.elapsedRealtime() ? 100 : 1000); } catch (InterruptedException e) { return; }
                     }
                     if (closed || !running) return;
                     bmp = latest;
