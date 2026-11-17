@@ -9,14 +9,15 @@ import { HomeScreen } from './HomeScreen';
 import { LockScreen } from './LockScreen';
 import { NavBar, NAV_H } from './NavBar';
 import { QuickPanel } from './QuickPanel';
-import { Recents } from './Recents';
+import { NotificationPanel } from './NotificationPanel';
+import { MenuHost } from '../ui/oui/kit';
 import { StatusBar } from './StatusBar';
 import { WindowManager } from './WindowManager';
 import { useOS } from './store';
 import { wallpaperStyle } from './wallpapers';
 
 export function Shell() {
-  const { ready, locked, settings, activeId, overlay, brightness, toast, boot, back } = useOS();
+  const { ready, locked, settings, activeId, overlay, brightness, toast, boot, back, eyeComfort, extraDim } = useOS();
 
   useEffect(() => {
     void boot();
@@ -40,31 +41,34 @@ export function Shell() {
   const navH = NAV_H[settings.navMode];
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-black text-white">
+    <div className="relative h-full w-full overflow-hidden bg-oui-bg text-white">
       <div className="absolute inset-0" style={wallpaperStyle(settings.homeWallpaper)} />
       {!locked && (
         <>
           <HomeScreen />
           <WindowManager navH={navH} />
           <AppDrawer />
-          <Recents />
           <StatusBar dark={!!activeId && overlay === 'none'} />
           <QuickPanel />
+          <NotificationPanel />
           <NavBar />
         </>
       )}
       <AnimatePresence>{locked && <LockScreen key="lock" />}</AnimatePresence>
       <DialogHost />
+      <MenuHost />
       <AnimatePresence>
         {toast && (
           <motion.div
             className="pointer-events-none absolute inset-x-0 bottom-20 z-[95] flex justify-center"
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}
           >
-            <div className="rounded-full bg-[#2b2b2b] px-5 py-2.5 text-[14px] shadow-xl">{toast}</div>
+            <div className="max-w-[86%] rounded-[22px] bg-[#2c2c30] px-5 py-3 text-center text-[14px] leading-snug shadow-xl">{toast}</div>
           </motion.div>
         )}
       </AnimatePresence>
+      {eyeComfort && <div className="pointer-events-none absolute inset-0 z-[98]" style={{ background: 'rgba(255,150,40,.16)', mixBlendMode: 'multiply' }} />}
+      {extraDim && <div className="pointer-events-none absolute inset-0 z-[98] bg-black/45" />}
       {/* Web preview only: on the phone, brightness is real (window brightness). */}
       {!isNative && brightness < 1 && <div className="pointer-events-none absolute inset-0 z-[99] bg-black" style={{ opacity: (1 - brightness) * 0.8 }} />}
     </div>

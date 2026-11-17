@@ -1,29 +1,28 @@
 import { useEffect, useState } from 'react';
-import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun } from 'lucide-react';
 import { kvGet, kvSet } from '../lib/db';
 import { useNow } from '../ui/hooks';
+import { Icon } from '../ui/oui/Icon';
 import { useOS } from './store';
 
-interface WeatherData { temp: number; code: number; max: number; min: number; at: number; place: string }
+export interface WeatherData { temp: number; code: number; max: number; min: number; at: number; place: string }
 
-function iconFor(code: number) {
-  if (code === 0) return Sun;
-  if (code <= 2) return CloudSun;
-  if (code === 3) return Cloud;
-  if (code <= 48) return CloudFog;
-  if (code <= 57) return CloudDrizzle;
-  if (code <= 67 || (code >= 80 && code <= 82)) return CloudRain;
-  if (code <= 77 || code === 85 || code === 86) return CloudSnow;
-  return CloudLightning;
+export function weatherIcon(code: number, night = false) {
+  if (code === 0) return night ? 'weather_night' : 'weather_sunny';
+  if (code <= 2) return night ? 'weather_clear' : 'weather_partly_sunny';
+  if (code === 3) return 'weather_cloudy';
+  if (code <= 48) return 'weather_fog';
+  if (code <= 57) return 'weather_shower';
+  if (code <= 67 || (code >= 80 && code <= 82)) return 'weather_rain';
+  if (code <= 77 || code === 85 || code === 86) return 'weather_snow';
+  return 'weather_thunder_storm';
 }
-const LABEL: Record<number, string> = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Fog', 51: 'Drizzle', 61: 'Rain', 63: 'Rain', 65: 'Heavy rain', 80: 'Showers', 95: 'Thunderstorm' };
+export const WEATHER_LABEL = (c: number) =>
+  c === 0 ? 'Clear' : c <= 2 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c <= 48 ? 'Fog' : c <= 57 ? 'Drizzle' : c <= 67 ? 'Rain' : c <= 77 ? 'Snow' : c <= 82 ? 'Showers' : 'Thunderstorm';
 
-/** Samsung-style clock + weather widget. Weather from Open-Meteo (no API key), cached 30 min. */
-export function ClockWeatherWidget() {
-  const now = useNow(1000);
+/** Open-Meteo (no key), cached 30 min, respects the virtual Wi-Fi toggle. */
+export function useWeather() {
   const { settings, internalWifi } = useOS();
   const [w, setW] = useState<WeatherData | null>(null);
-
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -46,30 +45,39 @@ export function ClockWeatherWidget() {
     })();
     return () => { cancelled = true; };
   }, [settings.weather, internalWifi]);
+  return w;
+}
 
-  const Icon = w ? iconFor(w.code) : Cloud;
-  const hh = now.toLocaleTimeString([], { hour: 'numeric', hour12: !settings.clock24h }).replace(/\s?[AP]M/i, '');
-  const mm = now.getMinutes().toString().padStart(2, '0');
-
+/** Big home-screen clock (Samsung "Digital clock" widget, transparent). */
+export function ClockWidget() {
+  const now = useNow(1000);
+  const { settings } = useOS();
+  const t = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !settings.clock24h }).replace(/\s?[AP]M/i, '');
   return (
-    <div className="mx-5 mt-6 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,.35)]">
-      <div className="flex items-end justify-between">
-        <div>
-          <div className="text-[76px] font-extralight leading-[0.95] tracking-tight tabular-nums">
-            {hh}<span className="opacity-80">:</span>{mm}
-          </div>
-          <div className="mt-2 text-[15px] font-medium opacity-90">
-            {now.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long' })}
-          </div>
+    <div className="px-7 pt-5 text-white [text-shadow:0_2px_14px_rgba(0,0,0,.25)]">
+      <div className="text-[78px] font-semibold leading-[0.95] tracking-[-0.045em] tnum">{t}</div>
+      <div className="mt-2.5 text-[16px] font-medium opacity-95">{now.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long' })}</div>
+    </div>
+  );
+}
+
+/** One UI 9 translucent weather widget (squarer corners, stronger blur). */
+export function WeatherWidget() {
+  const w = useWeather();
+  const { settings } = useOS();
+  const night = new Date().getHours() >= 18 || new Date().getHours() < 6;
+  return (
+    <div className="glass mx-4 mt-6 flex items-center rounded-[24px] px-5 py-4 text-white">
+      <div className="flex-1">
+        <div className="flex items-center gap-1 text-[13px] font-medium opacity-90">
+          <Icon name="location" size={14} /> {settings.weather.name}
         </div>
-        <div className="mb-1 flex flex-col items-end">
-          <div className="flex items-center gap-2">
-            <Icon size={34} strokeWidth={1.6} />
-            <span className="text-[34px] font-light">{w ? `${w.temp}°` : '--°'}</span>
-          </div>
-          <div className="text-[13px] opacity-85">{settings.weather.name}</div>
-          <div className="text-[12px] opacity-70">{w ? `${LABEL[w.code] ?? ''} ${w.max}° / ${w.min}°` : 'No data'}</div>
-        </div>
+        <div className="mt-1 text-[44px] font-light leading-none tracking-[-0.03em]">{w ? `${w.temp}°` : '--°'}</div>
+      </div>
+      <div className="flex flex-col items-end gap-1">
+        <Icon name={w ? weatherIcon(w.code, night) : 'weather_cloudy'} size={40} style={{ color: '#ffd45c' }} />
+        <div className="text-[13px] opacity-90">{w ? WEATHER_LABEL(w.code) : 'Weather'}</div>
+        <div className="text-[12px] opacity-70">{w ? `${w.max}° / ${w.min}°` : 'Tap to refresh'}</div>
       </div>
     </div>
   );

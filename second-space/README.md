@@ -4,6 +4,14 @@ A full-screen "second phone" inside one Android app: its own Home screen, App dr
 navigation bar, and five private apps (Gallery vault, My Files, Internet, Notes, Settings).
 Everything is stored in the app's private storage, so it never shows up in the real Gallery or My Files.
 
+### v2 — One UI 9 design
+- **Icons:** Samsung's real One UI glyphs (886 icons from [OneUIProject/oneui-icons](https://github.com/OneUIProject/oneui-icons), MIT), including the two-tone Settings category icons and My Files file-type icons. The launcher icons are drawn in the One UI 8.5/9 3D squircle style.
+- **Colors** sampled from real One UI 8 (SESL8) dark screens: background `#010102`, cards `#17171a`, secondary text `#a2a2a3`.
+- **Quick panel** laid out like One UI 9: Wi-Fi/Bluetooth pills, media card, thick vertical brightness and volume sliders, sound-mode segment, round toggles; floating glass over a strong blur. Notifications open from the left of the status bar, the Quick panel from the right.
+- **Lock screen** with big clock, Now Bar pill and fingerprint indicator → Samsung-style PIN pad.
+- **Recents** shrinks the live app windows into cards (swipe sideways, swipe up to close).
+- **Apps** rebuilt on a One UI component kit (`src/ui/oui/`): expandable app bars, rounded list groups, SESL-style switches and radios, popup menus, bottom action bars, Gallery's One UI 9 selection tray.
+
 **Stack:** React 18 + TypeScript + Tailwind + Framer Motion, packaged with **Capacitor 7**, plus two
 custom native Java plugins.
 
@@ -36,16 +44,16 @@ second-space/
    ├─ os/                            ← THE VIRTUAL OS
    │  ├─ store.ts                    ← Window & state manager (zustand): windows, focus, back stack, overlays
    │  ├─ Shell.tsx                   ← composes everything + host Back gesture → internal Back
-   │  ├─ WindowManager.tsx           ← keeps apps mounted, spring-zoom from the tapped icon
+   │  ├─ WindowManager.tsx           ← keeps apps mounted, icon zoom, live Recents cards
    │  ├─ HomeScreen.tsx  Weather.tsx ← clock + weather widget, home grid, 4-app dock
    │  ├─ AppDrawer.tsx               ← swipe up; search bar at the bottom
    │  ├─ QuickPanel.tsx              ← swipe down; toggles, brightness, volume, Panic Exit
-   │  ├─ Recents.tsx  NavBar.tsx     ← internal gesture bar or Recents/Home/Back buttons
+   │  ├─ NotificationPanel.tsx  NavBar.tsx ← notifications; internal gesture bar or buttons
    │  ├─ LockScreen.tsx              ← PIN setup/unlock, fingerprint, brute-force cooldown
    │  └─ StatusBar.tsx  gestures.ts  apps.tsx  wallpapers.ts
-   ├─ apps/  Gallery · Files · Browser · Notes · Settings
+   ├─ apps/  Gallery · Files · Browser (Samsung Internet) · Notes (Samsung Notes) · Settings
    ├─ lib/   db.ts (IndexedDB vault) · backup.ts (AES-256 .ssb) · crypto.ts · media.ts · native.ts
-   └─ ui/    Dialogs · Scaffold (One UI large-title layout) · Media (thumbs, pinch-zoom, previews)
+   └─ ui/    oui/ (One UI kit: icons, app icons, Page, Group/Row, Switch…) · Dialogs · Media
 ```
 
 ## Build the APK (from your phone)

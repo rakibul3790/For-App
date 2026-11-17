@@ -1,5 +1,5 @@
 import { motion, useMotionValue, animate } from 'framer-motion';
-import { ChevronLeft, Square } from 'lucide-react';
+import { Icon } from '../ui/oui/Icon';
 import { useOS } from './store';
 import { useSwipe } from './gestures';
 
@@ -17,12 +17,13 @@ export function NavBar() {
   const onApp = !!activeId;
 
   const swipe = useSwipe({
+    captureOnDown: true,
     onMove: (dx, dy) => { y.set(Math.max(-40, Math.min(0, dy / 3))); x.set(Math.max(-40, Math.min(40, dx / 3))); },
     onEnd: (e) => {
       animate(y, 0, { type: 'spring', stiffness: 500, damping: 30 });
       animate(x, 0, { type: 'spring', stiffness: 500, damping: 30 });
       if (e.dy < -40 && Math.abs(e.dy) > Math.abs(e.dx)) {
-        if (e.held > 220 && e.dy > -260) setOverlay('recents');
+        if (e.held > 200) setOverlay("recents");
         else goHome();
       } else if (Math.abs(e.dx) > 60) {
         switchAdjacent(e.dx > 0 ? -1 : 1);
@@ -32,12 +33,10 @@ export function NavBar() {
 
   if (settings.navMode === 'buttons') {
     return (
-      <div className="absolute inset-x-0 bottom-0 z-[65] flex items-center justify-around" style={{ height: NAV_H.buttons, background: onApp || overlay !== 'none' ? '#000' : 'transparent' }}>
-        <button className="press flex h-12 w-20 items-center justify-center" onClick={() => setOverlay(overlay === 'recents' ? 'none' : 'recents')} aria-label="Recents">
-          <div className="flex gap-[3px]">{[0, 1, 2].map((i) => <span key={i} className="h-[14px] w-[2.5px] rounded bg-white/85" />)}</div>
-        </button>
-        <button className="press flex h-12 w-20 items-center justify-center" onClick={goHome} aria-label="Home"><Square size={20} strokeWidth={2.2} className="rounded" /></button>
-        <button className="press flex h-12 w-20 items-center justify-center" onClick={back} aria-label="Back"><ChevronLeft size={26} /></button>
+      <div className="absolute inset-x-0 bottom-0 z-[65] flex items-center justify-around" style={{ height: NAV_H.buttons, background: onApp && overlay === 'none' ? '#010102' : 'transparent' }}>
+        <button className="oui-press flex h-12 w-20 items-center justify-center rounded-full" onClick={() => setOverlay(overlay === 'recents' ? 'none' : 'recents')} aria-label="Recents"><Icon name="sysbar_recent" size={24} /></button>
+        <button className="oui-press flex h-12 w-20 items-center justify-center rounded-full" onClick={goHome} aria-label="Home"><Icon name="sysbar_home" size={24} /></button>
+        <button className="oui-press flex h-12 w-20 items-center justify-center rounded-full" onClick={back} aria-label="Back"><Icon name="sysbar_back" size={24} /></button>
       </div>
     );
   }
@@ -46,9 +45,9 @@ export function NavBar() {
     <div
       {...swipe}
       className="absolute inset-x-0 bottom-0 z-[65] flex items-center justify-center"
-      style={{ height: NAV_H.gestures, touchAction: 'none', background: onApp ? '#000' : 'transparent' }}
+      style={{ height: NAV_H.gestures, touchAction: 'none', background: onApp && overlay === 'none' ? '#010102' : 'transparent' }}
     >
-      <motion.div style={{ y, x }} className="h-[5px] w-[120px] rounded-full bg-white/80" />
+      <motion.div style={{ y, x }} className="h-[4px] w-[132px] rounded-full bg-white/85" />
     </div>
   );
 }

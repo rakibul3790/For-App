@@ -1,13 +1,24 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Eraser, History, Home, Lock, Plus, RotateCw, Search, Star, Trash2, X,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from '../ui/oui/Icon';
+import { ToolBtn } from '../ui/oui/kit';
 import { db, uid, type Bookmark as BM, type HistoryItem } from '../lib/db';
 import { isNative, PrivateBrowser } from '../lib/native';
 import { dialog } from '../ui/Dialogs';
 import { useBack, useIsForeground } from '../ui/hooks';
-import { IconBtn } from '../ui/Scaffold';
+
+type GlyphProps = { size?: number; className?: string; fill?: string };
+const mk = (name: string, filled?: string) => ({ size = 22, className, fill }: GlyphProps) => (
+  <span className={className}><Icon name={fill && fill !== 'none' && filled ? filled : name} size={size} /></span>
+);
+const Bookmark = mk('bookmark_outline'); const BookmarkPlus = mk('bookmark'); const ChevronLeft = mk('keyboard_arrow_left');
+const ChevronRight = mk('keyboard_arrow_right'); const Eraser = mk('clear'); const History = mk('recent_outline'); const Home = mk('home_outline');
+const Lock = mk('lock'); const Plus = mk('add'); const RotateCw = mk('refresh'); const Search = mk('search'); const Star = mk('star_outline', 'star');
+const Trash2 = mk('delete_outline'); const X = mk('close');
+function IconBtn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) {
+  return <button onClick={onClick} className="oui-press flex h-12 w-12 items-center justify-center rounded-full">{children}</button>;
+}
+void ToolBtn;
 import { useOS } from '../os/store';
 import type { AppProps } from '../os/apps';
 
@@ -158,11 +169,11 @@ export default function Browser({ windowId }: AppProps) {
   const secure = tab.url.startsWith('https://');
 
   return (
-    <div className="relative flex h-full flex-col bg-[#0f0f0f]">
+    <div className="relative flex h-full flex-col bg-oui-bg">
       {/* address bar */}
       <div className="flex h-[58px] shrink-0 items-center gap-1.5 px-2.5">
-        <div className="flex h-11 flex-1 items-center gap-2 rounded-full bg-[#232323] px-4" onClick={() => { setInput(tab.url); setEditing(true); }}>
-          {tab.url ? (secure ? <Lock size={15} className="text-white/60" /> : <span className="text-[11px] text-oneui-red">Not secure</span>) : <Search size={16} className="text-white/50" />}
+        <div className="flex h-11 flex-1 items-center gap-2 rounded-full bg-oui-card px-4" onClick={() => { setInput(tab.url); setEditing(true); }}>
+          {tab.url ? (secure ? <Lock size={15} className="text-white/60" /> : <span className="text-[11px] text-oui-red">Not secure</span>) : <Search size={16} className="text-white/50" />}
           {editing ? (
             <input
               autoFocus value={input} onChange={(e) => setInput(e.target.value)}
@@ -177,7 +188,7 @@ export default function Browser({ windowId }: AppProps) {
         </div>
         {!editing && tab.url && <IconBtn onClick={() => (isNative ? PrivateBrowser.reload({ tabId: tab.id }) : go(tab.url))}><RotateCw size={19} /></IconBtn>}
       </div>
-      {tab.progress < 100 && tab.url && <div className="h-[2px] bg-oneui-blue transition-all" style={{ width: `${tab.progress}%` }} />}
+      {tab.progress < 100 && tab.url && <div className="h-[2px] bg-oui-blue transition-all" style={{ width: `${tab.progress}%` }} />}
 
       {/* content */}
       <div ref={contentRef} className="relative flex-1 overflow-hidden bg-white">
@@ -186,17 +197,17 @@ export default function Browser({ windowId }: AppProps) {
         ) : !isNative ? (
           <iframe key={tab.id + tab.url} src={tab.url} className="h-full w-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" title="page" />
         ) : (
-          <div className="flex h-full items-center justify-center bg-[#0f0f0f] text-[13px] text-white/30">{tab.title}</div>
+          <div className="flex h-full items-center justify-center bg-oui-bg text-[13px] text-white/30">{tab.title}</div>
         )}
       </div>
 
       {/* bottom toolbar */}
-      <div className="flex h-14 shrink-0 items-center justify-around bg-[#0f0f0f]">
+      <div className="flex h-14 shrink-0 items-center justify-around bg-oui-bg">
         <IconBtn onClick={() => void back()}><ChevronLeft size={24} className={tab.url ? '' : 'opacity-30'} /></IconBtn>
         <IconBtn onClick={() => isNative && PrivateBrowser.goForward({ tabId: tab.id })}><ChevronRight size={24} className={isNative && tab.url ? '' : 'opacity-30'} /></IconBtn>
         <IconBtn onClick={goHomePage}><Home size={21} /></IconBtn>
         <IconBtn onClick={() => setSheet('bookmarks')}><Bookmark size={21} /></IconBtn>
-        <button onClick={() => setSheet('tabs')} className="press flex h-11 w-11 items-center justify-center">
+        <button onClick={() => setSheet('tabs')} className="oui-tap flex h-11 w-11 items-center justify-center">
           <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[6px] border-2 border-white text-[11px] font-bold">{tabs.length}</span>
         </button>
         <IconBtn onClick={() => setSheet('history')}><History size={21} /></IconBtn>
@@ -204,7 +215,7 @@ export default function Browser({ windowId }: AppProps) {
 
       <AnimatePresence>
         {sheet && (
-          <motion.div className="absolute inset-0 z-30 flex flex-col bg-[#0f0f0f]" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 40 }} transition={{ type: 'spring', stiffness: 400, damping: 36 }}>
+          <motion.div className="absolute inset-0 z-30 flex flex-col bg-oui-bg" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 40 }} transition={{ type: 'spring', stiffness: 400, damping: 36 }}>
             <div className="flex h-14 items-center px-2">
               <IconBtn onClick={() => setSheet(null)}><X /></IconBtn>
               <div className="flex-1 text-[18px] font-semibold capitalize">{sheet === 'tabs' ? `${tabs.length} tabs` : sheet}</div>
@@ -216,7 +227,7 @@ export default function Browser({ windowId }: AppProps) {
               {sheet === 'tabs' && (
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   {tabs.map((t) => (
-                    <button key={t.id} onClick={() => { setActiveId(t.id); setSheet(null); }} className="press relative h-44 overflow-hidden rounded-[22px] bg-[#1d1d1d] p-3 text-left" style={{ outline: t.id === activeId ? '2px solid #3e91ff' : 'none' }}>
+                    <button key={t.id} onClick={() => { setActiveId(t.id); setSheet(null); }} className="oui-tap relative h-44 overflow-hidden rounded-[22px] bg-oui-card p-3 text-left" style={{ outline: t.id === activeId ? '2px solid #3e91ff' : 'none' }}>
                       <div className="pr-6 text-[13px] font-medium leading-snug line-clamp-3">{t.title}</div>
                       <div className="mt-1 truncate text-[11px] text-white/45">{t.url ? host(t.url) : 'Start page'}</div>
                       <span role="button" className="absolute right-2 top-2 rounded-full bg-black/40 p-1" onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><X size={14} /></span>
@@ -225,29 +236,29 @@ export default function Browser({ windowId }: AppProps) {
                 </div>
               )}
               {sheet === 'bookmarks' && (
-                <div className="oneui-card overflow-hidden">
+                <div className="rounded-[26px] bg-oui-card overflow-hidden">
                   {bookmarks.map((b) => (
-                    <button key={b.id} className="oneui-row w-full text-left" onClick={() => { setSheet(null); void go(b.url); }}>
+                    <button key={b.id} className="oui-press flex items-center gap-4 px-5 py-3.5 w-full text-left" onClick={() => { setSheet(null); void go(b.url); }}>
                       <Favicon url={b.url} />
-                      <div className="min-w-0 flex-1"><div className="truncate">{b.title}</div><div className="truncate text-[12px] text-oneui-sub">{host(b.url)}</div></div>
+                      <div className="min-w-0 flex-1"><div className="truncate">{b.title}</div><div className="truncate text-[12px] text-oui-sub">{host(b.url)}</div></div>
                       <span role="button" className="p-1" onClick={async (e) => { e.stopPropagation(); await (await db()).delete('bookmarks', b.id); await loadLists(); }}><X size={16} className="text-white/50" /></span>
                     </button>
                   ))}
-                  {bookmarks.length === 0 && <div className="p-8 text-center text-oneui-sub">No bookmarks yet — tap ★ in the address bar</div>}
+                  {bookmarks.length === 0 && <div className="p-8 text-center text-oui-sub">No bookmarks yet — tap ★ in the address bar</div>}
                 </div>
               )}
               {sheet === 'history' && (
-                <div className="oneui-card overflow-hidden">
+                <div className="rounded-[26px] bg-oui-card overflow-hidden">
                   {history.map((h) => (
-                    <button key={h.id} className="oneui-row w-full text-left" onClick={() => { setSheet(null); void go(h.url); }}>
+                    <button key={h.id} className="oui-press flex items-center gap-4 px-5 py-3.5 w-full text-left" onClick={() => { setSheet(null); void go(h.url); }}>
                       <Favicon url={h.url} />
-                      <div className="min-w-0 flex-1"><div className="truncate">{h.title}</div><div className="truncate text-[12px] text-oneui-sub">{new Date(h.time).toLocaleString()} · {host(h.url)}</div></div>
+                      <div className="min-w-0 flex-1"><div className="truncate">{h.title}</div><div className="truncate text-[12px] text-oui-sub">{new Date(h.time).toLocaleString()} · {host(h.url)}</div></div>
                     </button>
                   ))}
-                  {history.length === 0 && <div className="p-8 text-center text-oneui-sub">History is empty</div>}
+                  {history.length === 0 && <div className="p-8 text-center text-oui-sub">History is empty</div>}
                 </div>
               )}
-              <button onClick={clearSession} className="press mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-[#2a1515] py-3.5 font-semibold text-oneui-red">
+              <button onClick={clearSession} className="oui-tap mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-oui-card py-3.5 font-semibold text-oui-red">
                 <Eraser size={18} /> Clear session
               </button>
             </div>
@@ -267,16 +278,17 @@ function Favicon({ url }: { url: string }) {
 function StartPage({ bookmarks, onGo, onRemove }: { bookmarks: BM[]; onGo: (u: string) => void; onRemove: (b: BM) => void }) {
   const [q, setQ] = useState('');
   return (
-    <div className="no-scrollbar h-full overflow-y-auto bg-[#0f0f0f] px-5 pt-14 text-white">
-      <div className="text-center text-[30px] font-light">Private browsing</div>
+    <div className="no-scrollbar h-full overflow-y-auto bg-oui-bg px-5 pt-14 text-white">
+      <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#2a2550] text-[#a693ff]"><Icon name="privacy" size={30} /></div>
+      <div className="text-center text-[26px] font-bold tracking-tight">Secret mode</div>
       <div className="mt-1 text-center text-[13px] text-white/50">History, cookies and logins stay inside Second Space</div>
-      <div className="mt-8 flex items-center gap-2 rounded-full bg-[#232323] px-5 py-3.5">
+      <div className="mt-8 flex items-center gap-2 rounded-full bg-oui-card px-5 py-3.5">
         <Search size={18} className="text-white/50" />
         <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onGo(q)} placeholder="Search DuckDuckGo or type URL" className="flex-1 bg-transparent outline-none" />
       </div>
       <div className="mt-10 grid grid-cols-4 gap-y-6">
         {bookmarks.slice(0, 16).map((b) => (
-          <button key={b.id} onClick={() => onGo(b.url)} onContextMenu={(e) => { e.preventDefault(); onRemove(b); }} className="press flex flex-col items-center gap-2">
+          <button key={b.id} onClick={() => onGo(b.url)} onContextMenu={(e) => { e.preventDefault(); onRemove(b); }} className="oui-tap flex flex-col items-center gap-2">
             <Favicon url={b.url} />
             <span className="w-[70px] truncate text-center text-[12px] text-white/80">{b.title}</span>
           </button>

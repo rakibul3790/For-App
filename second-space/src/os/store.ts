@@ -3,7 +3,8 @@ import { kvGet, kvSet } from '../lib/db';
 import { PrivateBrowser, Stealth, isNative } from '../lib/native';
 
 export type AppId = 'gallery' | 'files' | 'browser' | 'notes' | 'settings';
-export type Overlay = 'none' | 'drawer' | 'quick' | 'recents';
+export type Overlay = 'none' | 'drawer' | 'quick' | 'notifications' | 'recents';
+export interface OSNotification { id: string; appId: AppId; title: string; text: string; time: number }
 export type Rect = { x: number; y: number; w: number; h: number };
 
 export interface OSWindow {
@@ -26,8 +27,8 @@ export interface Settings {
 }
 
 const DEFAULT_SETTINGS: Settings = {
-  homeWallpaper: 'aurora',
-  lockWallpaper: 'nebula',
+  homeWallpaper: 'flow',
+  lockWallpaper: 'flow',
   navMode: 'gestures',
   biometric: true,
   weather: { name: 'Bhurungamari', lat: 26.12, lon: 89.68 },
@@ -47,7 +48,11 @@ interface OSState {
   internalWifi: boolean;
   internalBluetooth: boolean;
   dnd: boolean;
+  eyeComfort: boolean;
+  extraDim: boolean;
+  soundMode: 'sound' | 'vibrate' | 'mute';
   toast: string | null;
+  notifications: OSNotification[];
 
   boot(): Promise<void>;
   unlock(): void;
@@ -66,8 +71,11 @@ interface OSState {
 
   setOverlay(o: Overlay): void;
   setBrightness(v: number): void;
-  toggle(k: 'internalWifi' | 'internalBluetooth' | 'dnd'): void;
+  toggle(k: 'internalWifi' | 'internalBluetooth' | 'dnd' | 'eyeComfort' | 'extraDim'): void;
+  setSoundMode(m: 'sound' | 'vibrate' | 'mute'): void;
   showToast(msg: string): void;
+  notify(appId: AppId, title: string, text: string): void;
+  dismissNotification(id?: string): void;
   panic(): Promise<void>;
 }
 
@@ -97,7 +105,11 @@ export const useOS = create<OSState>((set, get) => ({
   internalWifi: true,
   internalBluetooth: false,
   dnd: false,
+  eyeComfort: false,
+  extraDim: false,
+  soundMode: 'sound',
   toast: null,
+  notifications: [],
 
   async boot() {
     const settings = { ...DEFAULT_SETTINGS, ...(await kvGet<Partial<Settings>>('settings', {})) };
@@ -175,6 +187,14 @@ export const useOS = create<OSState>((set, get) => ({
     void Stealth.setBrightness({ value: Math.max(0.02, v) });
   },
   toggle(k) { set((s) => ({ [k]: !s[k] }) as Partial<OSState>); },
+  setSoundMode(m) { set({ soundMode: m }); },
+  notify(appId, title, text) {
+    if (get().dnd) return;
+    set((s) => ({ notifications: [{ id: `${Date.now()}-${Math.random()}`, appId, title, text, time: Date.now() }, ...s.notifications].slice(0, 30) }));
+  },
+  dismissNotification(id) {
+    set((s) => ({ notifications: id ? s.notifications.filter((n) => n.id !== id) : [] }));
+  },
   showToast(msg) {
     clearTimeout(toastTimer);
     set({ toast: msg });

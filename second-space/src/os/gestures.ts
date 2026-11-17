@@ -5,12 +5,15 @@ export interface SwipeEnd { dx: number; dy: number; vx: number; vy: number; held
 /** Minimal pointer-based swipe recognizer (works with touch, mouse and pen). */
 export function useSwipe(handlers: {
   onMove?: (dx: number, dy: number) => void;
-  onEnd?: (e: SwipeEnd) => void;
+  onEnd?: (e: SwipeEnd, start?: { x: number; y: number }) => void;
   onTap?: () => void;
+  /** Thin strips (status bar, gesture bar) must grab the pointer at once or a fast swipe escapes them. */
+  captureOnDown?: boolean;
 }) {
   const st = useRef<{ x: number; y: number; t: number; lastY: number; lastT: number; stillSince: number; id: number } | null>(null);
   return {
     onPointerDown: (e: RPE) => {
+      if (handlers.captureOnDown) { try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
       st.current = { x: e.clientX, y: e.clientY, t: performance.now(), lastY: e.clientY, lastT: performance.now(), stillSince: performance.now(), id: e.pointerId };
     },
     onPointerMove: (e: RPE) => {
@@ -34,7 +37,7 @@ export function useSwipe(handlers: {
       const dx = e.clientX - s.x;
       const dy = e.clientY - s.y;
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8 && dt < 400) { handlers.onTap?.(); return; }
-      handlers.onEnd?.({ dx, dy, vx: dx / dt, vy: dy / dt, held: performance.now() - s.stillSince });
+      handlers.onEnd?.({ dx, dy, vx: dx / dt, vy: dy / dt, held: performance.now() - s.stillSince }, { x: s.x, y: s.y });
     },
     onPointerCancel: () => { st.current = null; handlers.onEnd?.({ dx: 0, dy: 0, vx: 0, vy: 0, held: 0 }); },
   };

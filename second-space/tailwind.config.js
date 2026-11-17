@@ -3,20 +3,22 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      fontFamily: { sans: ['"SamsungOne"', 'Roboto', 'system-ui', 'sans-serif'] },
+      fontFamily: { sans: ['"Inter Variable"', 'Roboto', 'system-ui', 'sans-serif'] },
       colors: {
-        oneui: {
-          bg: '#000000',
-          card: '#171717',
-          card2: '#252525',
-          line: '#2e2e2e',
-          text: '#fafafa',
-          sub: '#9a9a9a',
+        // Sampled from real One UI 8 (SESL8) dark-mode screens
+        oui: {
+          bg: '#010102',
+          card: '#17171a',
+          pop: '#252528',
+          line: 'rgba(255,255,255,0.085)',
+          text: '#fafaff',
+          sub: '#a2a2a3',
+          dim: '#6e6e72',
           blue: '#3e91ff',
-          red: '#ff5b5b',
+          red: '#f2414b',
+          orange: '#ff7a33',
         },
       },
-      borderRadius: { oneui: '26px' },
     },
   },
   plugins: [],

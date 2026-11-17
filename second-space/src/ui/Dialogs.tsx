@@ -51,52 +51,56 @@ export function DialogHost() {
       {req && (
         <motion.div
           key={req.title + queue.length}
-          className="absolute inset-0 z-[90] flex items-end justify-center bg-black/55 px-3 pb-6"
+          className="absolute inset-0 z-[90] flex items-end justify-center bg-black/50 px-3 pb-5"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={() => req.cancelText !== null && close(req.input ? null : req.options ? null : false)}
         >
           <motion.div
-            className="w-full max-w-md rounded-[30px] bg-[#1f1f1f] p-6"
-            initial={{ y: 60, scale: 0.96 }}
-            animate={{ y: 0, scale: 1 }}
-            exit={{ y: 60, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="w-full max-w-md overflow-hidden rounded-[26px] bg-oui-pop"
+            initial={{ y: 80, opacity: 0.6 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 80, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 38 }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[19px] font-semibold">{req.title}</h3>
-            {req.message && <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-oneui-sub">{req.message}</p>}
-            {req.input && (
-              <input
-                ref={inputRef}
-                type={req.input.type ?? 'text'}
-                inputMode={req.input.type === 'number' ? 'numeric' : undefined}
-                value={value}
-                placeholder={req.input.placeholder}
-                onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && close(value)}
-                className="mt-4 w-full border-b-2 border-oneui-blue bg-transparent py-2 text-[17px] outline-none"
-              />
-            )}
+            <div className="px-6 pt-6">
+              <h3 className="text-[19px] font-bold leading-snug">{req.title}</h3>
+              {req.message && <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-[#cfcfd3]">{req.message}</p>}
+              {req.input && (
+                <input
+                  ref={inputRef}
+                  type={req.input.type ?? 'text'}
+                  inputMode={req.input.type === 'number' ? 'numeric' : undefined}
+                  value={value}
+                  placeholder={req.input.placeholder}
+                  onChange={(e) => setValue(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && close(value)}
+                  className="mt-4 w-full border-b-2 border-oui-blue bg-transparent pb-2 pt-1 text-[17px] outline-none placeholder:text-oui-dim"
+                />
+              )}
+            </div>
             {req.options && (
-              <div className="mt-3 -mx-2">
+              <div className="mt-3 pb-1">
                 {req.options.map((o) => (
-                  <button key={o} onClick={() => close(o)} className="press block w-full rounded-2xl px-3 py-3.5 text-left text-[16px] active:bg-white/10">
+                  <button key={o} onClick={() => close(o)} className="oui-press block w-full px-6 py-[14px] text-left text-[16px]">
                     {o}
                   </button>
                 ))}
               </div>
             )}
-            <div className="mt-6 flex">
+            <div className="mt-4 flex items-center pb-3">
               {req.cancelText !== null && (
-                <button className="press flex-1 py-2 text-[16px] font-medium text-oneui-text" onClick={() => close(req.input || req.options ? null : false)}>
+                <button className="oui-press mx-2 flex-1 rounded-full py-3 text-[16px] font-semibold text-oui-text" onClick={() => close(req.input || req.options ? null : false)}>
                   {req.cancelText ?? 'Cancel'}
                 </button>
               )}
+              {req.cancelText !== null && !req.options && <span className="h-5 w-px bg-white/15" />}
               {!req.options && (
                 <button
-                  className={`press flex-1 py-2 text-[16px] font-semibold ${req.danger ? 'text-oneui-red' : 'text-oneui-blue'}`}
+                  className="oui-press mx-2 flex-1 rounded-full py-3 text-[16px] font-semibold"
+                  style={{ color: req.danger ? '#f2414b' : '#3e91ff' }}
                   onClick={() => close(req.input ? value : true)}
                 >
                   {req.confirmText ?? 'OK'}

@@ -17,6 +17,7 @@ export interface VaultFile {
   width?: number;
   height?: number;
   duration?: number;
+  fav?: boolean;
 }
 
 export interface Note {
