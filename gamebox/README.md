@@ -1,6 +1,6 @@
 # Game Box (Android)
 
-Mini-game box for recording gameplay videos: Territory Wars, Marble Race, Ring Escape, Rock Paper Scissors.
+Mini-game box for recording gameplay videos — 14 games: Territory Wars, Marble Race, Ring Escape, Rock Paper Scissors, Weapon Battle, Escape Multiplier, Growing Square, Elimination Wheel, Sumo Balls, Snake Arena, Plinko Duel, Color Sand Race, Horse Race, Tug of War.
 Every round is randomized. Tap **● Record** — the game starts, records itself (video + sound) and saves to
 `Movies/GameBox` on the phone when the match ends.
 

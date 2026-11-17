@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -16,7 +20,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 
 public class MainActivity extends Activity {
     private WebView web;
@@ -53,28 +62,27 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Receives the recorded video from the page in base64 chunks and saves it to Movies/GameBox. */
+    /**
+     * Receives the recorded video from the page in base64 chunks, then rewrites it into a
+     * standard MP4/WebM with a proper duration header (MediaRecorder output is fragmented and
+     * shows a wrong length in the gallery / gets rejected by YouTube), and saves it to Movies/GameBox.
+     */
     private class Bridge {
         private OutputStream out;
-        private Uri current;
+        private File raw;
         private Uri last;
         private String name = "";
+        private String mime = "video/mp4";
 
         @JavascriptInterface
-        public boolean begin(String fileName, String mime) {
+        public boolean begin(String fileName, String mimeType) {
             try {
                 closeQuietly();
                 name = fileName;
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.Video.Media.DISPLAY_NAME, fileName);
-                v.put(MediaStore.Video.Media.MIME_TYPE, mime);
-                v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/GameBox");
-                v.put(MediaStore.Video.Media.IS_PENDING, 1);
-                ContentResolver r = getContentResolver();
-                current = r.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
-                if (current == null) return false;
-                out = r.openOutputStream(current);
-                return out != null;
+                mime = mimeType == null || mimeType.isEmpty() ? "video/mp4" : mimeType;
+                raw = new File(getCacheDir(), "rec_raw.bin");
+                out = new FileOutputStream(raw);
+                return true;
             } catch (Exception e) {
                 return false;
             }
@@ -96,14 +104,92 @@ public class MainActivity extends Activity {
                 out.flush();
                 out.close();
                 out = null;
+                boolean webm = mime.contains("webm");
+                File fixed = new File(getCacheDir(), webm ? "rec_fixed.webm" : "rec_fixed.mp4");
+                File toSave = raw;
+                try {
+                    remux(raw, fixed, webm);
+                    if (fixed.length() > 1000) toSave = fixed;
+                } catch (Exception ignored) {
+                    toSave = raw;
+                }
+                Uri uri = insert(name, webm ? "video/webm" : "video/mp4");
+                if (uri == null) return "";
+                try (InputStream in = new FileInputStream(toSave); OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    byte[] b = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(b)) > 0) os.write(b, 0, n);
+                }
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.Video.Media.IS_PENDING, 0);
-                getContentResolver().update(current, v, null, null);
-                last = current;
-                current = null;
+                getContentResolver().update(uri, v, null, null);
+                last = uri;
+                raw.delete();
+                fixed.delete();
                 return "Movies/GameBox/" + name;
             } catch (Exception e) {
                 return "";
+            }
+        }
+
+        private Uri insert(String fileName, String type) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Video.Media.DISPLAY_NAME, fileName);
+            v.put(MediaStore.Video.Media.MIME_TYPE, type);
+            v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/GameBox");
+            v.put(MediaStore.Video.Media.IS_PENDING, 1);
+            return getContentResolver().insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
+        }
+
+        /** Copies every audio/video sample into a fresh container so the file gets a real duration. */
+        private void remux(File in, File dst, boolean webm) throws Exception {
+            MediaExtractor ex = new MediaExtractor();
+            MediaMuxer mx = null;
+            try {
+                ex.setDataSource(in.getAbsolutePath());
+                mx = new MediaMuxer(dst.getAbsolutePath(), webm ? MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM : MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                int n = ex.getTrackCount();
+                int[] map = new int[n];
+                long[] lastPts = new long[n];
+                int added = 0;
+                for (int i = 0; i < n; i++) {
+                    MediaFormat f = ex.getTrackFormat(i);
+                    String m = f.getString(MediaFormat.KEY_MIME);
+                    map[i] = -1;
+                    lastPts[i] = -1;
+                    if (m != null && (m.startsWith("video/") || m.startsWith("audio/"))) {
+                        ex.selectTrack(i);
+                        map[i] = mx.addTrack(f);
+                        added++;
+                    }
+                }
+                if (added == 0) throw new IllegalStateException("no tracks");
+                mx.start();
+                ByteBuffer buf = ByteBuffer.allocate(8 * 1024 * 1024);
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                long base = -1;
+                while (true) {
+                    int size = ex.readSampleData(buf, 0);
+                    if (size < 0) break;
+                    int t = ex.getSampleTrackIndex();
+                    long pts = ex.getSampleTime();
+                    if (base < 0) base = Math.max(0, pts);
+                    pts = Math.max(0, pts - base);
+                    if (t >= 0 && map[t] >= 0) {
+                        if (pts <= lastPts[t]) pts = lastPts[t] + 1;
+                        lastPts[t] = pts;
+                        info.offset = 0;
+                        info.size = size;
+                        info.presentationTimeUs = pts;
+                        info.flags = (ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                        mx.writeSampleData(map[t], buf, info);
+                    }
+                    ex.advance();
+                }
+                mx.stop();
+            } finally {
+                try { if (mx != null) mx.release(); } catch (Exception ignored) { }
+                ex.release();
             }
         }
 
