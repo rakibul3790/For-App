@@ -38,6 +38,12 @@ data class DownloadItem(
     val uri: String? = null,
     val mime: String? = null,
     val time: Long = System.currentTimeMillis(),
+    /** expected size shown in the quality list */
+    val expectedBytes: Long = 0,
+    val totalBytes: Long = 0,
+    val speed: String = "",
+    val part: Int = 1,
+    val fileBytes: Long = 0,
 ) {
     val active get() = status == Status.QUEUED || status == Status.DOWNLOADING || status == Status.PROCESSING
 }
@@ -90,7 +96,8 @@ object Downloads {
                 thumbnail = info.thumbnail,
                 quality = label,
                 kind = option.kind,
-                args = option.args,
+                args = option.args + if (option.kind == Kind.AUDIO && Settings.now.embedAudioInfo) listOf("--embed-metadata") else emptyList(),
+                expectedBytes = option.sizeBytes,
             ),
         )
     }
@@ -106,7 +113,25 @@ object Downloads {
             .setAction(DownloadService.ACTION_START)
             .putExtra(DownloadService.EXTRA_ID, item.id)
         ContextCompat.startForegroundService(context, intent)
-        Toast.makeText(context, "Download started — see progress in notifications", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Saves the video's cover picture to Pictures/Video Saver. */
+    suspend fun saveThumbnail(context: Context, info: MediaInfo): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val url = info.thumbnail ?: return@withContext false
+        runCatching {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 10000; c.readTimeout = 15000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36")
+            try {
+                val bytes = c.inputStream.use { it.readBytes() }
+                val type = (c.contentType ?: "image/jpeg").substringBefore(';').trim()
+                val ext = when (type) { "image/webp" -> "webp"; "image/png" -> "png"; else -> "jpg" }
+                val safe = info.title.replace(Regex("[\\\\/:*?\"<>|]"), " ").take(80).trim().ifBlank { "thumbnail" }
+                Storage.saveStream(context, "$safe.$ext", if (ext == "jpg") "image/jpeg" else type, bytes.size.toLong()) { it.write(bytes) }
+            } finally { c.disconnect() }
+            true
+        }.getOrDefault(false)
     }
 
     fun cancel(context: Context, id: String) {
@@ -148,7 +173,7 @@ object Downloads {
                     .put("id", d.id).put("url", d.url).put("title", d.title).put("thumb", d.thumbnail ?: "")
                     .put("quality", d.quality).put("kind", d.kind.name).put("args", JSONArray(d.args))
                     .put("status", d.status.name).put("error", d.error ?: "").put("uri", d.uri ?: "")
-                    .put("mime", d.mime ?: "").put("time", d.time),
+                    .put("mime", d.mime ?: "").put("time", d.time).put("bytes", d.fileBytes),
             )
         }
         prefs().edit().putString("items", arr.toString()).apply()
@@ -173,6 +198,7 @@ object Downloads {
                 uri = o.optString("uri").ifBlank { null },
                 mime = o.optString("mime").ifBlank { null },
                 time = o.optLong("time"),
+                fileBytes = o.optLong("bytes"),
             )
         }
     }.getOrDefault(emptyList())
@@ -196,20 +222,38 @@ object Storage {
 
     fun save(context: Context, file: File): Pair<Uri, String> {
         val mime = mimeOf(file)
+        return saveStream(context, file.name, mime, file.length()) { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
+    }
+
+    /** Writes a new public file. [write] fills it. */
+    fun saveStream(context: Context, name: String, mime: String, @Suppress("UNUSED_PARAMETER") size: Long, write: (java.io.OutputStream) -> Unit): Pair<Uri, String> {
         val audio = mime.startsWith("audio")
+        val image = mime.startsWith("image")
+        val toDownloads = Settings.now.saveLocation == SaveLocation.DOWNLOAD
         val resolver = context.contentResolver
+        val baseDir = when {
+            toDownloads -> Environment.DIRECTORY_DOWNLOADS
+            image -> Environment.DIRECTORY_PICTURES
+            audio -> Environment.DIRECTORY_MUSIC
+            else -> Environment.DIRECTORY_MOVIES
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val collection = if (audio) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            else MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val vol = MediaStore.VOLUME_EXTERNAL_PRIMARY
+            val collection = when {
+                toDownloads -> MediaStore.Downloads.getContentUri(vol)
+                image -> MediaStore.Images.Media.getContentUri(vol)
+                audio -> MediaStore.Audio.Media.getContentUri(vol)
+                else -> MediaStore.Video.Media.getContentUri(vol)
+            }
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, (if (audio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES) + "/" + FOLDER)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, baseDir + "/" + FOLDER)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(collection, values) ?: error("Could not create the file in storage")
             try {
-                resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
+                resolver.openOutputStream(uri)!!.use { out -> write(out) }
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
@@ -220,12 +264,12 @@ object Storage {
             return uri to mime
         } else {
             @Suppress("DEPRECATION")
-            val base = Environment.getExternalStoragePublicDirectory(if (audio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES)
+            val base = Environment.getExternalStoragePublicDirectory(baseDir)
             val dir = File(base, FOLDER).apply { mkdirs() }
-            var dest = File(dir, file.name)
+            var dest = File(dir, name)
             var n = 1
-            while (dest.exists()) dest = File(dir, "${file.nameWithoutExtension} ($n).${file.extension}").also { n++ }
-            file.copyTo(dest)
+            while (dest.exists()) dest = File(dir, "${name.substringBeforeLast('.')} ($n).${name.substringAfterLast('.')}").also { n++ }
+            dest.outputStream().use { write(it) }
             var result: Uri? = null
             val latch = CountDownLatch(1)
             MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf(mime)) { _, uri ->

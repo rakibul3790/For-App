@@ -16,6 +16,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -83,9 +87,9 @@ fun askPermissions(activity: ComponentActivity) {
     if (need.isNotEmpty()) activity.requestPermissions(need.toTypedArray(), 7)
 }
 
-/** Dimmed backdrop + sliding card. Used by the share screen and by the in-app link box. */
+/** Dimmed backdrop + sliding card. [content] receives a `close` function that animates the sheet away. */
 @Composable
-fun BottomSheet(url: String?, onClose: () -> Unit) {
+fun SheetContainer(onClose: () -> Unit, title: String = "Video Saver", content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var visible by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val close: () -> Unit = {
@@ -98,48 +102,62 @@ fun BottomSheet(url: String?, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
             Box(
-                Modifier.fillMaxSize().background(Color(0x99000000))
+                Modifier.fillMaxSize().background(Color(0xB3000000))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { close() },
             )
         }
         AnimatedVisibility(
             visible,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(tween(280)) { it } + fadeIn(tween(200)),
+            enter = slideInVertically(tween(320)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240)) { it } + fadeOut(tween(200)),
         ) {
+            val shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
             Column(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(top = 40.dp)
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                Modifier.fillMaxWidth().statusBarsPadding().padding(top = 24.dp)
+                    .clip(shape)
                     .background(C.Bg)
+                    .border(1.dp, Brush.verticalGradient(listOf(C.Line, Color.Transparent)), shape)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp),
             ) {
                 Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.Line))
+                    Box(Modifier.width(44.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(C.Line))
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(C.Accent), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_download), null, tint = Color.White, modifier = Modifier.size(17.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(C.Accent), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_download), null, tint = Color.White, modifier = Modifier.size(19.dp))
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Text("Video Saver", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    IconBtn(R.drawable.ic_close, "Close") { close() }
+                    Spacer(Modifier.width(12.dp))
+                    Text(title, color = C.Text, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, modifier = Modifier.weight(1f))
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(C.Surface2).clickable { close() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_close), "Close", tint = C.Muted, modifier = Modifier.size(18.dp))
+                    }
                 }
-                Box(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-                    if (url == null) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(painterResource(R.drawable.ic_info), null, tint = C.Muted, modifier = Modifier.size(40.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text("No video link found", color = C.Text, fontWeight = FontWeight.SemiBold)
-                            Text("Share a video (its link) to Video Saver.", color = C.Muted, fontSize = 13.sp)
-                        }
-                    } else {
-                        QualityPicker(url) { close() }
-                    }
+                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                    content(close)
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun BottomSheet(url: String?, onClose: () -> Unit) {
+    SheetContainer(onClose) { close ->
+        if (url == null) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(painterResource(R.drawable.ic_info), null, tint = C.Muted, modifier = Modifier.size(40.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("No video link found", color = C.Text, fontWeight = FontWeight.SemiBold)
+                Text("Share a video (its link) to Video Saver.", color = C.Muted, fontSize = 13.sp)
+            }
+        } else {
+            QualityPicker(url) { close() }
         }
     }
 }

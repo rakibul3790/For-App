@@ -41,10 +41,19 @@ class DownloadService : Service() {
         private const val FG_ID = 1
     }
 
+    private val sizeRegex = Regex("""of\s+~?\s*([\d.]+)\s*([KMG]i?B)""")
+    private val speedRegex = Regex("""at\s+([\d.]+)\s*([KMG]i?B)/s""")
+
+    private fun toBytes(n: String, unit: String): Long {
+        val v = n.toDoubleOrNull() ?: return 0
+        val m = when (unit.first()) { 'K' -> 1024.0; 'M' -> 1024.0 * 1024; 'G' -> 1024.0 * 1024 * 1024; else -> 1.0 }
+        return (v * m).toLong()
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val canceled = Collections.synchronizedSet(HashSet<String>())
-    private val gate = Semaphore(2)
+    private val gate = Semaphore(Settings.now.maxParallel)
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var lastNotify = 0L
 
@@ -117,14 +126,23 @@ class DownloadService : Service() {
             }
             YoutubeDL.execute(req, id) { progress, eta, line ->
                 val processing = line.contains("[Merger]") || line.contains("[ExtractAudio]") ||
-                    line.contains("[VideoConvertor]") || line.contains("[FixupM")
+                    line.contains("[VideoConvertor]") || line.contains("[FixupM") || line.contains("[Metadata]")
+                val newPart = line.contains("Destination:") && line.contains("[download]")
+                val total = sizeRegex.find(line)?.let { toBytes(it.groupValues[1], it.groupValues[2]) }
+                val speed = speedRegex.find(line)?.let { formatSize(toBytes(it.groupValues[1], it.groupValues[2])) + "/s" }
                 Downloads.change(id) {
-                    if (processing) it.copy(status = Status.PROCESSING, progress = 100f)
-                    else it.copy(
-                        status = Status.DOWNLOADING,
-                        progress = if (progress >= 0) progress else it.progress,
-                        etaSec = eta,
-                    )
+                    when {
+                        processing -> it.copy(status = Status.PROCESSING, progress = 100f, speed = "")
+                        newPart -> it.copy(part = if (it.progress > 0f) it.part + 1 else it.part, progress = 0f)
+                        !(line.contains("[download]") && line.contains("%")) -> it
+                        else -> it.copy(
+                            status = Status.DOWNLOADING,
+                            progress = if (progress >= 0) progress else it.progress,
+                            etaSec = eta,
+                            totalBytes = total ?: it.totalBytes,
+                            speed = speed ?: it.speed,
+                        )
+                    }
                 }
                 refreshForeground()
             }
@@ -136,7 +154,8 @@ class DownloadService : Service() {
                 .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".temp") }
                 .maxByOrNull { it.length() } ?: error("The download finished but no file was found")
             val (uri, mime) = Storage.save(this, out)
-            Downloads.change(id) { it.copy(status = Status.DONE, progress = 100f, uri = uri.toString(), mime = mime, time = System.currentTimeMillis()) }
+            val bytes = out.length()
+            Downloads.change(id) { it.copy(status = Status.DONE, progress = 100f, uri = uri.toString(), mime = mime, time = System.currentTimeMillis(), fileBytes = bytes, speed = "") }
             notifyFinished(Downloads.get(id) ?: item, uri, mime, null)
         } catch (e: YoutubeDL.CanceledException) {
             Downloads.change(id) { it.copy(status = Status.CANCELED) }
@@ -168,7 +187,11 @@ class DownloadService : Service() {
         val text = when (first.status) {
             Status.PROCESSING -> "Finishing ${first.quality}…"
             Status.QUEUED -> "Waiting…"
-            else -> "${first.quality} · ${first.progress.toInt()}%" + if (first.etaSec > 0) " · ${first.etaSec}s left" else ""
+            else -> listOf(
+                "${first.quality} · ${first.progress.toInt()}%",
+                first.speed,
+                formatEta(first.etaSec),
+            ).filter { it.isNotEmpty() }.joinToString(" · ")
         }
         val indeterminate = first.status != Status.DOWNLOADING || first.progress <= 0f
         val n = progressNotification(text, first.progress.toInt(), indeterminate, title)

@@ -8,25 +8,42 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 enum class Kind { VIDEO, AUDIO }
+
+/** A direct media URL whose size can be asked from the server when yt-dlp doesn't know it. */
+data class Probe(val url: String, val headers: Map<String, String>)
 
 /** One choice in the quality list, e.g. "1080p" or "MP3 320 kbps". */
 data class DownloadOption(
     val kind: Kind,
     val label: String,
+    val badge: String,
     val detail: String,
     val sizeBytes: Long,
+    /** true = size comes from the server (exact); false = estimated from bitrate */
+    val sizeExact: Boolean,
     val args: List<String>,
+    val fps: Int = 0,
+    val probes: List<Probe> = emptyList(),
+    /** bytes added on top of the probed size (a track whose size is already known exactly) */
+    val probeExtra: Long = 0,
 )
 
 data class MediaInfo(
@@ -38,6 +55,7 @@ data class MediaInfo(
     val site: String,
     val video: List<DownloadOption>,
     val audio: List<DownloadOption>,
+    val sizesResolved: Boolean = false,
 )
 
 /**
@@ -134,7 +152,62 @@ object Engine {
                 if (e.has("formats") || e.has("url")) { json = e; break }
             }
         }
-        parse(json, url)
+        parse(json, url, Settings.now.preferH264)
+    }
+
+    // ---------------------------------------------------------------- real file sizes
+
+    private val sizeCache = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Many sites (Instagram, Facebook, TikTok…) don't tell yt-dlp the file size.
+     * Here we ask the media server directly so every quality shows its real size.
+     */
+    suspend fun resolveSizes(info: MediaInfo): MediaInfo = withContext(Dispatchers.IO) {
+        val result = withTimeoutOrNull(12_000) {
+            coroutineScope {
+                val video = info.video.map { o -> async { resolveOne(o) } }
+                val audio = info.audio.map { o -> async { resolveOne(o) } }
+                info.copy(video = video.awaitAll(), audio = audio.awaitAll(), sizesResolved = true)
+            }
+        }
+        result ?: info.copy(sizesResolved = true)
+    }
+
+    private suspend fun resolveOne(o: DownloadOption): DownloadOption = coroutineScope {
+        if (o.probes.isEmpty()) return@coroutineScope o
+        val sizes = o.probes.map { p -> async { contentLength(p) } }.awaitAll()
+        if (sizes.any { it <= 0 }) o
+        else o.copy(sizeBytes = sizes.sum() + o.probeExtra, sizeExact = true)
+    }
+
+    private fun contentLength(p: Probe): Long {
+        sizeCache[p.url]?.let { return it }
+        fun open(method: String): HttpURLConnection =
+            (URL(p.url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 7000
+                readTimeout = 7000
+                instanceFollowRedirects = true
+                p.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (method == "GET") setRequestProperty("Range", "bytes=0-0")
+            }
+        val head = runCatching {
+            val c = open("HEAD")
+            try {
+                if (c.responseCode in 200..299) c.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L else -1L
+            } finally { c.disconnect() }
+        }.getOrDefault(-1L)
+        val size = if (head > 0) head else runCatching {
+            // Some servers refuse HEAD: ask for one byte and read the total from Content-Range.
+            val c = open("GET")
+            try {
+                val total = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                total ?: if (c.responseCode == 200) (c.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L) else -1L
+            } finally { c.disconnect() }
+        }.getOrDefault(-1L)
+        if (size > 0) sizeCache[p.url] = size
+        return size
     }
 
     // ---------------------------------------------------------------- parsing
@@ -148,26 +221,49 @@ object Engine {
         val fps: Int,
         val tbr: Double,
         val size: Long,
+        val exact: Boolean,
+        val url: String?,
+        val protocol: String,
+        val headers: Map<String, String>,
     ) {
         val hasVideo get() = short > 0 || (vcodec != null && vcodec != "none")
         val audioOnly get() = vcodec == "none" && acodec != null && acodec != "none"
         val isH264 get() = vcodec?.let { it.startsWith("avc") || it.startsWith("h264") } == true
+        val probe: Probe?
+            get() = if (url != null && (protocol == "https" || protocol == "http" || protocol.isEmpty()) && !url.contains(".m3u8"))
+                Probe(url, headers) else null
+        val codecName: String
+            get() {
+                val v = vcodec ?: return ""
+                return when {
+                    isH264 -> "H.264"
+                    v.startsWith("vp9") || v.startsWith("vp09") -> "VP9"
+                    v.startsWith("av01") -> "AV1"
+                    v.startsWith("hev") || v.startsWith("hvc") || v.startsWith("h265") || v.contains("bytevc1") -> "H.265"
+                    else -> ""
+                }
+            }
     }
 
     private fun JSONObject.str(key: String): String? =
-        if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+        if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
 
     private fun JSONObject.num(key: String): Double {
         val d = optDouble(key, Double.NaN)
         return if (d.isNaN() || d < 0) 0.0 else d
     }
 
-    private fun parse(json: JSONObject, url: String): MediaInfo {
+    private fun headersOf(o: JSONObject): Map<String, String> {
+        val h = o.optJSONObject("http_headers") ?: return emptyMap()
+        val m = HashMap<String, String>()
+        h.keys().forEach { k -> h.str(k)?.let { m[k] = it } }
+        return m
+    }
+
+    private fun parse(json: JSONObject, url: String, preferH264: Boolean): MediaInfo {
         val duration = json.num("duration")
-        val formats: JSONArray = json.optJSONArray("formats") ?: JSONArray().also { arr ->
-            // Some sites give a single file without a "formats" list.
-            arr.put(json)
-        }
+        val formats: JSONArray = json.optJSONArray("formats") ?: JSONArray().also { arr -> arr.put(json) }
+        val topHeaders = headersOf(json)
 
         val list = mutableListOf<Fmt>()
         for (i in 0 until formats.length()) {
@@ -180,59 +276,86 @@ object Engine {
             val short = if (w > 0 && h > 0) minOf(w, h) else h
             val tbr = o.num("tbr")
             var size = o.num("filesize").toLong()
+            val exact = size > 0
             if (size <= 0) size = o.num("filesize_approx").toLong()
             if (size <= 0 && tbr > 0 && duration > 0) size = (tbr * 125 * duration).toLong()
-            list += Fmt(o.str("format_id") ?: "", ext, o.str("vcodec"), o.str("acodec"), short, o.num("fps").toInt(), tbr, size)
+            list += Fmt(
+                o.str("format_id") ?: "", ext, o.str("vcodec"), o.str("acodec"), short, o.num("fps").toInt(), tbr,
+                size, exact, o.str("url"), o.str("protocol") ?: "", headersOf(o).ifEmpty { topHeaders },
+            )
         }
 
-        val bestAudio = list.filter { it.audioOnly }.maxWithOrNull(
-            compareBy<Fmt>({ it.ext == "m4a" }, { it.tbr })
-        )
+        val bestAudio: Fmt? = list.filter { it.audioOnly }.maxWithOrNull(compareBy<Fmt>({ it.ext == "m4a" }, { it.tbr }))
 
         val video = mutableListOf<DownloadOption>()
         list.filter { it.hasVideo && it.short > 0 }
             .groupBy { it.short }
             .toSortedMap(compareByDescending<Int> { it })
             .forEach { (p, group) ->
-                val pick = group.maxWithOrNull(compareBy<Fmt>({ it.isH264 }, { it.tbr })) ?: return@forEach
-                val needsAudio = pick.acodec == "none"
-                val audioSize: Long = if (needsAudio) (bestAudio?.size ?: 0L) else 0L
-                val size: Long = if (pick.size > 0) pick.size + audioSize else 0L
+                val pick = group.maxWithOrNull(
+                    if (preferH264) compareBy<Fmt>({ it.isH264 }, { it.tbr }) else compareBy<Fmt>({ it.tbr })
+                ) ?: return@forEach
+                val audioTrack: Fmt? = if (pick.acodec == "none") bestAudio else null
+                val size = if (pick.size > 0) pick.size + (audioTrack?.size ?: 0L) else 0L
+                val exact = pick.exact && (audioTrack == null || audioTrack.exact)
                 val fps = group.maxOf { it.fps }
-                val detail = buildString {
-                    append(qualityName(p))
-                    if (fps >= 50) append(" · ${fps}fps")
-                    append(" · MP4")
+                // Ask yt-dlp for exactly the tracks we measured, with a safe fallback.
+                val selector = buildString {
+                    if (pick.id.isNotEmpty()) {
+                        if (audioTrack != null && audioTrack.id.isNotEmpty()) append(pick.id).append('+').append(audioTrack.id).append('/')
+                        append(pick.id).append('/')
+                    }
+                    append("bv*+ba/b")
+                }
+                // Probe every track whose size isn't known exactly.
+                val probes = mutableListOf<Probe>()
+                var extra = 0L
+                var probeable = true
+                for (t in listOfNotNull(pick, audioTrack)) {
+                    if (t.exact) extra += t.size
+                    else t.probe?.let { probes += it } ?: run { probeable = false }
                 }
                 video += DownloadOption(
-                    Kind.VIDEO, "${p}p", detail, size,
-                    listOf(
-                        "-f", "bv*+ba/b",
-                        "-S", "res:$p,vcodec:h264,acodec:aac",
+                    kind = Kind.VIDEO,
+                    label = "${p}p",
+                    badge = badgeFor(p),
+                    detail = listOf(qualityName(p), "MP4", pick.codecName).filter { it.isNotEmpty() }.joinToString(" · "),
+                    sizeBytes = size,
+                    sizeExact = exact,
+                    fps = fps,
+                    args = listOf(
+                        "-f", selector,
+                        "-S", "res:$p" + if (preferH264) ",vcodec:h264,acodec:aac" else "",
                         "--merge-output-format", "mp4",
                     ),
+                    probes = if (probeable) probes else emptyList(),
+                    probeExtra = extra,
                 )
             }
         if (video.isEmpty()) {
+            val only = list.firstOrNull()
             video += DownloadOption(
-                Kind.VIDEO, "Best quality", "Highest available", 0L,
+                Kind.VIDEO, "Best quality", "HQ", "Highest available · MP4", only?.size ?: 0L, only?.exact == true,
                 listOf("-f", "bv*+ba/b", "-S", "vcodec:h264,acodec:aac", "--merge-output-format", "mp4"),
+                probes = listOfNotNull(only?.takeIf { !it.exact }?.probe),
             )
         }
 
         val dur = duration.toLong()
+        val audioProbe = bestAudio?.takeIf { !it.exact }?.probe
         val audio = listOf(
             DownloadOption(
-                Kind.AUDIO, "MP3", "320 kbps · Best", if (dur > 0) dur * 40_000L else 0L,
+                Kind.AUDIO, "MP3", "320", "320 kbps · Best quality", if (dur > 0) dur * 40_000L else 0L, dur > 0,
                 listOf("-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "320K"),
             ),
             DownloadOption(
-                Kind.AUDIO, "MP3", "128 kbps · Smaller file", if (dur > 0) dur * 16_000L else 0L,
+                Kind.AUDIO, "MP3", "128", "128 kbps · Smaller file", if (dur > 0) dur * 16_000L else 0L, dur > 0,
                 listOf("-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "128K"),
             ),
             DownloadOption(
-                Kind.AUDIO, "M4A", "Original audio · AAC", bestAudio?.size ?: 0L,
-                listOf("-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a"),
+                Kind.AUDIO, "M4A", "AAC", "Original audio · No re-encoding", bestAudio?.size ?: 0L, bestAudio?.exact == true,
+                listOf("-f", (bestAudio?.id?.takeIf { it.isNotEmpty() }?.let { "$it/" } ?: "") + "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a"),
+                probes = listOfNotNull(audioProbe),
             ),
         )
 
@@ -243,10 +366,22 @@ object Engine {
             thumbnail = json.str("thumbnail") ?: bestThumb(json),
             durationSec = dur.toInt(),
             uploader = json.str("uploader") ?: json.str("channel") ?: json.str("uploader_id"),
-            site = json.str("extractor_key") ?: json.str("extractor") ?: "",
+            site = siteName(json.str("extractor_key") ?: json.str("extractor") ?: ""),
             video = video.take(10),
             audio = audio,
         )
+    }
+
+    private fun siteName(key: String): String {
+        val k = key.lowercase(Locale.ROOT)
+        return when {
+            k.startsWith("youtube") -> "YouTube"
+            k.startsWith("facebook") -> "Facebook"
+            k.startsWith("instagram") -> "Instagram"
+            k.startsWith("tiktok") -> "TikTok"
+            k.startsWith("twitter") -> "X"
+            else -> key.removeSuffix("IE").ifBlank { "Web" }
+        }
     }
 
     private fun bestThumb(json: JSONObject): String? {
@@ -258,12 +393,22 @@ object Engine {
         return null
     }
 
-    private fun qualityName(p: Int) = when {
-        p >= 2160 -> "4K Ultra HD"
-        p >= 1440 -> "2K QHD"
-        p >= 1080 -> "Full HD"
+    private fun badgeFor(p: Int) = when {
+        p >= 4320 -> "8K"
+        p >= 2160 -> "4K"
+        p >= 1440 -> "2K"
+        p >= 1080 -> "FHD"
         p >= 720 -> "HD"
         else -> "SD"
+    }
+
+    private fun qualityName(p: Int) = when {
+        p >= 2160 -> "Ultra HD"
+        p >= 1440 -> "Quad HD"
+        p >= 1080 -> "Full HD"
+        p >= 720 -> "HD"
+        p >= 480 -> "Standard"
+        else -> "Low"
     }
 
     /** Turns raw yt-dlp errors into a short sentence. */
@@ -289,13 +434,20 @@ fun formatSize(bytes: Long): String = when {
     bytes <= 0 -> ""
     bytes >= 1L shl 30 -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
     bytes >= 1L shl 20 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
-    else -> String.format(Locale.US, "%d KB", bytes / 1024)
+    else -> String.format(Locale.US, "%d KB", (bytes / 1024).coerceAtLeast(1))
 }
 
 fun formatDuration(sec: Int): String {
     if (sec <= 0) return ""
     val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%d:%02d", m, s)
+}
+
+fun formatEta(sec: Long): String = when {
+    sec <= 0 -> ""
+    sec >= 3600 -> "${sec / 3600}h ${(sec % 3600) / 60}m left"
+    sec >= 60 -> "${sec / 60}m ${sec % 60}s left"
+    else -> "${sec}s left"
 }
 
 object Links {
