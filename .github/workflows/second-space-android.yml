@@ -1,0 +1,66 @@
+name: Second Space - Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'second-space/**'
+      - '.github/workflows/second-space-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: second-space
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: second-space/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install
+        run: npm ci
+      - name: Type-check and build web app
+        run: npm run build
+      - name: Create + patch Android project
+        run: |
+          rm -rf android
+          npx cap add android
+          node scripts/patch-android.mjs
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          npx cap sync android
+      - name: Use fixed signing key (updates keep your vault)
+        run: mkdir -p ~/.android && cp keystore/debug.keystore ~/.android/debug.keystore
+      - name: Build APK
+        working-directory: second-space/android
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Show compile errors
+        if: failure()
+        working-directory: second-space/android
+        run: grep -E "error:|What went wrong|FAILED" -A4 build.log | head -100 || true
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk second-space.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: second-space-apk
+          path: second-space/second-space.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete second-space-latest --yes --cleanup-tag || true
+          gh release create second-space-latest second-space.apk --target "$GITHUB_SHA" --title "Second Space (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Download second-space.apk and install it on your Android phone."
