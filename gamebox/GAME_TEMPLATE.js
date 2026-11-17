@@ -33,6 +33,9 @@ class BouncingDots extends Scene {
       this.finish(w.n.toUpperCase() + ' WINS!', this.teams.map(t => t.n + ' ' + t.hits).join(' · '), w.c);
     }
   }
+  pickInfo() {                                      // optional: big "pick" card shown before the countdown
+    return { title: 'PICK YOUR COLOR!', items: this.teams.map(t => ({ c: t.c, label: t.n })) };
+  }
   draw() {                                          // called every frame; draw the header and board
     const ctx = this.ctx, s = this.s;
     this.chips(this.teams.map(t => ({ c: t.c, v: t.hits })), this.by - this.head + 112 * s);
