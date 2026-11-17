@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- rounded play triangle -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M44,34.5c0,-2.3 2.5,-3.7 4.5,-2.5l22,13.5c1.9,1.2 1.9,3.9 0,5.1l-22,13.5c-2,1.2 -4.5,-0.2 -4.5,-2.5z"/>
+    <!-- download tray -->
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.9" android:pathData="M36,70h36c1.7,0 3,1.3 3,3s-1.3,3 -3,3h-36c-1.7,0 -3,-1.3 -3,-3s1.3,-3 3,-3z"/>
+</vector>
