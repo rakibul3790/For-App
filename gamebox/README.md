@@ -1,6 +1,6 @@
 # Game Box (Android)
 
-Mini-game box for recording gameplay videos — 43 games (territory, races, battles, satisfying sims, funny-sound games, squeeze-and-double games that burst when full, turbine split, trap multiplier, flood escape maze race, feast merge), a big "Pick your color" intro card on race games, light & dark mode, and a + button to import your own game files (see `GAME_TEMPLATE.js`).
+Mini-game box for recording gameplay videos — 46 games (territory, races, battles, satisfying sims, funny-sound games, squeeze-and-double games that burst when full, turbine split, trap multiplier, flood escape maze race, and a Merge Games category with Feast, Kitty, Puppy and Ducky merge), a big "Pick your color" intro card on race games, light & dark mode, and a + button to import your own game files (see `GAME_TEMPLATE.js`).
 Every round is randomized. Tap **● Record** — the game starts, records itself (video + sound) and saves to
 `Movies/GameBox` on the phone when the match ends.
 
