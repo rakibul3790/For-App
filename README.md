@@ -7,7 +7,7 @@
 | Vector Preview | [`vector-preview/`](vector-preview/) | SVG, EPS, AI ও PDF ফাইল প্রিভিউ করার Android অ্যাপ |
 | PC Remote | [`pc-remote/`](pc-remote/) | এক ফোন থেকে Windows পিসি ও অন্য Android ফোন দেখা ও নিয়ন্ত্রণ করা |
 | Video Saver | [`video-saver/`](video-saver/) | YouTube, Facebook, Instagram, TikTok থেকে ভিডিও/অডিও ডাউনলোড (শেয়ার মেনু থেকে) |
-| Game Box | [`gamebox/`](gamebox/) | একাধিক মিনি-গেম (৩৪টি গেম, লাইট/ডার্ক মোড, নিজের গেম ইমপোর্ট) — বিল্ট-ইন রেকর্ড, YouTube ভিডিওর জন্য |
+| Game Box | [`gamebox/`](gamebox/) | একাধিক মিনি-গেম (৩৯টি গেম, লাইট/ডার্ক মোড, নিজের গেম ইমপোর্ট) — বিল্ট-ইন রেকর্ড, YouTube ভিডিওর জন্য |
 | Second Space | [`second-space/`](second-space/) | One UI-র মতো প্রাইভেট "দ্বিতীয় ফোন" — নিজস্ব হোম স্ক্রিন, Gallery ভল্ট, ফাইল, প্রাইভেট ব্রাউজার, নোট; স্ক্রিনশট ব্লক, Recents থেকে লুকানো |
 
 প্রতিটি অ্যাপের বিল্ড workflow `.github/workflows/<অ্যাপের-নাম>-*.yml` ফাইলে থাকে এবং শুধু সেই অ্যাপের ফোল্ডার বদলালে চলে।
