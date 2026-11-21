@@ -207,6 +207,18 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
 .dlg .row .btn{flex:1}
 .spinner{width:18px;height:18px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+.lvl{display:flex;align-items:center;gap:14px;padding:14px;border-radius:18px;border:1.5px solid var(--line);background:var(--card);text-align:left;width:100%;transition:transform .15s,border-color .2s}
+.lvl:active{transform:scale(.98)}
+.lvl.on{border-color:var(--ink)}
+.lvl .bars{display:flex;align-items:flex-end;gap:3px;width:34px;height:26px;flex:none}
+.lvl .bars i{flex:1;border-radius:3px;background:var(--soft2)}
+.lvl .bars i:nth-child(1){height:40%}.lvl .bars i:nth-child(2){height:70%}.lvl .bars i:nth-child(3){height:100%}
+.lvl .t1x{font-weight:700;font-size:16px}
+.lvl .t2x{font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.lvl .go{margin-left:auto;width:34px;height:34px;border-radius:11px;background:var(--soft);display:flex;align-items:center;justify-content:center;flex:none}
+.lvl .go svg{width:16px;height:16px}
+.avatar.bot{background:var(--ink)!important;color:var(--bg)}
+.avatar.bot svg{width:60%;height:60%}
 .empty-note{grid-column:1/-1;text-align:center;color:var(--muted);font-size:14px;padding:20px}
 </style>
 </head>
@@ -231,7 +243,7 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
     <div class="hero">
       <svg class="dots" viewBox="0 0 150 150"><g fill="var(--soft2)"><circle cx="40" cy="40" r="5"/><circle cx="70" cy="40" r="5"/><circle cx="100" cy="40" r="5"/><circle cx="130" cy="40" r="5"/><circle cx="70" cy="70" r="5"/><circle cx="100" cy="70" r="5"/><circle cx="130" cy="70" r="5"/><circle cx="100" cy="100" r="5"/><circle cx="130" cy="100" r="5"/><circle cx="130" cy="130" r="5"/></g><circle cx="100" cy="70" r="9" fill="#FF5A5F"/><circle cx="130" cy="100" r="9" fill="#3B82F6"/></svg>
       <h1>Play together,<br>from anywhere.</h1>
-      <p>Pick a game, create a room and share the 4-letter code. Your friend joins from their own phone.</p>
+      <p>Pick a game, create a room and share the 4-letter code — or play against the AI on Simple, Medium or Hard.</p>
       <div class="row">
         <button class="btn primary" id="btnJoin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Join a room</button>
       </div>
@@ -301,9 +313,17 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
   <p class="sub" id="sgDesc"></p>
   <div class="stack">
     <button class="btn primary block" id="sgOnline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Create online room</button>
+    <button class="btn block" id="sgAI"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3.5"/><path d="M12 3v4M9 12.5v1M15 12.5v1M2 12v3M22 12v3"/></svg>Play with AI</button>
     <button class="btn block" id="sgLocal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M11 18.5h2"/></svg>Play on this phone</button>
     <button class="btn soft block" id="sgEdit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Edit game</button>
   </div>
+</div>
+
+<div class="sheet" id="sheetAI">
+  <div class="grab"></div>
+  <h2>Play with AI</h2>
+  <p class="sub" id="aiSub">Choose how strong the AI should be.</p>
+  <div class="stack" id="aiLevels"></div>
 </div>
 
 <div class="sheet" id="sheetJoin">
@@ -351,7 +371,8 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
       <div class="field"><label>Min players</label><div class="stepper"><button data-s="min" data-d="-1">−</button><span id="edMin">2</span><button data-s="min" data-d="1">+</button></div></div>
       <div class="field"><label>Max players</label><div class="stepper"><button data-s="max" data-d="-1">−</button><span id="edMax">2</span><button data-s="max" data-d="1">+</button></div></div>
     </div>
-    <div class="field">
+    <div class="setrow" style="padding-top:0"><div><div class="l1">Supports Play with AI</div><div class="l2">Turn on if the game code plays for the AI when <code>GB.ai</code> is set</div></div><button class="tog" id="edAI"></button></div>
+    <div class="field" style="margin-top:12px">
       <label>Game code (HTML or JavaScript)</label>
       <div class="row" style="gap:8px;margin-bottom:4px">
         <button class="chip-btn" id="edImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Import file</button>
@@ -361,7 +382,7 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
       <textarea class="inp" id="edCode" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste your game's HTML / JS here, or import a file."></textarea>
       <input type="file" id="edFile" accept=".html,.htm,.js,.txt,text/html,text/javascript,text/plain" style="display:none">
       <div class="hint">The game runs inside the box and gets a <b>GB</b> object for multiplayer:
-        <code>GB.send(data)</code>, <code>GB.onMessage(fn)</code>, <code>GB.players</code>, <code>GB.myIndex</code>, <code>GB.local</code>, <code>GB.end({winner})</code>. Tap “Use template” for a full example.</div>
+        <code>GB.send(data)</code>, <code>GB.onMessage(fn)</code>, <code>GB.players</code>, <code>GB.myIndex</code>, <code>GB.local</code>, <code>GB.ai</code>, <code>GB.end({winner})</code>. Tap “Use template” for a full example.</div>
     </div>
     <div class="stack" id="edDanger" style="margin-top:8px"></div>
   </div></div>
@@ -410,7 +431,7 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
   var pls = [0, 1].map(function (i) {
     var d = document.createElement('div'); d.className = 'pl'; d.style.setProperty('--c', COL[i]);
     var nm = P[i] ? P[i].name : 'Player ' + (i + 1);
-    var tag = GB.local ? (i === 0 ? 'Plays X' : 'Plays O') : (i === me ? 'You' : 'Opponent');
+    var tag = GB.local ? (i === 0 ? 'Plays X' : 'Plays O') : (i === me ? 'You' : (GB.ai ? 'AI · ' + GB.ai.label : 'Opponent'));
     d.innerHTML = markSvg(i).replace(/class="d( d2)?"/g, '') + '<div class="t"><div class="n"></div><div class="s">' + tag + '</div></div>';
     d.querySelector('.n').textContent = nm;
     bar.appendChild(d); return d;
@@ -435,7 +456,51 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
     if (over) return;
     if (GB.local) { status.textContent = name(turn) + "'s turn"; status.className = 'status me'; }
     else if (turn === me) { status.textContent = 'Your turn'; status.className = 'status me'; }
+    else if (GB.ai) { status.textContent = 'AI is thinking…'; status.className = 'status'; }
     else { status.textContent = 'Waiting for ' + name(turn) + '…'; status.className = 'status'; }
+    if (GB.ai && turn === GB.ai.index && !aiBusy) { aiBusy = true; setTimeout(aiMove, 450 + Math.random() * 450); }
+  }
+
+  /* ---------- Play with AI ---------- */
+  var aiBusy = false;
+  function empties() { var e = []; for (var k = 0; k < 9; k++) if (board[k] === -1) e.push(k); return e; }
+  function winMove(p) { var e = empties(); for (var k = 0; k < e.length; k++) { board[e[k]] = p; var w = check(); board[e[k]] = -1; if (w) return e[k]; } return -1; }
+  function rnd(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function minimax(p, ai, depth) {
+    var w = check(); if (w) return board[w[0]] === ai ? 10 - depth : depth - 10;
+    var e = empties(); if (!e.length) return 0;
+    var best = p === ai ? -99 : 99;
+    for (var k = 0; k < e.length; k++) {
+      board[e[k]] = p; var v = minimax(1 - p, ai, depth + 1); board[e[k]] = -1;
+      best = p === ai ? Math.max(best, v) : Math.min(best, v);
+    }
+    return best;
+  }
+  function aiPick() {
+    var ai = GB.ai.index, hu = 1 - ai, lv = GB.ai.level, e = empties(), w;
+    if (lv === 'easy') {
+      if (Math.random() < 0.45 && (w = winMove(ai)) >= 0) return w;
+      if (Math.random() < 0.3 && (w = winMove(hu)) >= 0) return w;
+      return rnd(e);
+    }
+    if (lv === 'medium') {
+      if ((w = winMove(ai)) >= 0) return w;
+      if ((w = winMove(hu)) >= 0 && Math.random() < 0.8) return w;
+      if (board[4] === -1 && Math.random() < 0.6) return 4;
+      return rnd(e);
+    }
+    if (e.length === 9) return rnd([0, 2, 4, 6, 8]);
+    var best = -99, picks = [];
+    e.forEach(function (i) {
+      board[i] = ai; var v = minimax(hu, ai, 1); board[i] = -1;
+      if (v > best) { best = v; picks = [i]; } else if (v === best) picks.push(i);
+    });
+    return rnd(picks);
+  }
+  function aiMove() {
+    aiBusy = false;
+    if (over || !GB.ai || turn !== GB.ai.index) return;
+    play(aiPick(), GB.ai.index);
   }
   function tap(i) {
     if (!canMove()) { if (!over) { status.classList.remove('shake'); void status.offsetWidth; status.classList.add('shake'); } return; }
@@ -515,7 +580,7 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
   var bar = document.createElement('div'); bar.className = 'bar';
   var pls = [0, 1].map(function (i) {
     var d = document.createElement('div'); d.className = 'pl'; d.style.setProperty('--c', COL[i]);
-    var tag = GB.local ? (i === 0 ? 'Red' : 'Yellow') : (i === me ? 'You' : 'Opponent');
+    var tag = GB.local ? (i === 0 ? 'Red' : 'Yellow') : (i === me ? 'You' : (GB.ai ? 'AI · ' + GB.ai.label : 'Opponent'));
     d.innerHTML = '<div class="dot"></div><div class="t"><div class="n"></div><div class="s">' + tag + '</div></div>';
     d.querySelector('.n').textContent = name(i);
     bar.appendChild(d); return d;
@@ -545,7 +610,85 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
     if (over) return;
     if (GB.local) { status.textContent = name(turn) + "'s turn"; status.className = 'status me'; }
     else if (turn === me) { status.textContent = 'Your turn — tap a column'; status.className = 'status me'; }
+    else if (GB.ai) { status.textContent = 'AI is thinking…'; status.className = 'status'; }
     else { status.textContent = 'Waiting for ' + name(turn) + '…'; status.className = 'status'; }
+    if (GB.ai && turn === GB.ai.index && !aiBusy) { aiBusy = true; setTimeout(aiMove, 500 + Math.random() * 400); }
+  }
+
+  /* ---------- Play with AI ---------- */
+  var aiBusy = false, ORDER = [3, 2, 4, 1, 5, 0, 6];
+  function topRow(c) { for (var k = R - 1; k >= 0; k--) if (grid[k][c] === -1) return k; return -1; }
+  function valid() { return ORDER.filter(function (c) { return grid[0][c] === -1; }); }
+  function wins(r, c, p) { return !!check(r, c, p); }
+  function winCol(p) { var v = valid(); for (var k = 0; k < v.length; k++) { var c = v[k], r = topRow(c); grid[r][c] = p; var w = wins(r, c, p); grid[r][c] = -1; if (w) return c; } return -1; }
+  function givesWin(c, me2) {           // would playing c let the opponent win right on top of it?
+    var r = topRow(c); if (r <= 0) return false;
+    grid[r][c] = me2; grid[r - 1][c] = 1 - me2; var w = wins(r - 1, c, 1 - me2); grid[r - 1][c] = -1; grid[r][c] = -1; return w;
+  }
+  function scoreWindow(a, b, d, e, p) {
+    var cells = [a, b, d, e], mine = 0, opp = 0, emp = 0;
+    cells.forEach(function (v) { if (v === p) mine++; else if (v === -1) emp++; else opp++; });
+    if (mine === 4) return 1000;
+    if (mine === 3 && emp === 1) return 6;
+    if (mine === 2 && emp === 2) return 2;
+    if (opp === 3 && emp === 1) return -5;
+    if (opp === 2 && emp === 2) return -1;
+    return 0;
+  }
+  function evaluate(p) {
+    var sc = 0, r, c;
+    for (r = 0; r < R; r++) if (grid[r][3] === p) sc += 3; else if (grid[r][3] === 1 - p) sc -= 3;
+    for (r = 0; r < R; r++) for (c = 0; c < C - 3; c++) sc += scoreWindow(grid[r][c], grid[r][c + 1], grid[r][c + 2], grid[r][c + 3], p);
+    for (c = 0; c < C; c++) for (r = 0; r < R - 3; r++) sc += scoreWindow(grid[r][c], grid[r + 1][c], grid[r + 2][c], grid[r + 3][c], p);
+    for (r = 0; r < R - 3; r++) for (c = 0; c < C - 3; c++) {
+      sc += scoreWindow(grid[r][c], grid[r + 1][c + 1], grid[r + 2][c + 2], grid[r + 3][c + 3], p);
+      sc += scoreWindow(grid[r + 3][c], grid[r + 2][c + 1], grid[r + 1][c + 2], grid[r][c + 3], p);
+    }
+    return sc;
+  }
+  function negamax(depth, alpha, beta, p, ai) {   // value from ai's point of view when p === ai
+    var v = valid(); if (!v.length) return 0;
+    if (depth === 0) { var e = evaluate(ai); return p === ai ? e : -e; }
+    var best = -1e9;
+    for (var k = 0; k < v.length; k++) {
+      var c = v[k], r = topRow(c); grid[r][c] = p;
+      var val = wins(r, c, p) ? 100000 + depth : -negamax(depth - 1, -beta, -alpha, 1 - p, ai);
+      grid[r][c] = -1;
+      if (val > best) best = val;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+  function aiPick() {
+    var ai = GB.ai.index, hu = 1 - ai, lv = GB.ai.level, v = valid(), w;
+    if (lv === 'easy') {
+      if (Math.random() < 0.5 && (w = winCol(ai)) >= 0) return w;
+      if (Math.random() < 0.35 && (w = winCol(hu)) >= 0) return w;
+      return v[Math.floor(Math.random() * v.length)];
+    }
+    if ((w = winCol(ai)) >= 0) return w;
+    if (lv === 'medium') {
+      if ((w = winCol(hu)) >= 0 && Math.random() < 0.85) return w;
+      var safe = v.filter(function (c) { return !givesWin(c, ai); }); if (!safe.length) safe = v;
+      var best = -1e9, picks = [];
+      safe.forEach(function (c) { var r = topRow(c); grid[r][c] = ai; var sc = evaluate(ai) + Math.random() * 4; grid[r][c] = -1; if (sc > best) { best = sc; picks = [c]; } });
+      return picks[0];
+    }
+    if ((w = winCol(hu)) >= 0) return w;
+    var bestV = -1e9, bestC = v[0];
+    for (var k = 0; k < v.length; k++) {
+      var c = v[k], r = topRow(c); grid[r][c] = ai;
+      var val = -negamax(5, -1e9, 1e9, hu, ai);
+      grid[r][c] = -1;
+      if (val > bestV) { bestV = val; bestC = c; }
+    }
+    return bestC;
+  }
+  function aiMove() {
+    aiBusy = false;
+    if (over || !GB.ai || turn !== GB.ai.index) return;
+    drop(aiPick(), GB.ai.index);
   }
   function tap(c) {
     if (!canMove()) { if (!over) { status.classList.remove('shake'); void status.offsetWidth; status.classList.add('shake'); } return; }
@@ -596,12 +739,366 @@ textarea.inp{height:auto;min-height:200px;padding:12px 14px;font-family:ui-monos
 })();
 </script>
 
+<script type="text/plain" id="game-reversi">
+(function () {
+  var P = GB.players, me = GB.myIndex, N = 8;
+  var css = document.createElement('style');
+  css.textContent =
+    'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(12px,2.6vh,24px);padding:14px;height:100%;box-sizing:border-box}' +
+    '.bar{display:flex;gap:10px;width:var(--S)}' +
+    '.pl{flex:1;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:var(--card);border:1.5px solid var(--line);transition:border-color .25s,transform .25s,box-shadow .25s;min-width:0}' +
+    '.pl.on{border-color:var(--ink);box-shadow:0 8px 22px -14px rgba(0,0,0,.5);transform:translateY(-2px)}' +
+    '.pl .dot{width:24px;height:24px;border-radius:50%;flex:none;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.15)}' +
+    '.pl .t{min-width:0;flex:1}.pl .n{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl .s{font-size:11.5px;color:var(--muted);margin-top:1px}' +
+    '.pl .cnt{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}' +
+    '.status{font-size:15px;font-weight:600;color:var(--muted);height:20px;text-align:center}.status.me{color:var(--ink)}' +
+    '.shake{animation:sh .35s}@keyframes sh{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}' +
+    '.board{width:var(--S);height:var(--S);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);gap:2px;padding:2px;background:#24694A;border-radius:18px;box-shadow:0 18px 40px -22px rgba(0,0,0,.45);overflow:hidden}' +
+    '.sq{background:#2E8B5E;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer}' +
+    '.sq:nth-child(1){border-top-left-radius:15px}.sq:nth-child(8){border-top-right-radius:15px}.sq:nth-child(57){border-bottom-left-radius:15px}.sq:nth-child(64){border-bottom-right-radius:15px}' +
+    '.sq .hint{width:26%;height:26%;border-radius:50%;background:rgba(255,255,255,.28);transform:scale(0);transition:transform .2s}' +
+    '.sq.can .hint{transform:scale(1)}' +
+    '.disc{position:absolute;width:78%;height:78%;border-radius:50%;transition:transform .16s ease-in}' +
+    '.disc.p0{background:radial-gradient(circle at 35% 30%,#4a4a52,#17171A 60%);box-shadow:0 2px 3px rgba(0,0,0,.35)}' +
+    '.disc.p1{background:radial-gradient(circle at 35% 30%,#ffffff,#E4E4E0 70%);box-shadow:0 2px 3px rgba(0,0,0,.3)}' +
+    '.disc.new{animation:place .25s cubic-bezier(.3,1.6,.6,1)}@keyframes place{from{transform:scale(.2)}}' +
+    '.disc.flip{transform:scaleX(0)}' +
+    '.sq.last::after{content:"";position:absolute;width:12%;height:12%;border-radius:50%;background:#FF5A5F;z-index:2}';
+  document.head.appendChild(css);
+  document.documentElement.style.setProperty('--S', 'min(94vw, calc(100vh - 200px), 560px)');
+
+  function name(i) { return P[i] ? P[i].name : 'Player ' + (i + 1); }
+  var DISC = ['radial-gradient(circle at 35% 30%,#4a4a52,#17171A 60%)', 'radial-gradient(circle at 35% 30%,#fff,#E4E4E0 70%)'];
+  var bar = document.createElement('div'); bar.className = 'bar';
+  var pls = [0, 1].map(function (i) {
+    var d = document.createElement('div'); d.className = 'pl';
+    var tag = GB.local ? (i === 0 ? 'Black' : 'White') : (i === me ? 'You' : (GB.ai ? 'AI · ' + GB.ai.label : 'Opponent'));
+    d.innerHTML = '<div class="dot" style="background:' + DISC[i] + '"></div><div class="t"><div class="n"></div><div class="s">' + tag + '</div></div><div class="cnt">2</div>';
+    d.querySelector('.n').textContent = name(i);
+    bar.appendChild(d); return d;
+  });
+  var boardEl = document.createElement('div'); boardEl.className = 'board';
+  var status = document.createElement('div'); status.className = 'status';
+  document.body.appendChild(bar); document.body.appendChild(boardEl); document.body.appendChild(status);
+
+  var b = [], sqs = [], turn = GB.round % 2, over = false, lastSq = -1;
+  for (var i = 0; i < 64; i++) (function (i) {
+    b.push(-1);
+    var q = document.createElement('div'); q.className = 'sq'; q.innerHTML = '<div class="hint"></div>';
+    q.addEventListener('pointerdown', function () { tap(i); });
+    boardEl.appendChild(q); sqs.push(q);
+  })(i);
+  b[27] = 1; b[36] = 1; b[28] = 0; b[35] = 0;
+  var DIRS = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+
+  function flipsFor(bd, idx, p) {
+    if (bd[idx] !== -1) return [];
+    var r0 = idx >> 3, c0 = idx & 7, out = [];
+    for (var d = 0; d < 8; d++) {
+      var r = r0 + DIRS[d][0], c = c0 + DIRS[d][1], line = [];
+      while (r >= 0 && r < N && c >= 0 && c < N && bd[r * 8 + c] === 1 - p) { line.push(r * 8 + c); r += DIRS[d][0]; c += DIRS[d][1]; }
+      if (line.length && r >= 0 && r < N && c >= 0 && c < N && bd[r * 8 + c] === p) out = out.concat(line);
+    }
+    return out;
+  }
+  function movesFor(bd, p) { var m = []; for (var k = 0; k < 64; k++) if (bd[k] === -1 && flipsFor(bd, k, p).length) m.push(k); return m; }
+  function count(p) { var n = 0; for (var k = 0; k < 64; k++) if (b[k] === p) n++; return n; }
+
+  function draw() {
+    for (var k = 0; k < 64; k++) {
+      var q = sqs[k], d = q.querySelector('.disc');
+      if (b[k] === -1) { if (d) d.remove(); continue; }
+      if (!d) { d = document.createElement('div'); d.className = 'disc new p' + b[k]; q.appendChild(d); }
+    }
+    pls[0].querySelector('.cnt').textContent = count(0);
+    pls[1].querySelector('.cnt').textContent = count(1);
+  }
+  function canMove() { return !over && (GB.local || turn === me); }
+  function update(note) {
+    pls.forEach(function (p, i) { p.classList.toggle('on', !over && i === turn); });
+    var mv = over ? [] : movesFor(b, turn);
+    var showHints = !over && canMove();
+    sqs.forEach(function (q, k) { q.classList.toggle('can', showHints && mv.indexOf(k) >= 0); q.classList.toggle('last', k === lastSq); });
+    if (over) return;
+    var pre = note ? note + ' · ' : '';
+    if (GB.local) { status.textContent = pre + name(turn) + "'s turn"; status.className = 'status me'; }
+    else if (turn === me) { status.textContent = pre + 'Your turn'; status.className = 'status me'; }
+    else if (GB.ai) { status.textContent = pre + 'AI is thinking…'; status.className = 'status'; }
+    else { status.textContent = pre + 'Waiting for ' + name(turn) + '…'; status.className = 'status'; }
+    if (GB.ai && turn === GB.ai.index && !aiBusy) { aiBusy = true; setTimeout(aiMove, 600 + Math.random() * 400); }
+  }
+  function tap(i) {
+    if (!canMove()) { if (!over) { status.classList.remove('shake'); void status.offsetWidth; status.classList.add('shake'); } return; }
+    if (play(i, turn)) GB.send({ i: i });
+  }
+  function play(i, who) {
+    if (over || who !== turn) return false;
+    var fl = flipsFor(b, i, who); if (!fl.length) return false;
+    b[i] = who; lastSq = i;
+    var d = document.createElement('div'); d.className = 'disc new p' + who; sqs[i].appendChild(d);
+    fl.forEach(function (k, n) {
+      var dd = sqs[k].querySelector('.disc'); b[k] = who;
+      setTimeout(function () {
+        dd.classList.add('flip');
+        setTimeout(function () { dd.className = 'disc p' + b[k]; GB.tone(500 + n * 30, .04, 'sine', .04); }, 160);
+      }, 120 + n * 45);
+    });
+    GB.tone(who === 0 ? 300 : 360, .08, 'triangle', .09);
+    pls[0].querySelector('.cnt').textContent = count(0);
+    pls[1].querySelector('.cnt').textContent = count(1);
+    var next = 1 - who, note = '';
+    if (!movesFor(b, next).length) {
+      if (!movesFor(b, who).length) { finish(); return true; }
+      next = who; note = name(1 - who) + ' has no move — pass';
+    }
+    turn = next; update(note);
+    return true;
+  }
+  function finish() {
+    over = true; update();
+    var a = count(0), c = count(1), w = a === c ? -1 : (a > c ? 0 : 1);
+    status.className = 'status me';
+    status.textContent = w < 0 ? "It's a draw · " + a + '–' + c : (GB.local ? name(w) + ' wins!' : (w === me ? 'You win!' : name(w) + ' wins')) + ' · ' + Math.max(a, c) + '–' + Math.min(a, c);
+    if (w >= 0) [523, 659, 784].forEach(function (f, k) { setTimeout(function () { GB.tone(f, .15, 'triangle', .08); }, k * 110); });
+    setTimeout(function () { GB.end({ winner: w }); }, 900);
+  }
+
+  /* ---------- Play with AI ---------- */
+  var aiBusy = false;
+  var W = [
+    100, -20, 10, 5, 5, 10, -20, 100,
+    -20, -50, -2, -2, -2, -2, -50, -20,
+    10, -2, 1, 1, 1, 1, -2, 10,
+    5, -2, 1, 0, 0, 1, -2, 5,
+    5, -2, 1, 0, 0, 1, -2, 5,
+    10, -2, 1, 1, 1, 1, -2, 10,
+    -20, -50, -2, -2, -2, -2, -50, -20,
+    100, -20, 10, 5, 5, 10, -20, 100];
+  function apply(bd, idx, p) { var nb = bd.slice(), fl = flipsFor(bd, idx, p); nb[idx] = p; fl.forEach(function (k) { nb[k] = p; }); return nb; }
+  function evalB(bd, p) {
+    var s = 0, empty = 0, mine = 0, opp = 0;
+    for (var k = 0; k < 64; k++) { if (bd[k] === p) { s += W[k]; mine++; } else if (bd[k] === 1 - p) { s -= W[k]; opp++; } else empty++; }
+    if (empty < 12) s += (mine - opp) * 4;
+    s += (movesFor(bd, p).length - movesFor(bd, 1 - p).length) * 3;
+    return s;
+  }
+  function search(bd, depth, alpha, beta, p, ai) {
+    var mv = movesFor(bd, p);
+    if (depth === 0) return evalB(bd, ai);
+    if (!mv.length) {
+      if (!movesFor(bd, 1 - p).length) { var d = 0; for (var k = 0; k < 64; k++) d += bd[k] === ai ? 1 : bd[k] === 1 - ai ? -1 : 0; return d * 1000; }
+      return search(bd, depth - 1, alpha, beta, 1 - p, ai);
+    }
+    mv.sort(function (x, y) { return W[y] - W[x]; });
+    if (p === ai) {
+      var best = -1e9;
+      for (var i = 0; i < mv.length; i++) { best = Math.max(best, search(apply(bd, mv[i], p), depth - 1, alpha, beta, 1 - p, ai)); alpha = Math.max(alpha, best); if (alpha >= beta) break; }
+      return best;
+    }
+    var worst = 1e9;
+    for (var j = 0; j < mv.length; j++) { worst = Math.min(worst, search(apply(bd, mv[j], p), depth - 1, alpha, beta, 1 - p, ai)); beta = Math.min(beta, worst); if (alpha >= beta) break; }
+    return worst;
+  }
+  function aiPick() {
+    var ai = GB.ai.index, lv = GB.ai.level, mv = movesFor(b, ai);
+    if (lv === 'easy') {
+      var corners = mv.filter(function (k) { return W[k] === 100; });
+      if (corners.length && Math.random() < 0.3) return corners[0];
+      return mv[Math.floor(Math.random() * mv.length)];
+    }
+    if (lv === 'medium') {
+      var best = -1e9, pick = mv[0];
+      mv.forEach(function (k) { var v = W[k] + flipsFor(b, k, ai).length + Math.random() * 6; if (v > best) { best = v; pick = k; } });
+      return pick;
+    }
+    var empty = 0; for (var e = 0; e < 64; e++) if (b[e] === -1) empty++;
+    var depth = empty <= 8 ? 8 : 4, bestV = -1e9, bestK = mv[0];
+    mv.forEach(function (k) { var v = search(apply(b, k, ai), depth - 1, -1e9, 1e9, 1 - ai, ai); if (v > bestV) { bestV = v; bestK = k; } });
+    return bestK;
+  }
+  function aiMove() {
+    aiBusy = false;
+    if (over || !GB.ai || turn !== GB.ai.index) return;
+    play(aiPick(), GB.ai.index);
+  }
+
+  GB.onMessage(function (d, from) {
+    var idx = -1; for (var k = 0; k < P.length; k++) if (P[k].id === from) idx = k;
+    if (idx < 0 || typeof d.i !== 'number') return;
+    play(d.i, idx);
+  });
+  draw(); update();
+})();
+</script>
+
+<script type="text/plain" id="game-dots">
+(function () {
+  var P = GB.players, me = GB.myIndex, N = 5, SP = 100;
+  var COL = ['#FF5A5F', '#3B82F6'];
+  var css = document.createElement('style');
+  css.textContent =
+    'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(12px,2.6vh,24px);padding:14px;height:100%;box-sizing:border-box}' +
+    '.bar{display:flex;gap:10px;width:var(--S)}' +
+    '.pl{flex:1;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:var(--card);border:1.5px solid var(--line);transition:border-color .25s,transform .25s,box-shadow .25s;min-width:0}' +
+    '.pl.on{border-color:var(--c);box-shadow:0 8px 22px -12px var(--c);transform:translateY(-2px)}' +
+    '.pl .dot{width:22px;height:22px;border-radius:7px;background:var(--c);flex:none}' +
+    '.pl .t{min-width:0;flex:1}.pl .n{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl .s{font-size:11.5px;color:var(--muted);margin-top:1px}' +
+    '.pl .cnt{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}' +
+    '.status{font-size:15px;font-weight:600;color:var(--muted);height:20px;text-align:center}.status.me{color:var(--ink)}' +
+    '.shake{animation:sh .35s}@keyframes sh{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}' +
+    '.board{width:var(--S);height:var(--S);background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 18px 40px -24px rgba(0,0,0,.25)}' +
+    '.board svg{width:100%;height:100%;display:block;touch-action:none}' +
+    '.e{stroke:var(--line);stroke-width:7;stroke-linecap:round;stroke-dasharray:2 14}' +
+    '.e.t{stroke-dasharray:100;stroke-dashoffset:100;animation:dr .25s ease-out forwards;stroke-width:9}' +
+    '@keyframes dr{to{stroke-dashoffset:0}}' +
+    '.hit{stroke:transparent;stroke-width:44;cursor:pointer}' +
+    '.box{opacity:0;transition:opacity .35s}.box.on{opacity:1}' +
+    '.box text{font-weight:800;font-size:34px;font-family:system-ui,sans-serif}' +
+    '.dt{fill:var(--ink)}';
+  document.head.appendChild(css);
+  document.documentElement.style.setProperty('--S', 'min(94vw, calc(100vh - 200px), 540px)');
+
+  function name(i) { return P[i] ? P[i].name : 'Player ' + (i + 1); }
+  var bar = document.createElement('div'); bar.className = 'bar';
+  var pls = [0, 1].map(function (i) {
+    var d = document.createElement('div'); d.className = 'pl'; d.style.setProperty('--c', COL[i]);
+    var tag = GB.local ? (i === 0 ? 'Red' : 'Blue') : (i === me ? 'You' : (GB.ai ? 'AI · ' + GB.ai.label : 'Opponent'));
+    d.innerHTML = '<div class="dot"></div><div class="t"><div class="n"></div><div class="s">' + tag + '</div></div><div class="cnt">0</div>';
+    d.querySelector('.n').textContent = name(i);
+    bar.appendChild(d); return d;
+  });
+  var boardEl = document.createElement('div'); boardEl.className = 'board';
+  var status = document.createElement('div'); status.className = 'status';
+  document.body.appendChild(bar); document.body.appendChild(boardEl); document.body.appendChild(status);
+
+  /* edges: horizontal (N+1 rows x N), then vertical (N rows x N+1) */
+  var NH = (N + 1) * N, NE = NH + N * (N + 1);
+  var EB = [], BE = [], EP = [];
+  for (var e = 0; e < NE; e++) EB.push([]);
+  for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
+    var bi = r * N + c, es = [r * N + c, (r + 1) * N + c, NH + r * (N + 1) + c, NH + r * (N + 1) + c + 1];
+    BE.push(es); es.forEach(function (x) { EB[x].push(bi); });
+  }
+  for (var h = 0; h < NH; h++) { var hr = Math.floor(h / N), hc = h % N; EP.push([hc * SP, hr * SP, (hc + 1) * SP, hr * SP]); }
+  for (var v = 0; v < N * (N + 1); v++) { var vr = Math.floor(v / (N + 1)), vc = v % (N + 1); EP.push([vc * SP, vr * SP, vc * SP, (vr + 1) * SP]); }
+
+  var NS = 'http://www.w3.org/2000/svg', M = 34, Wv = N * SP;
+  var svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', (-M) + ' ' + (-M) + ' ' + (Wv + 2 * M) + ' ' + (Wv + 2 * M));
+  boardEl.appendChild(svg);
+  function el(tag, attrs, parent) { var x = document.createElementNS(NS, tag); for (var k in attrs) x.setAttribute(k, attrs[k]); (parent || svg).appendChild(x); return x; }
+  var gBox = el('g', {}), gEdge = el('g', {}), gHit = el('g', {}), gDot = el('g', {});
+  var boxEls = BE.map(function (_, i) {
+    var r = Math.floor(i / N), c = i % N, g = el('g', { 'class': 'box' }, gBox);
+    el('rect', { x: c * SP + 6, y: r * SP + 6, width: SP - 12, height: SP - 12, rx: 14 }, g);
+    var t = el('text', { x: c * SP + SP / 2, y: r * SP + SP / 2 + 12, 'text-anchor': 'middle' }, g);
+    return g;
+  });
+  var edgeEls = EP.map(function (p, i) {
+    var ln = el('line', { x1: p[0], y1: p[1], x2: p[2], y2: p[3], 'class': 'e', pathLength: 100 }, gEdge);
+    var hit = el('line', { x1: p[0], y1: p[1], x2: p[2], y2: p[3], 'class': 'hit' }, gHit);
+    hit.addEventListener('pointerdown', function (ev) { ev.preventDefault(); tap(i); });
+    return ln;
+  });
+  for (var dr = 0; dr <= N; dr++) for (var dc = 0; dc <= N; dc++) el('circle', { cx: dc * SP, cy: dr * SP, r: 8, 'class': 'dt' }, gDot);
+
+  var taken = [], owner = [], turn = GB.round % 2, over = false, score = [0, 0], left = NE;
+  for (var i2 = 0; i2 < NE; i2++) taken.push(-1);
+  for (var j2 = 0; j2 < N * N; j2++) owner.push(-1);
+  function sides(t, b) { var n = 0; for (var k = 0; k < 4; k++) if (t[BE[b][k]] !== -1) n++; return n; }
+
+  function canMove() { return !over && (GB.local || turn === me); }
+  function update(note) {
+    pls.forEach(function (p, i) { p.classList.toggle('on', !over && i === turn); p.querySelector('.cnt').textContent = score[i]; });
+    if (over) return;
+    var pre = note ? note + ' · ' : '';
+    if (GB.local) { status.textContent = pre + name(turn) + "'s turn"; status.className = 'status me'; }
+    else if (turn === me) { status.textContent = pre + 'Your turn'; status.className = 'status me'; }
+    else if (GB.ai) { status.textContent = pre + 'AI is thinking…'; status.className = 'status'; }
+    else { status.textContent = pre + 'Waiting for ' + name(turn) + '…'; status.className = 'status'; }
+    if (GB.ai && turn === GB.ai.index && !aiBusy) { aiBusy = true; setTimeout(aiMove, 420 + Math.random() * 380); }
+  }
+  function tap(e) {
+    if (!canMove()) { if (!over) { status.classList.remove('shake'); void status.offsetWidth; status.classList.add('shake'); } return; }
+    if (move(e, turn)) GB.send({ e: e });
+  }
+  function move(e, who) {
+    if (over || who !== turn || e < 0 || e >= NE || taken[e] !== -1) return false;
+    taken[e] = who; left--;
+    var ln = edgeEls[e]; ln.setAttribute('class', 'e t'); ln.style.stroke = COL[who];
+    var got = 0;
+    EB[e].forEach(function (b) {
+      if (owner[b] === -1 && sides(taken, b) === 4) {
+        owner[b] = who; got++; score[who]++;
+        var g = boxEls[b]; g.querySelector('rect').setAttribute('fill', COL[who] + '2e');
+        var t = g.querySelector('text'); t.setAttribute('fill', COL[who]); t.textContent = (name(who).trim()[0] || '?').toUpperCase();
+        setTimeout(function () { g.classList.add('on'); }, 120);
+      }
+    });
+    GB.tone(got ? 660 + got * 120 : (who === 0 ? 420 : 360), got ? .12 : .06, got ? 'triangle' : 'sine', .08);
+    if (left === 0) { finish(); return true; }
+    var note = '';
+    if (got) note = (who === me && !GB.local ? 'You' : name(who)) + ' +' + got + ', go again';
+    else turn = 1 - turn;
+    update(note);
+    return true;
+  }
+  function finish() {
+    over = true; update();
+    var w = score[0] === score[1] ? -1 : (score[0] > score[1] ? 0 : 1);
+    status.className = 'status me';
+    status.textContent = (w < 0 ? "It's a draw" : (GB.local ? name(w) + ' wins!' : (w === me ? 'You win!' : name(w) + ' wins'))) + ' · ' + score[0] + '–' + score[1];
+    if (w >= 0) [523, 659, 784].forEach(function (f, k) { setTimeout(function () { GB.tone(f, .15, 'triangle', .08); }, k * 110); });
+    setTimeout(function () { GB.end({ winner: w }); }, 800);
+  }
+
+  /* ---------- Play with AI ---------- */
+  var aiBusy = false;
+  function rnd(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function free(t) { var f = []; for (var k = 0; k < NE; k++) if (t[k] === -1) f.push(k); return f; }
+  function captures(t) { return free(t).filter(function (e) { return EB[e].some(function (b) { return sides(t, b) === 3; }); }); }
+  function safe(t) { return free(t).filter(function (e) { return EB[e].every(function (b) { return sides(t, b) < 2; }); }); }
+  function giveaway(e) {            // how many boxes the opponent can grab if we play e
+    var t = taken.slice(); t[e] = 9; var n = 0, cap;
+    while ((cap = captures(t)).length) { var f = cap[0]; t[f] = 9; EB[f].forEach(function (b) { if (sides(t, b) === 4) n++; }); }
+    return n;
+  }
+  function aiPick() {
+    var lv = GB.ai.level, cap = captures(taken), sf = safe(taken), all = free(taken);
+    if (lv === 'easy') {
+      if (cap.length && Math.random() < 0.6) return rnd(cap);
+      if (sf.length && Math.random() < 0.5) return rnd(sf);
+      return rnd(all);
+    }
+    if (cap.length) return rnd(cap);
+    if (sf.length) return rnd(sf);
+    if (lv === 'medium') return rnd(all);
+    var best = 1e9, picks = [];
+    all.forEach(function (e) { var g = giveaway(e); if (g < best) { best = g; picks = [e]; } else if (g === best) picks.push(e); });
+    return rnd(picks);
+  }
+  function aiMove() {
+    aiBusy = false;
+    if (over || !GB.ai || turn !== GB.ai.index) return;
+    move(aiPick(), GB.ai.index);
+  }
+
+  GB.onMessage(function (d, from) {
+    var idx = -1; for (var k = 0; k < P.length; k++) if (P[k].id === from) idx = k;
+    if (idx < 0 || typeof d.e !== 'number') return;
+    move(d.e, idx);
+  });
+  update();
+})();
+</script>
+
 <script type="text/plain" id="game-template">
 <!-- Tap Battle — a tiny multiplayer game for Game Box Online.
      Everyone taps as fast as they can; first to 30 taps wins.
      GB gives you: GB.players [{id,name}], GB.myIndex, GB.me, GB.isHost, GB.local (same phone),
      GB.round, GB.random() (same numbers on every phone), GB.send(data), GB.onMessage(fn(data, fromId)),
      GB.end({winner: playerIndex or -1 for draw}), GB.tone(freq, seconds), GB.theme ('light'|'dark').
+     Play with AI: when GB.ai is set ({level:'easy'|'medium'|'hard', label, index}) your code must play
+     the moves for player GB.ai.index itself (turn on "Supports Play with AI" in the editor).
      Colors follow the box theme: var(--bg) var(--card) var(--ink) var(--muted) var(--line) var(--soft) -->
 <style>
   body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; height:100%; }
@@ -688,6 +1185,8 @@ if (!S.me) { S.me = { id: uid(), name: 'Player ' + (10 + Math.floor(Math.random(
 /* ---------- built-in games ---------- */
 var ICON_TTT = '<svg viewBox="0 0 48 48" fill="none" stroke-linecap="round"><path d="M18 7v34M30 7v34M7 18h34M7 30h34" stroke="currentColor" stroke-opacity=".22" stroke-width="2.6"/><path d="M8.5 8.5l6 6m0-6l-6 6" stroke="#FF5A5F" stroke-width="3.2"/><circle cx="24" cy="24" r="3.6" stroke="#3B82F6" stroke-width="3.2"/><path d="M33.5 33.5l6 6m0-6l-6 6" stroke="#FF5A5F" stroke-width="3.2"/></svg>';
 var ICON_C4 = '<svg viewBox="0 0 48 48"><rect x="4" y="8" width="40" height="34" rx="7" fill="currentColor" fill-opacity=".1"/><g fill="currentColor" fill-opacity=".16"><circle cx="13" cy="17" r="4"/><circle cx="24" cy="17" r="4"/></g><circle cx="13" cy="28" r="4" fill="#FF5A5F"/><circle cx="24" cy="28" r="4" fill="#F5B82E"/><circle cx="35" cy="28" r="4" fill="#F5B82E"/><circle cx="35" cy="17" r="4" fill="#FF5A5F"/><g fill="currentColor" fill-opacity=".16"><circle cx="13" cy="37" r="0"/></g></svg>';
+var ICON_REV = '<svg viewBox="0 0 48 48"><rect x="5" y="5" width="38" height="38" rx="9" fill="#2E8B5E"/><path d="M24 5v38M5 24h38" stroke="#24694A" stroke-width="2"/><circle cx="14.5" cy="14.5" r="6" fill="#17171A"/><circle cx="33.5" cy="14.5" r="6" fill="#fff"/><circle cx="14.5" cy="33.5" r="6" fill="#fff"/><circle cx="33.5" cy="33.5" r="6" fill="#17171A"/></svg>';
+var ICON_DOTS = '<svg viewBox="0 0 48 48" fill="none" stroke-linecap="round"><rect x="9" y="9" width="15" height="15" rx="3" fill="#FF5A5F" fill-opacity=".22"/><path d="M8 8h16v16H8z" stroke="#FF5A5F" stroke-width="3.2" stroke-linejoin="round"/><path d="M24 8h16M24 24v16" stroke="#3B82F6" stroke-width="3.2"/><g fill="currentColor"><circle cx="8" cy="8" r="2.6"/><circle cx="24" cy="8" r="2.6"/><circle cx="40" cy="8" r="2.6"/><circle cx="8" cy="24" r="2.6"/><circle cx="24" cy="24" r="2.6"/><circle cx="40" cy="24" r="2.6"/><circle cx="8" cy="40" r="2.6"/><circle cx="24" cy="40" r="2.6"/><circle cx="40" cy="40" r="2.6"/></g></svg>';
 function builtins() {
   return [
     { id: 'tictactoe', name: 'Tic-Tac-Toe', icon: ICON_TTT, color: '#3B82F6', min: 2, max: 2, builtin: true,
@@ -695,8 +1194,14 @@ function builtins() {
       code: document.getElementById('game-tictactoe').textContent },
     { id: 'four', name: 'Four in a Row', icon: ICON_C4, color: '#F59E0B', min: 2, max: 2, builtin: true,
       desc: 'Drop discs into the grid. Line up four — across, down or diagonal — to win.',
-      code: document.getElementById('game-four').textContent }
-  ];
+      code: document.getElementById('game-four').textContent },
+    { id: 'reversi', name: 'Reversi', icon: ICON_REV, color: '#10B981', min: 2, max: 2, builtin: true,
+      desc: 'Trap your rival\'s discs between yours to flip them. Most discs when the board fills up wins.',
+      code: document.getElementById('game-reversi').textContent },
+    { id: 'dots', name: 'Dots & Boxes', icon: ICON_DOTS, color: '#FF5A5F', min: 2, max: 2, builtin: true,
+      desc: 'Take turns drawing lines. Close a box to claim it and go again. Most boxes wins.',
+      code: document.getElementById('game-dots').textContent }
+  ].map(function (g) { g.ai = true; return g; });
 }
 function allGames() {
   var over = LS.get('over', {}), hidden = LS.get('hidden', []), custom = LS.get('custom', []);
@@ -752,7 +1257,8 @@ function openSheet(id) { closeSheet(); openSheetEl = $(id); $('#scrim').classLis
 function closeSheet() { if (openSheetEl) openSheetEl.classList.remove('on'); openSheetEl = null; $('#scrim').classList.remove('on'); }
 $('#scrim').onclick = closeSheet;
 function show(id) { ['#home', '#room', '#play'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); }); }
-function avatarHtml(p, cls) { return '<div class="avatar ' + (cls || '') + '" style="background:' + colorFor(p.id) + '">' + esc(initial(p.name)) + '</div>'; }
+var BOT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="4" y="7" width="16" height="12" rx="3.5"/><path d="M12 3v4M9 12.5v1M15 12.5v1"/></svg>';
+function avatarHtml(p, cls) { if (p.bot) return '<div class="avatar bot ' + (cls || '') + '">' + BOT_SVG + '</div>'; return '<div class="avatar ' + (cls || '') + '" style="background:' + colorFor(p.id) + '">' + esc(initial(p.name)) + '</div>'; }
 function busy(btn, on, label) {
   if (on) { btn.dataset.label = btn.innerHTML; btn.innerHTML = '<span class="spinner"></span>' + (label || ''); btn.disabled = true; }
   else { if (btn.dataset.label) btn.innerHTML = btn.dataset.label; btn.disabled = false; }
@@ -792,11 +1298,30 @@ function openGameSheet(game) {
   currentGame = game;
   iconEl($('#sgIcon'), game);
   $('#sgName').textContent = game.name;
-  $('#sgMeta').textContent = playersText(game) + ' · Online or on one phone';
+  $('#sgMeta').textContent = playersText(game) + ' · Online' + (game.ai ? ' · vs AI' : '');
+  $('#sgAI').style.display = game.ai ? '' : 'none';
   $('#sgDesc').textContent = game.desc || 'No description yet.';
   openSheet('#sheetGame');
 }
 $('#sgLocal').onclick = function () { closeSheet(); startLocal(currentGame); };
+var AI_LEVELS = [
+  { id: 'easy', label: 'Simple', desc: 'Relaxed — makes mistakes. Good for warming up.', c: '#10B981', n: 1 },
+  { id: 'medium', label: 'Medium', desc: 'Plays smart but slips sometimes.', c: '#F59E0B', n: 2 },
+  { id: 'hard', label: 'Hard', desc: 'Thinks several moves ahead. Very tough to beat.', c: '#EF4444', n: 3 }
+];
+$('#sgAI').onclick = function () {
+  var g = currentGame, last = LS.get('aiLevel', 'easy'), box = $('#aiLevels'); box.innerHTML = '';
+  $('#aiSub').textContent = 'Choose how strong the AI should be in ' + g.name + '.';
+  AI_LEVELS.forEach(function (L) {
+    var b = document.createElement('button'); b.className = 'lvl' + (L.id === last ? ' on' : '');
+    b.innerHTML = '<div class="bars">' + [1, 2, 3].map(function (k) { return '<i' + (k <= L.n ? ' style="background:' + L.c + '"' : '') + '></i>'; }).join('') + '</div>' +
+      '<div><div class="t1x">' + L.label + '</div><div class="t2x">' + L.desc + '</div></div>' +
+      '<div class="go"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg></div>';
+    b.onclick = function () { LS.set('aiLevel', L.id); closeSheet(); startAI(g, L); };
+    box.appendChild(b);
+  });
+  openSheet('#sheetAI');
+};
 $('#sgOnline').onclick = function () { createRoom(currentGame, $('#sgOnline')); };
 $('#sgEdit').onclick = function () { closeSheet(); openEditor(currentGame); };
 $('#btnJoin').onclick = function () { $('#joinCode').value = ''; openSheet('#sheetJoin'); setTimeout(function () { $('#joinCode').focus(); }, 350); };
@@ -826,6 +1351,7 @@ function openEditor(game) {
   ED = game ? JSON.parse(JSON.stringify(game)) : { id: null, name: '', icon: '🎯', desc: '', color: PALETTE[4], min: 2, max: 2, code: '' };
   ED.isNew = !game;
   $('#edTitle').textContent = game ? 'Edit game' : 'Add game';
+  $('#edAI').classList.toggle('on', !!ED.ai);
   $('#edName').value = ED.name; $('#edIcon').value = ED.icon; $('#edDesc').value = ED.desc || ''; $('#edCode').value = ED.code || '';
   var em = $('#edEmojis'); em.innerHTML = '';
   EMOJIS.forEach(function (e) { var b = document.createElement('button'); b.textContent = e; b.onclick = function () { $('#edIcon').value = e; ED.icon = e; edPreview(); }; em.appendChild(b); });
@@ -861,6 +1387,7 @@ document.querySelectorAll('.stepper button').forEach(function (b) {
 });
 function closeEditor() { $('#editor').classList.remove('on'); ED = null; }
 $('#edClose').onclick = closeEditor;
+$('#edAI').onclick = function () { ED.ai = !ED.ai; this.classList.toggle('on', ED.ai); };
 $('#edImport').onclick = function () { $('#edFile').value = ''; $('#edFile').click(); };
 $('#edFile').onchange = function () {
   var f = this.files && this.files[0]; if (!f) return;
@@ -894,7 +1421,7 @@ $('#edSave').onclick = function () {
   var code = $('#edCode').value;
   if (!ED.name.trim()) { toast('Give the game a name'); $('#edName').focus(); return; }
   if (!code.trim()) { toast('Add the game code (import a file or use the template)'); return; }
-  var def = { name: ED.name.trim(), icon: (ED.icon || '🎮').trim(), desc: ED.desc.trim(), color: ED.color, min: ED.min, max: ED.max, code: code };
+  var def = { name: ED.name.trim(), icon: (ED.icon || '🎮').trim(), desc: ED.desc.trim(), color: ED.color, min: ED.min, max: ED.max, code: code, ai: !!ED.ai };
   if (ED.builtin) {
     var over = LS.get('over', {}); over[ED.id] = def; LS.set('over', over);
   } else {
@@ -1196,9 +1723,14 @@ function startLocal(game, test) {
   S.localGame = { game: game, players: players, round: 0, scores: {}, test: !!test };
   openPlay({ game: game, players: players, myIndex: 0, isHost: true, local: true, seed: Math.floor(Math.random() * 2147483647), round: 0 });
 }
+function startAI(game, L) {
+  var players = [{ id: S.me.id, name: S.me.name }, { id: 'ai-bot', name: 'AI', bot: true }];
+  S.localGame = { game: game, players: players, round: 0, scores: {}, ai: { level: L.id, label: L.label, index: 1 } };
+  openPlay({ game: game, players: players, myIndex: 0, isHost: true, local: false, ai: S.localGame.ai, seed: Math.floor(Math.random() * 2147483647), round: 0 });
+}
 function buildDoc(cfg) {
   var init = { me: cfg.players[cfg.myIndex], players: cfg.players, myIndex: cfg.myIndex, isHost: cfg.isHost, local: cfg.local,
-               seed: cfg.seed, round: cfg.round, theme: themeVars(), sound: S.sound };
+               seed: cfg.seed, round: cfg.round, theme: themeVars(), sound: S.sound, ai: cfg.ai || null };
   var json = JSON.stringify(init).replace(/</g, '\\u003c');
   var sdk = '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">' +
     '<style>html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;' +
@@ -1206,7 +1738,7 @@ function buildDoc(cfg) {
     '<script>(function(){var I=' + json + ';var H=[],TH=[],ac=null;' +
     'function th(t){var r=document.documentElement;["bg","card","ink","muted","line","soft","soft2"].forEach(function(k){r.style.setProperty("--"+k,t[k])});r.setAttribute("data-theme",t.mode);GB.theme=t.mode;TH.forEach(function(f){try{f(t.mode)}catch(e){}})}' +
     'function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}' +
-    'window.GB={me:I.me,players:I.players,myIndex:I.myIndex,isHost:I.isHost,local:I.local,seed:I.seed,round:I.round,theme:I.theme.mode,random:rng(I.seed),' +
+    'window.GB={me:I.me,players:I.players,myIndex:I.myIndex,isHost:I.isHost,local:I.local,ai:I.ai,seed:I.seed,round:I.round,theme:I.theme.mode,random:rng(I.seed),' +
     'send:function(d){parent.postMessage({gb:"send",d:d},"*")},onMessage:function(f){H.push(f)},onTheme:function(f){TH.push(f)},' +
     'end:function(r){parent.postMessage({gb:"end",r:r||{}},"*")},' +
     'tone:function(f,d,ty,v){if(!I.sound)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==="suspended")ac.resume();var o=ac.createOscillator(),g=ac.createGain();o.type=ty||"sine";o.frequency.value=f;d=d||.1;g.gain.setValueAtTime(v||.07,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d+.02)}catch(e){}}};' +
@@ -1226,7 +1758,8 @@ function openPlay(cfg) {
   S.play = cfg;
   iconEl($('#playIcon'), cfg.game);
   $('#playName').textContent = cfg.game.name;
-  $('#playConn').style.display = cfg.local ? 'none' : '';
+  cfg.off = cfg.local || !!cfg.ai;
+  $('#playConn').style.display = cfg.off ? 'none' : '';
   $('#result').classList.remove('on');
   renderScores();
   $('#frame').srcdoc = buildDoc(cfg);
@@ -1234,44 +1767,44 @@ function openPlay(cfg) {
 }
 function closePlay() { S.play = null; $('#result').classList.remove('on'); $('#frame').srcdoc = '<html></html>'; }
 function relayToFrame(m) {
-  if (!S.play || S.play.local) return;
+  if (!S.play || S.play.off) return;
   var f = $('#frame'); if (f.contentWindow) f.contentWindow.postMessage({ gb: 'msg', d: m.d, from: m.f }, '*');
 }
 function renderScores() {
   var el = $('#scores'); if (!S.play) { el.innerHTML = ''; return; }
-  var sc = S.play.local ? S.localGame.scores : (S.room ? S.room.scores : {});
+  var sc = S.play.off ? S.localGame.scores : (S.room ? S.room.scores : {});
   el.innerHTML = S.play.players.slice(0, 4).map(function (p) { return '<div class="sc">' + avatarHtml(p) + (sc[p.id] || 0) + '</div>'; }).join('');
 }
 window.addEventListener('message', function (e) {
   if (!S.play || e.source !== $('#frame').contentWindow) return;
   var m = e.data || {};
-  if (m.gb === 'send') { if (!S.play.local && S.net) S.net.send({ t: 'g', d: m.d }); }
+  if (m.gb === 'send') { if (!S.play.off && S.net) S.net.send({ t: 'g', d: m.d }); }
   else if (m.gb === 'end') onGameEnd(m.r || {});
   else if (m.gb === 'error') { console.warn('Game error:', m.msg); if (S.localGame && S.localGame.test) toast('Game error: ' + m.msg); }
 });
 function onGameEnd(r) {
   var P = S.play; if (!P || P.ended) return; P.ended = true;
   var w = typeof r.winner === 'number' ? r.winner : null;
-  var sc = P.local ? S.localGame.scores : S.room.scores;
+  var sc = P.off ? S.localGame.scores : S.room.scores;
   if (w !== null && w >= 0 && P.players[w]) sc[P.players[w].id] = (sc[P.players[w].id] || 0) + 1;
   var title = r.text || (w === null || w < 0 ? "It's a draw" : (P.local ? P.players[w].name + ' wins!' : (w === P.myIndex ? 'You win! 🎉' : P.players[w].name + ' wins')));
   $('#rTitle').textContent = title;
   $('#rSub').textContent = P.players.map(function (p) { return p.name + ' ' + (sc[p.id] || 0); }).join('  ·  ');
-  $('#rLeave').textContent = P.local ? 'Close' : 'Lobby';
+  $('#rLeave').textContent = P.off ? 'Close' : 'Lobby';
   $('#rAgain').textContent = 'Play again'; $('#rAgain').disabled = false;
   renderScores();
   setTimeout(function () { if (S.play === P) $('#result').classList.add('on'); }, 350);
-  if (!P.local) updateAgain();
+  if (!P.off) updateAgain();
 }
 $('#rAgain').onclick = function () {
   var P = S.play; if (!P) return;
-  if (P.local) { var L = S.localGame; L.round++; openPlay({ game: L.game, players: L.players, myIndex: 0, isHost: true, local: true, seed: Math.floor(Math.random() * 2147483647), round: L.round }); return; }
+  if (P.off) { var L = S.localGame; L.round++; openPlay({ game: L.game, players: L.players, myIndex: 0, isHost: true, local: !L.ai, ai: L.ai, seed: Math.floor(Math.random() * 2147483647), round: L.round }); return; }
   var R = S.room; R.again[S.me.id] = true;
   S.net.send({ t: 'again' });
   updateAgain(); maybeRestart();
 };
 function updateAgain() {
-  var R = S.room, P = S.play; if (!R || !P || P.local) return;
+  var R = S.room, P = S.play; if (!R || !P || P.off) return;
   var ready = R.players.filter(function (p) { return R.again[p.id]; }).length;
   var b = $('#rAgain');
   if (R.again[S.me.id]) { b.innerHTML = '<span class="spinner"></span>Waiting ' + ready + '/' + R.players.length; b.disabled = true; }
@@ -1284,7 +1817,7 @@ function maybeRestart() {
 }
 $('#rLeave').onclick = function () {
   var P = S.play; if (!P) return;
-  if (P.local) { leaveLocal(); return; }
+  if (P.off) { leaveLocal(); return; }
   backToLobby();
 };
 function leaveLocal() {
@@ -1299,7 +1832,7 @@ function backToLobby() {
 }
 $('#playBack').onclick = function () {
   var P = S.play; if (!P) return;
-  if (P.local) { leaveLocal(); return; }
+  if (P.off) { leaveLocal(); return; }
   if (S.room.host) confirmBox('End this game?', 'Everyone goes back to the lobby.', 'End game', true).then(function (ok) { if (ok) backToLobby(); });
   else confirmBox('Leave the game?', 'You will leave the room. The others go back to the lobby.', 'Leave', true).then(function (ok) { if (ok) { exitRoom(); } });
 };
