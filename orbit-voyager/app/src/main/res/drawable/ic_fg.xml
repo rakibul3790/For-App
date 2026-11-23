@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- planet with orbit ring and a rocket -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#2f7de0" android:pathData="M40,64m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
+    <path android:fillColor="#5fbf6a" android:pathData="M30,58c4,-3 9,-2 11,1c2,3 -1,6 -5,6c-3,0 -7,-3 -6,-7z M43,68c3,-1 6,1 6,4c-1,3 -5,4 -7,2c-2,-2 -1,-5 1,-6z" />
+    <path android:fillColor="#00000000" android:strokeColor="#9fd8ff" android:strokeWidth="2.2" android:strokeAlpha="0.9"
+        android:pathData="M14,70c6,-12 44,-26 62,-24c12,1 6,10 -12,18c-20,9 -46,15 -52,10" />
+    <group android:rotation="35" android:pivotX="70" android:pivotY="40">
+        <path android:fillColor="#ffb74d" android:pathData="M66,58l4,12l4,-12z" />
+        <path android:fillColor="#ffffff" android:pathData="M70,22c4,4 5,11 5,18v16h-10v-16c0,-7 1,-14 5,-18z" />
+        <path android:fillColor="#ff5a3c" android:pathData="M65,46l-5,8v4l5,-3z M75,46l5,8v4l-5,-3z" />
+        <path android:fillColor="#16243f" android:pathData="M70,32m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+        <path android:fillColor="#c9ccd0" android:pathData="M65,54h10v3h-10z" />
+    </group>
+</vector>

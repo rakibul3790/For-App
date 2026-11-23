@@ -1,0 +1,1 @@
+{ "name": "orbit-voyager-web", "private": true, "type": "module", "scripts": { "build": "node build.mjs ../app/src/main/assets/js/game.js" }, "dependencies": { "three": "0.170.0" }, "devDependencies": { "esbuild": "^0.24.0" } }
