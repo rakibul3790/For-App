@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { V, elements, sampleOrbit, kepler } from './orbit.js';
 import { bodies, bodyList, absPos, relPos, relVel, LAUNCH_SITE_DIR, lowOrbitAlt, route as _r, atmoDensity } from './bodies.js';
 import { Vehicle, surfaceHeight, STAGE_ACTIONS } from './vehicle.js';
-import { Autopilot, WARP_LEVELS, route, predictSOIEvent } from './autopilot.js';
+import { Autopilot, WARP_LEVELS, route, predictSOIEvent, arrivalRp } from './autopilot.js';
 import { stepSim, maxWarp } from './sim.js';
 import { PlanetView, terrainPoolSize } from './planet.js';
 import { Sky } from './sky.js';
@@ -226,6 +226,7 @@ $('wDown').onclick = () => { audio.click(); const i = WARP_LEVELS.indexOf(game.w
 $('bCam').onclick = () => { audio.click(); const m = ['free', 'chase', 'onboard']; cam.mode = m[(m.indexOf(cam.mode) + 1) % 3]; toast(t('cam_' + cam.mode)); if (cam.mode === 'free') cam.dist = Math.max(cam.dist, 60); };
 $('bMap').onclick = () => { audio.click(); toggleMap(); };
 $('bPause').onclick = () => { audio.click(); openPause(); };
+$('bPause2').onclick = () => { audio.click(); openPause(); };
 $('bAP').onclick = () => { audio.click(); openAutopilot(); };
 
 const SAS_MODES = ['hold', 'pro', 'retro', 'up', 'down', 'off'];
@@ -421,7 +422,9 @@ $('bBoard').onclick = () => { if (V.dist(eva.r, game.veh.r) < 12) { audio.click(
 $('bFlag').onclick = () => {
   audio.click();
   const b = game.veh.body;
-  log.flags.push({ body: b.id, dir: V.norm(eva.r), kind: settings.flag });
+  const { N: fN, E: fE } = horizonBasis(V.norm(eva.r));
+  const fwdF = V.add(V.scale(fE, Math.cos(eva.heading)), V.scale(fN, Math.sin(eva.heading)));
+  log.flags.push({ body: b.id, dir: V.norm(V.add(eva.r, V.scale(fwdF, 1.3))), kind: settings.flag });
   store('ov_log', log);
   rebuildFlags();
   toast(t('flagPlanted', { body: b.id }));
@@ -691,34 +694,34 @@ function hohmannEstimate(from, to) {
   const legs = route(from, to);
   let dv = 0, time = 0;
   let cur = from;
-  for (const leg of legs) {
-    const T = leg.to;
+  let r0 = from.R + lowOrbitAlt(from);
+  const esc = (B, vi, r) => Math.sqrt(vi * vi + 2 * B.mu / r) - Math.sqrt(B.mu / r);
+  legs.forEach((leg, i) => {
+    const T = leg.to, next = legs[i + 1];
+    const r1 = arrivalRp(T, next, false);
     if (leg.type === 'side') {
       const P = cur.parentBody, a1 = cur.a, a2 = T.a, mu = P.mu;
       const at = (a1 + a2) / 2;
       const vi1 = Math.abs(Math.sqrt(mu / a1) * (Math.sqrt(2 * a2 / (a1 + a2)) - 1));
       const vi2 = Math.abs(Math.sqrt(mu / a2) * (1 - Math.sqrt(2 * a1 / (a1 + a2))));
-      const r0 = cur.R + lowOrbitAlt(cur), r1 = T.R + lowOrbitAlt(T);
-      dv += Math.sqrt(vi1 * vi1 + 2 * cur.mu / r0) - Math.sqrt(cur.mu / r0) + Math.sqrt(vi2 * vi2 + 2 * T.mu / r1) - Math.sqrt(T.mu / r1);
+      dv += esc(cur, vi1, r0) + esc(T, vi2, r1);
       time += Math.PI * Math.sqrt(at * at * at / mu);
     } else if (leg.type === 'up') {
-      const P = T, r1 = P.R + lowOrbitAlt(P), a = cur.a;
+      const P = T, a = cur.a;
       const vneed = Math.sqrt(2 * P.mu * r1 / (a * (a + r1)));
-      const vi = cur.vOrb - vneed, r0 = cur.R + lowOrbitAlt(cur);
-      dv += Math.sqrt(vi * vi + 2 * cur.mu / r0) - Math.sqrt(cur.mu / r0);
+      dv += esc(cur, cur.vOrb - vneed, r0);
       const vp = Math.sqrt(2 * P.mu / r1 - 2 * P.mu / (a + r1));
-      if (!(P.id === 'earth')) dv += vp - Math.sqrt(P.mu / r1);
+      if (P.id !== 'earth') dv += vp - Math.sqrt(P.mu / r1);
       const at = (a + r1) / 2; time += Math.PI * Math.sqrt(at * at * at / P.mu);
     } else {
-      const P = cur, r0 = P.R + lowOrbitAlt(P), a = T.a, at = (r0 + a) / 2;
-      dv += Math.sqrt(P.mu / r0) * (Math.sqrt(2 * a / (r0 + a)) - 1);
+      const P = cur, a = T.a, at = (r0 + a) / 2;
+      dv += Math.abs(Math.sqrt(P.mu / r0) * (Math.sqrt(2 * a / (r0 + a)) - 1));
       const va = Math.sqrt(P.mu / a) * Math.sqrt(2 * r0 / (r0 + a));
-      const vi = Math.abs(Math.sqrt(P.mu / a) - va), r1 = T.R + lowOrbitAlt(T);
-      dv += Math.sqrt(vi * vi + 2 * T.mu / r1) - Math.sqrt(T.mu / r1);
+      dv += esc(T, Math.abs(Math.sqrt(P.mu / a) - va), r1);
       time += Math.PI * Math.sqrt(at * at * at / P.mu);
     }
-    cur = T;
-  }
+    cur = T; r0 = r1;
+  });
   return { dv, time };
 }
 function openTargets() {
@@ -730,8 +733,8 @@ function openTargets() {
     const ok = veh.unlimitedFuel || est.dv < have;
     const days = est.time / 86400;
     const tt = days >= 1 ? `${digits(days.toFixed(0))} ${t('days')}` : `${digits((est.time / 3600).toFixed(1))} ${t('hours')}`;
-    return `<button class="btn tgt" data-t="${b.id}"><i style="background:${BODY_COL[b.id]}"></i><div><span>${t(b.id)}</span><small>${t('needDv')} ${digits(Math.round(est.dv))} ${t('ms')} · ${t('travelTime')} ${tt}</small><small style="color:${ok ? '#7ee787' : '#ff6b6b'}">${t('available')} ${veh.unlimitedFuel ? '∞' : digits(Math.round(have))} ${t('ms')}</small></div></button>`;
-  }).join('') + `</div><button class="btn" id="tClose">${t('close')}</button>`;
+    return `<button class="btn tgt" data-t="${b.id}"><i style="background:${BODY_COL[b.id]}"></i><div><span>${t(b.id)} <b style="color:${ok ? '#7ee787' : '#ff6b6b'}">●</b></span><small>Δv ≈ ${digits(Math.round(est.dv))} ${t('ms')} · ${tt}</small></div></button>`;
+  }).join('') + `</div><div style="font-size:calc(var(--fs)*.85);color:#9fc0e0">${t('available')}: Δv ${veh.unlimitedFuel ? '∞' : digits(Math.round(have))} ${t('ms')} · <b style="color:#7ee787">●</b>/<b style="color:#ff6b6b">●</b></div><button class="btn" id="tClose">${t('close')}</button>`;
   openModal(html, (p) => {
     p.querySelectorAll('[data-t]').forEach((bt) => bt.onclick = () => { audio.click(); closeModal(); startTravel(bodies[bt.dataset.t]); });
     $('tClose').onclick = () => { audio.click(); closeModal(); };
@@ -950,7 +953,7 @@ function updateWorld(dt) {
       const cr = V.sub(ca, bodyAbs);
       const crn = V.len(cr);
       const gh = surfaceHeight(veh.body, V.scale(cr, 1 / crn), 2);
-      const minR = veh.body.R + gh + 2.0;
+      const minR = veh.body.R + gh + 2.0 + Math.min(60, cam.dist * 0.04);
       if (crn < minR) ca = V.add(bodyAbs, V.scale(cr, minR / crn));
     }
     V.set(camAbs, ca);
@@ -1005,10 +1008,12 @@ function updateWorld(dt) {
     if (inBody.id !== 'earth') bn.set(inBody.atmo.color[0], inBody.atmo.color[1], inBody.atmo.color[2]);
     skyCol = bn.multiplyScalar(0.55 * day * thick + 0.015);
     gndCol = new THREE.Color(0.35, 0.3, 0.25).multiplyScalar(0.35 * day + 0.01);
-  } else if (inBody.type === 'rocky' && camAltB < inBody.R * 2) {
+  } else if ((inBody.type === 'rocky' || inBody.type === 'gas') && camAltB < inBody.R * 2) {
     // reflected planet light
     const pl = sample(inBody, upC, 50000, tmpS);
-    gndCol = new THREE.Color(pl.r, pl.g, pl.b).multiplyScalar(0.25 * day + 0.01);
+    const k = Math.min(1, inBody.R / Math.max(camAltB, 1) * 0.6);
+    gndCol = new THREE.Color(pl.r, pl.g, pl.b).multiplyScalar((0.9 * day + 0.01) * k);
+    if (inBody.id === 'earth') gndCol.lerp(new THREE.Color(0.35, 0.5, 0.8).multiplyScalar(0.9 * day * k), 0.5);
   }
   hemi.color.copy(skyCol); hemi.groundColor.copy(gndCol); hemi.intensity = hemiI * Math.min(1.5, sunI / 3.2 + 0.3);
   hemi.position.set(upC.x, upC.y, upC.z);
@@ -1154,7 +1159,7 @@ function emitParticles(dt, pr) {
     const k = Math.min(6, Math.floor(Math.min(1, veh.heat / 3e7) * 60 * dt + Math.random()));
     for (let i = 0; i < k; i++) {
       const vd = V.norm(veh.v);
-      particles.emit(b, V.addScaled(veh.r, vd, 2), V.add(veh.v, V.scale(vd, -120 - Math.random() * 100)), 0.6 + Math.random() * 0.5, 2, 6, 3, 2.5, 0);
+      particles.emit(b, V.addScaled(veh.r, vd, -3), V.add(veh.v, V.scale(vd, -300 - Math.random() * 200)), 0.8 + Math.random() * 0.6, 4, 14, 3, 1.5, 0);
     }
   }
 }
@@ -1227,4 +1232,23 @@ applyI18n();
 showMenu();
 resize();
 requestAnimationFrame(frame);
-window.__ov = { sim: (sec) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { updateCountdown(1 / 60); stepSim(game, 1 / 60); } return game.veh.altitude(); }, terrainPoolSize, frames: () => frameCount, game, cam, settings, toast, newLaunch, toggleMap, pv, renderer, scene, camera };
+function teleport(id, mode, dirv) {
+  const b = bodies[id];
+  const veh = game.veh;
+  const P = veh.parts;
+  P.boosters.attached = P.core.attached = P.les.attached = P.fairing.attached = false;
+  if (mode !== 'orbitFull') P.upper.attached = false;
+  P.lander.lit = true; veh.onPad = false; game.launched = true;
+  veh.body = b;
+  const sd = V.norm(V.scale(absPos(b, game.t), -1));
+  const d = V.norm(dirv || V.add(V.rotY(sd, -0.9), { x: 0, y: 0.08, z: 0 }));
+  if (mode === 'landed') {
+    veh.r = V.scale(d, b.R + surfaceHeight(b, d, 1) + 0.04); veh.v = V.v(); veh.landed = true; P.lander.legs = true; rocket.setLegs(1);
+  } else {
+    const r = b.R + lowOrbitAlt(b);
+    veh.r = V.scale(d, r); veh.v = V.scale(V.norm(V.cross({ x: 0, y: 1, z: 0 }, d)), Math.sqrt(b.mu / r)); veh.landed = false;
+  }
+  veh.q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d.x, d.y, d.z));
+  return b.id;
+}
+window.__ov = { teleport, startEVA, sim: (sec) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { updateCountdown(1 / 60); stepSim(game, 1 / 60); } return game.veh.altitude(); }, terrainPoolSize, frames: () => frameCount, game, cam, settings, toast, newLaunch, toggleMap, pv, renderer, scene, camera };

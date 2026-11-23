@@ -26,7 +26,8 @@ export function stepSim(game, realDt) {
     // long autopilot burns: run physics a bit faster once clear of the launch spectacle
     if (warp === 1 && veh.throttle > 0 && veh.engineLit()) {
       const b = veh.body, alt = veh.altitude();
-      const auto = (!b.atmo || b.atmo.rho0 < 0.5 || alt > b.atmo.h * 0.25) ? 2 : 1;
+      let auto = (!b.atmo || b.atmo.rho0 < 0.5 || alt > b.atmo.h * 0.25) ? 2 : 1;
+      if (ap.mode === 'land' && veh.terrainAlt() < 2500) auto = 1;
       warp = Math.min(4, Math.max(auto, game.warp));
     }
   }

@@ -330,6 +330,33 @@ export class RocketModel {
     lander.add(this.plumeGroups.lander);
     this.nozzles = { core: coreNoz, boosters: bNoz, upper: uNoz, lander: lNoz };
 
+    // re-entry plasma sheath
+    const prof = [];
+    for (let i = 0; i <= 20; i++) { const tt = i / 20; prof.push(new THREE.Vector2(2.2 + 2.6 * Math.pow(tt, 0.6), -0.8 + tt * 16)); }
+    this.plasmaMat = new THREE.ShaderMaterial({
+      uniforms: { uI: { value: 0 }, uTime: { value: 0 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying float vY; varying vec3 vN; varying vec3 vV; varying vec3 vP;\nvoid main(){ vY = (position.y + 0.8) / 16.0; vP = position; vN = normalize(mat3(modelMatrix)*normal); vec4 wp = modelMatrix*vec4(position,1.0); vV = normalize(-wp.xyz); gl_Position = projectionMatrix*viewMatrix*wp;\n#include <logdepthbuf_vertex>\n}`,
+      fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\n${NOISE_GLSL}\nuniform float uI, uTime; varying float vY; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+        void main(){
+          #include <logdepthbuf_fragment>
+          float rim = 1.0 - abs(dot(normalize(vN), vV));
+          float n = snoise(vec3(vP.x * 0.6, vP.y * 0.25 - uTime * 9.0, vP.z * 0.6)) * 0.5 + 0.5;
+          float a = pow(1.0 - vY, 2.6) * (0.15 + 0.85 * rim * rim) * (0.5 + 0.7 * n) * uI * 0.55;
+          vec3 c = mix(vec3(1.0, 0.95, 0.8), vec3(1.0, 0.35, 0.1), smoothstep(0.0, 0.35, vY));
+          c = mix(c, vec3(0.9, 0.3, 0.9), smoothstep(0.5, 1.0, vY) * 0.4);
+          gl_FragColor = vec4(c * a * 2.5, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.plasma = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), this.plasmaMat);
+    this.plasma.visible = false; this.plasma.frustumCulled = false; this.plasma.renderOrder = 21;
+    this.root.add(this.plasma);
+    this.plasmaGlow = new THREE.Mesh(new THREE.SphereGeometry(2.6, 24, 12), new THREE.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.plasmaGlow.scale.set(1, 0.35, 1);
+    this.plasma.add(this.plasmaGlow);
+
     // engine glow light
     this.engineLight = new THREE.PointLight(0xffa860, 0, 400, 1.6);
     this.root.add(this.engineLight);
@@ -421,8 +448,8 @@ export class RocketModel {
     this.legDeploy = d;
     for (const leg of this.legs) {
       // stowed: legs swing up along the body; deployed: splayed
-      leg.rotation.z = (1 - d) * 0.62;
-      leg.position.y = (1 - d) * 0.2;
+      leg.rotation.z = -(1 - d) * 0.45;
+      leg.position.y = (1 - d) * 0.15;
     }
   }
 
@@ -456,6 +483,17 @@ export class RocketModel {
     const anyLit = lit('core') || lit('upper') || lit('lander');
     this.engineLight.intensity = anyLit ? (lit('core') ? 9000 : 1500) * thr * (0.85 + Math.random() * 0.3) : 0;
     this.engineLight.position.set(0, -4, 0);
+    // plasma
+    const heatI = THREE.MathUtils.smoothstep(veh.heat || 0, 1.5e6, 1.6e7);
+    this.plasma.visible = heatI > 0.01;
+    if (this.plasma.visible) {
+      const vl = new THREE.Vector3(veh.v.x, veh.v.y, veh.v.z).normalize().applyQuaternion(veh.q.clone().invert());
+      this.plasma.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vl.negate());
+      this.plasma.position.set(0, 0.2, 0);
+      this.plasmaMat.uniforms.uI.value = heatI * (0.85 + Math.random() * 0.3);
+      this.plasmaMat.uniforms.uTime.value = this.time;
+      this.plasmaGlow.material.opacity = heatI * 0.6;
+    }
     // chutes
     const ch = veh.chutesOn();
     this.chutes.visible = ch;

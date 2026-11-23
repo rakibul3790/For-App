@@ -131,13 +131,29 @@ const POOL = { workers: [], busy: 0, cb: new Map(), nextId: 1, ok: false };
   } catch (e) { POOL.ok = false; }
 })();
 let rr = 0;
-function requestNode(msg, cb) {
+const PENDING = new Map(); // id -> {t, node}
+function requestNode(msg, cb, node) {
   const id = POOL.nextId++;
-  POOL.cb.set(id, cb);
+  POOL.cb.set(id, (d) => { PENDING.delete(id); cb(d); });
+  PENDING.set(id, { t: performance.now(), node });
   POOL.busy++;
   POOL.workers[rr++ % POOL.workers.length].postMessage({ ...msg, id });
 }
-export function terrainPoolSize() { return POOL.ok ? POOL.workers.length : 0; }
+// watchdog: if workers stop answering, fall back to main-thread generation
+function checkPool() {
+  if (!POOL.ok) return;
+  const now = performance.now();
+  for (const [, p] of PENDING) {
+    if (now - p.t > 6000) {
+      POOL.ok = false;
+      for (const [, q] of PENDING) q.node.queued = false;
+      PENDING.clear(); POOL.cb.clear(); POOL.busy = 0;
+      for (const w of POOL.workers) w.terminate();
+      return;
+    }
+  }
+}
+export function terrainPoolSize() { checkPool(); return POOL.ok ? POOL.workers.length : 0; }
 
 // ---------------- Quadtree terrain ----------------
 class QNode {
@@ -177,7 +193,7 @@ export class TerrainQT {
       node.queued = false;
       if (node.alive) this.makeMesh(node, d);
       this.pump();
-    });
+    }, node);
   }
   pump() {
     const cap = terrainPoolSize() * 2;
@@ -351,8 +367,8 @@ function ringMaterial(id, pv, R) {
         float r = length(vL) / uR;
         if (r < uIn || r > uOut) discard;
         float x = (r - uIn) / (uOut - uIn);
-        float d = 0.55 + 0.45 * sin(x * 140.0) * sin(x * 37.0 + 1.0);
-        d *= 0.6 + 0.4 * hash(floor(x * 300.0));
+        float d = 0.7 + 0.18 * sin(x * 61.0) * sin(x * 23.0 + 1.0) + 0.12 * sin(x * 9.0);
+        d *= 0.8 + 0.2 * hash(floor(x * 140.0));
         d *= smoothstep(0.0, 0.05, x) * smoothstep(1.0, 0.92, x);
         d *= 1.0 - 0.9 * smoothstep(0.47, 0.49, x) * smoothstep(0.55, 0.53, x); // Cassini-like gap
         d *= 1.0 - 0.6 * smoothstep(0.82, 0.83, x) * smoothstep(0.86, 0.85, x);
@@ -363,7 +379,7 @@ function ringMaterial(id, pv, R) {
         float tc = dot(-p, uSun);
         float sh = 1.0;
         if (tc > 0.0) { vec3 pc = p + uSun * tc; if (length(pc) < uR) sh = 0.12; }
-        gl_FragColor = vec4(col * uSunI * sh * 0.9, d * 0.85);
+        gl_FragColor = vec4(col * uSunI * sh * 0.8, d * 0.7);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

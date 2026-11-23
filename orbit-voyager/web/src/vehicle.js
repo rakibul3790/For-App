@@ -343,6 +343,7 @@ export class Vehicle {
 
   // Analytic propagation with SOI-safe substeps. Returns time actually advanced.
   railsAdvance(t0, dt) {
+    this.gforce = 0; this.dynP = 0; this.heat = 0;
     let rem = dt, t = t0;
     let guard = 0, rpCache = null;
     while (rem > 1e-6 && guard++ < 4000) {

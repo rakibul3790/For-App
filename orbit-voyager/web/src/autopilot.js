@@ -68,7 +68,7 @@ export function route(from, to) {
 }
 
 // periapsis radius to use when arriving at body `b` (next leg may need high orbit)
-function arrivalRp(b, nextLeg, landHome) {
+export function arrivalRp(b, nextLeg, landHome) {
   if (landHome && b.id === 'earth' && !nextLeg) return b.R + 32000;
   if (nextLeg && nextLeg.type === 'down') return nextLeg.to.a * 0.8;
   return b.R + lowOrbitAlt(b);
