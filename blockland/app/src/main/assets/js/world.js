@@ -51,7 +51,7 @@ function genChunk(c){
         else if(y<h){if(b===BIO_DESERT)id=y<h-2?B.SANDSTONE:B.SAND;else if(shore)id=B.SAND;else id=B.DIRT;}
         else if(y===h){if(h<SEA)id=NZ.n2(wx*.06,wz*.06)>.25?B.GRAVEL:B.SAND;else if(shore||b===BIO_DESERT)id=B.SAND;else if(b===BIO_SNOW)id=B.SNOWGRASS;else id=B.GRASS;}
         else id=y<=SEA?B.WATER:0;
-        if(id&&id!==B.WATER&&id!==B.BEDROCK&&y>4&&y<=caveTop&&isCave(wx,y,wz))id=0;
+        if(id&&id!==B.WATER&&id!==B.BEDROCK&&y>4&&y<=caveTop&&isCave(wx,y,wz))id=y<=10?B.LAVA:0;
         d[idx(x,y,z)]=id;
       }
     }
@@ -147,7 +147,7 @@ function meshChunk(c){
       if(no+VS*24>OA.length)OA=growF(OA);
       const tl=BT[b*4],u0=(tl%TPR)*TSZ+EPS,v0=Math.floor(tl/TPR)*TSZ+EPS,us=TSZ-2*EPS,sk=SLA[p]/15,bl=BLA[p]/15,wx=bx+x,wz=bz+z,a=.15,e=.85;
       const quads=[[[a,0,a],[e,0,e],[e,1,e],[a,1,a]],[[e,0,a],[a,0,e],[a,1,e],[e,1,a]]];
-      for(const q of quads)for(const rev of [0,1]){const ord=rev?[0,2,1,0,3,2]:ORD0;for(const k of ord){const cc=q[k];no=put(OA,no,wx+cc[0],y+cc[1],wz+cc[2],u0+UVK[k][0]*us,v0+UVK[k][1]*us,.95,sk,bl)}}
+      for(const q of quads)for(const rev of [0,1]){const ord=rev?[0,2,1,0,3,2]:ORD0;for(const k of ord){const cc=q[k];no=put(OA,no,wx+cc[0],y+cc[1],wz+cc[2],u0+UVK[k][0]*us,v0+UVK[k][1]*us,cc[1]?2.95:.95,sk,bl)}}
       continue;
     }
     if(rt===2){ // torch
@@ -171,7 +171,7 @@ function meshChunk(c){
       const u0=(tl%TPR)*TSZ+EPS,v0=Math.floor(tl/TPR)*TSZ+EPS,us=TSZ-2*EPS;
       if(liq){
         if(nw+VS*6>WA.length)WA=growF(WA);
-        const low=LIQ[REG[p+RA]]?0:.12,sk=SLA[q]/15,bl=BLA[q]/15;
+        const low=LIQ[REG[p+RA]]?0:.12,sk=SLA[q]/15,bl=b===B.LAVA?1:BLA[q]/15;
         for(const k of ORD0){const cc=F.c[k];nw=put(WA,nw,bx+x+cc[0],y+cc[1]-(cc[1]?low:0),bz+z+cc[2],u0+UVK[k][0]*us,v0+UVK[k][1]*us,F.s,sk,bl)}
         continue;
       }
@@ -185,10 +185,10 @@ function meshChunk(c){
         if(!s1){sk+=SLA[ia];bl+=BLA[ia];n++}if(!s2){sk+=SLA[ib];bl+=BLA[ib];n++}if(!cn&&!(s1&&s2)){sk+=SLA[ic];bl+=BLA[ic];n++}
         Lsh[k]=F.s*AOL[ao[k]];Lsk[k]=sk/(n*15);Lbl[k]=Math.max(bl/(n*15),em);if(em)Lsh[k]=1;
       }
-      const ord=(ao[0]+ao[2]<ao[1]+ao[3])?ORD1:ORD0;
+      const ord=(ao[0]+ao[2]<ao[1]+ao[3])?ORD1:ORD0;const sway=(b===B.LEAVES||b===B.BIRCH_LEAVES)?4:0;
       for(const k of ord){const cc=F.c[k];let yy=y+cc[1],vv=v0+UVK[k][1]*us;
         if(half&&cc[1]){yy=y+hgt;if(f!==2&&f!==3)vv=v0+(1-hgt)*TSZ}
-        no=put(OA,no,bx+x+cc[0],yy,bz+z+cc[2],u0+UVK[k][0]*us,vv,Lsh[k],Lsk[k],Lbl[k])}
+        no=put(OA,no,bx+x+cc[0],yy,bz+z+cc[2],u0+UVK[k][0]*us,vv,Lsh[k]+sway,Lsk[k],Lbl[k])}
     }
   }}
   if(!c.vb){c.vb=gl.createBuffer();c.wb=gl.createBuffer()}
@@ -250,6 +250,7 @@ function supported(b,x,y,z){
 function checkBlock(x,y,z){
   if(y<0||y>=CH)return;const b=getB(x,y,z);if(!b)return;const d=BL[b];
   if(d.support&&!supported(b,x,y,z)){breakNatural(x,y,z);return}
+  if(b===B.LAVA){for(const [a,c,e] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]])if(isWater(getB(x+a,y+c,z+e))){setBlock(x,y,z,B.OBSIDIAN,true);sfx('fizz',x,y,z);spawnPuff(x+.5,y+.6,z+.5,6,.15);return}}
   if(d.fall){const below=getB(x,y-1,z);if(y>0&&(below===0||LIQ[below]||RTYPE[below]===1)){setBlock(x,y,z,0,true);spawnFalling(x,y,z,b);updateNeighbors(x,y,z)}}
 }
 function breakNatural(x,y,z){
@@ -292,7 +293,7 @@ function scheduleLeafDecay(x,y,z){
     let near=false;for(const l of logs){if(Math.abs(l[0]-px)<=4&&Math.abs(l[1]-py)<=4&&Math.abs(l[2]-pz)<=4){near=true;break}}
     if(!near)decayQ.push({x:px,y:py,z:pz,t:rand(1,14)})}
 }
-function hasWaterNear(x,y,z){for(let dy=0;dy<=1;dy++)for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++)if(LIQ[getB(x+dx,y+dy,z+dz)])return true;return false}
+function hasWaterNear(x,y,z){for(let dy=0;dy<=1;dy++)for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++)if(isWater(getB(x+dx,y+dy,z+dz)))return true;return false}
 function growTree(x,y,z,birch){
   for(let i=1;i<=6;i++){const b=getB(x,y+i,z);if(b&&!isLeaves(b)&&RTYPE[b]!==1)return false}
   if(y+8>=CH)return false;
@@ -311,10 +312,10 @@ function worldTicks(dt){
   for(const key in W.ticks){
     const [x,y,z]=key.split(',').map(Number);if(!chunkLoaded(x,z))continue;const b=getB(x,y,z);
     if(b===B.SAPLING||b===B.BIRCH_SAPLING){if(Math.random()<1/110)growTree(x,y,z,b===B.BIRCH_SAPLING);}
-    else if(isWheat(b)){if(b<B.WHEAT_RIPE){const wet=getB(x,y-1,z)===B.FARMLAND_WET;if(Math.random()<(wet?1/40:1/90))setBlock(x,y,z,b+1)}}
+    else if(isCrop(b)){if(!cropRipe(b)){const wet=getB(x,y-1,z)===B.FARMLAND_WET;if(Math.random()<(wet?1/40:1/90)*(b>=77?2:1))setBlock(x,y,z,b+1)}}
     else if(b===B.FARMLAND||b===B.FARMLAND_WET){const wet=hasWaterNear(x,y,z);
       if(wet&&b===B.FARMLAND)setBlock(x,y,z,B.FARMLAND_WET);else if(!wet&&b===B.FARMLAND_WET)setBlock(x,y,z,B.FARMLAND);
-      else if(!wet&&!isWheat(getB(x,y+1,z))&&Math.random()<1/40)setBlock(x,y,z,B.DIRT);
+      else if(!wet&&!isCrop(getB(x,y+1,z))&&Math.random()<1/40)setBlock(x,y,z,B.DIRT);
       if(OPQ[getB(x,y+1,z)])setBlock(x,y,z,B.DIRT);}
     else delete W.ticks[key];
   }

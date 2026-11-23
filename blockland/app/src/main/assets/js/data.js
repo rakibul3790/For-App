@@ -118,6 +118,17 @@ function buildAtlas(){
   tile('spider_body',(x,y,R)=>{const v=Nz(R,16);return[48+v,40+v,38+v]});
   tile('spider_face',(x,y,R)=>{const v=Nz(R,12);if((y===5||y===6)&&(x===4||x===5||x===10||x===11))return[230,30,30];if(y===8&&(x===6||x===9))return[200,30,30];return[40+v,34+v,32+v]});
   tile('white',()=>[255,255,255]);
+  tile('lava',(x,y,R)=>{const v=Math.sin(x*.9+Math.sin(y*.7)*2)*30+Math.sin(y*.6-x*.3)*20+Nz(R,20);const crust=hh(x>>1,y>>1,201)<.18;return crust?[120+v*.3,30,10]:[235+v*.2,120+v,20+v*.3,255]});
+  for(let s=0;s<4;s++)tile('carrot'+s,(x,y,R)=>{const ht=3+s*3+((hh(x,s,301)*2)|0);if(x%3!==1)return[0,0,0,0];if(15-y<ht)return[60+Nz(R,20),140+Nz(R,30),40];if(s===3&&15-y<ht+2&&15-y>=ht-1&&x%6===1)return[240,130,30];return[0,0,0,0]});
+  // player skin (original character)
+  const SK=[214,166,128],HR=[84,52,30];
+  tile('pl_face',(x,y,R)=>{const v=Nz(R,8);if(y<3||(y<4&&(x<2||x>13)))return[HR[0]+v,HR[1]+v,HR[2]+v];if(y===8&&(x===4||x===11))return[40,60,90];if(y===8&&(x===3||x===12))return[245,245,245];if(y===7&&x>=3&&x<=5)return[HR[0],HR[1],HR[2]];if(y===7&&x>=10&&x<=12)return[HR[0],HR[1],HR[2]];if(y===12&&x>=6&&x<=9)return[150,90,80];return[SK[0]+v,SK[1]+v,SK[2]+v]});
+  tile('pl_head',(x,y,R)=>{const v=Nz(R,8);if(y<6)return[HR[0]+v,HR[1]+v,HR[2]+v];return[SK[0]+v,SK[1]+v,SK[2]+v]});
+  tile('pl_hair',(x,y,R)=>{const v=Nz(R,10);return[HR[0]+v,HR[1]+v,HR[2]+v]});
+  tile('pl_skin',(x,y,R)=>{const v=Nz(R,8);return[SK[0]+v,SK[1]+v,SK[2]+v]});
+  tile('pl_shirt',(x,y,R)=>{const v=Nz(R,10);if(y<2&&x>5&&x<10)return[SK[0],SK[1],SK[2]];return[200+v,90+v*.6,40+v*.4]});
+  tile('pl_arm',(x,y,R)=>{const v=Nz(R,8);if(y<5)return[200+v,90+v*.6,40+v*.4];return[SK[0]+v,SK[1]+v,SK[2]+v]});
+  tile('pl_pants',(x,y,R)=>{const v=Nz(R,10);if(y>12)return[50+v,40+v,34+v];return[60+v,74+v,62+v]});
   // ---------- item sprites ----------
   const T=(h,H,k)=>({h,H,k,s:[150,110,60],b:[96,68,34]});
   const TIER=[T([150,115,60],[190,150,90],[100,75,40]),T([130,130,130],[175,175,175],[80,80,80]),T([215,215,215],[255,255,255],[140,140,140]),T([250,212,60],[255,248,160],[180,130,20]),T([80,225,215],[200,255,250],[30,140,140])];
@@ -191,6 +202,11 @@ function buildAtlas(){
   sprite('i_glowdust',M.dust,{y:[240,200,80],Y:[255,240,150]});
   sprite('i_snowball',M.ball,{w:[245,250,255],W:[255,255,255],b:[200,215,235]});
   sprite('i_bonemeal',M.meal,{w:[240,240,230],W:[255,255,255],b:[200,200,190]});
+  const BKT=['................','................','................','...kkkkkkkkkk...','..kIIIIIIIIIIk..','..kiLLLLLLLLik..','..kiLLLLLLLLik..','...kiiiiiiiik...','...kiiiiiiiik...','....kiiiiiik....','....kiiiiiik....','.....kkkkkk.....','................','................','................','................'];
+  const bp=(L)=>({k:[60,60,64],I:[220,220,225],i:[170,170,176],L});
+  sprite('i_bucket',BKT,bp([70,70,74]));sprite('i_water_bucket',BKT,bp([50,100,220]));sprite('i_lava_bucket',BKT,bp([250,120,20]));
+  sprite('i_carrot',['................','...........g.g..','..........gGg...','.........ggg.g..','........oog.....','.......oOoo.....','......oOooo.....','.....oOood......','....oOood.......','...ooood........','..oood..........','..ood...........','..od............','................','................','................'],{g:[60,150,40],G:[100,190,60],o:[240,130,30],O:[255,180,90],d:[190,90,20]});
+
 }
 buildAtlas();
 
@@ -257,6 +273,9 @@ for(let d=0;d<4;d++){defB(63+d,'FURNACE'+d,'Furnace',['furnace_top','furnace_sid
   defB(71+d,'CHEST'+d,'Chest',['chest_top','chest_side','chest_top'],Object.assign(W_(2.5),{front:'chest_front',face:d,use:'chest',fuel:15,creative:d===0?1:0,drop:()=>[[71,1]]}));}
 B.FURNACE=63;B.CHEST=71;
 defB(75,'BED','Bed',['bed_top','bed_side','planks'],{hard:.2,snd:'wood',render:'half',h:9/16,trans:1,use:'bed',stack:1});
+defB(76,'LAVA','Lava','lava',{solid:0,trans:1,liquid:1,hard:-1,light:15,snd:'grass'});
+for(let s=0;s<4;s++)defB(77+s,'CARROT'+s,'Carrots','carrot'+s,Object.assign({},PLANT,{support:'farm',creative:0,tick:'crop',drop:s<3?()=>[[294,1]]:()=>[[294,randi(2,5)]]}));
+
 const NB=256,SOLID=new Uint8Array(NB),OPQ=new Uint8Array(NB),LIQ=new Uint8Array(NB),LIGHT=new Uint8Array(NB),SKYB=new Uint8Array(NB),BT=new Uint16Array(NB*4),COLH=new Float32Array(NB).fill(1),RTYPE=new Uint8Array(NB);
 // RTYPE: 0 cube,1 cross,2 torch,3 half,4 liquid
 for(const b of BL){if(!b)continue;const i=b.id;
@@ -270,6 +289,8 @@ for(const b of BL){if(!b)continue;const i=b.id;
 const isLeaves=id=>id===B.LEAVES||id===B.BIRCH_LEAVES;
 const isLog=id=>id===B.LOG||id===B.BIRCH;
 const isWheat=id=>id>=50&&id<=57;
+const isCrop=id=>(id>=50&&id<=57)||(id>=77&&id<=80),cropRipe=id=>id===57||id===80,cropMax=id=>id<=57?57:80;
+const isWater=id=>id===9,isLava=id=>id===76;
 const isSoil=id=>id===B.GRASS||id===B.DIRT||id===B.SNOWGRASS||id===B.FARMLAND||id===B.FARMLAND_WET;
 const isFurnace=id=>id>=63&&id<=70,isChest=id=>id>=71&&id<=74,isWallTorch=id=>id>=59&&id<=62;
 
@@ -278,7 +299,7 @@ const IT={};    // id -> def  (blocks are items too)
 function defI(id,key,name,tex,o){IT[id]=Object.assign({id,key,name,tex:TILES[tex],stack:64},o||{});B[key]=id}
 for(const b of BL){if(!b)continue;IT[b.id]={id:b.id,key:b.key,name:b.name,block:b.id,stack:b.stack||64,fuel:b.fuel,creative:b.creative&&!b.liquid?1:(b.liquid?1:0),
   flat:(b.render==='cross'||b.render==='torch')?TILES[b.top]:null}}
-IT[9].creative=1;IT[13].creative=1;
+IT[9].creative=1;IT[13].creative=1;IT[76].creative=1;
 defI(256,'STICK','Stick','i_stick',{fuel:5});
 defI(257,'COAL_I','Coal','i_coal',{fuel:80});
 defI(258,'CHARCOAL','Charcoal','i_charcoal',{fuel:80});
@@ -314,6 +335,10 @@ defI(287,'BOOK','Book','i_book');
 defI(288,'GLOWDUST','Glowstone Dust','i_glowdust');
 defI(289,'SNOWBALL','Snowball','i_snowball',{stack:16});
 defI(290,'BONEMEAL','Bone Meal','i_bonemeal');
+defI(291,'BUCKET','Bucket','i_bucket',{stack:16});
+defI(292,'WATER_BUCKET','Water Bucket','i_water_bucket',{stack:1});
+defI(293,'LAVA_BUCKET','Lava Bucket','i_lava_bucket',{stack:1,fuel:1000});
+defI(294,'CARROT_I','Carrot','i_carrot',{food:[3,3.6],plant:77});
 const TIERN=['Wooden','Stone','Iron','Golden','Diamond'],TIERK=['wood','stone','iron','gold','diamond'];
 const TYPEN=['Pickaxe','Axe','Shovel','Sword','Hoe'],TYPEK=['pick','axe','shovel','sword','hoe'];
 const T_SPEED=[2,4,6,12,8],T_LVL=[1,2,3,1,4],T_DUR=[59,131,250,32,1561];
@@ -354,6 +379,7 @@ R(28,1,['PPP','BBB','PPP'],{P:K.P,B:K.BK});
 R(283,4,['F','S','E'],{F:K.FL,S:K.S,E:K.FE});
 R(38,1,['MMM','MMM','MMM'],{M:K.MS});
 SL(290,3,[K.BN]);
+R(291,1,['I I',' I '],{I:K.I});
 const SMELT={8:10,4:3,259:261,260:262,15:261,16:262,14:257,17:263,5:258,31:258,269:270,271:272,273:274,275:276};
 const SMELT_TIME=10;
 function fuelOf(id){const d=IT[id];return d&&d.fuel?d.fuel:0}

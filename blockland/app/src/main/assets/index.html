@@ -167,6 +167,14 @@ h2{font:800 clamp(16px,5vmin,30px)/1.1 system-ui;text-shadow:.35vmin .35vmin 0 #
 .screen:not(#invS)>*:first-child{margin-top:auto}.screen:not(#invS)>*:last-child{margin-bottom:auto}
 .frow{display:flex;gap:2.5vmin;width:min(92vw,560px)}.frow .field{flex:1;width:auto}
 #create .field{margin-bottom:1.8vmin}#create h2{margin-bottom:2vmin}
+#bView{right:calc(var(--padr) + 22vmin);top:2.5vmin;width:9vmin;height:9vmin;min-width:36px;min-height:36px}
+#vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.28) 100%)}
+#fireO{position:absolute;left:0;right:0;bottom:0;height:45%;background:linear-gradient(transparent,rgba(255,120,20,.35) 50%,rgba(255,200,60,.55));animation:fireF .18s infinite alternate}
+@keyframes fireF{from{opacity:.75;transform:scaleY(1)}to{opacity:1;transform:scaleY(1.06)}}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#flash.on{animation:flashA .6s ease-out}
+@keyframes flashA{0%{opacity:.85}15%{opacity:.1}25%{opacity:.6}100%{opacity:0}}
+#create .seg .mb{padding:0 1vmin}
 </style>
 </head>
 <body>
@@ -174,6 +182,9 @@ h2{font:800 clamp(16px,5vmin,30px)/1.1 system-ui;text-shadow:.35vmin .35vmin 0 #
 <div id="touch"></div>
 
 <div id="hud" class="hide">
+  <div id="vig"></div>
+  <div id="fireO" class="hide"></div>
+  <div id="flash"></div>
   <div id="hurt"></div>
   <div id="cross" class="hide"></div>
   <div id="info"></div>
@@ -183,6 +194,7 @@ h2{font:800 clamp(16px,5vmin,30px)/1.1 system-ui;text-shadow:.35vmin .35vmin 0 #
   <div id="eatbar" class="hide"><div id="eatfill"></div></div>
   <div id="toast"></div>
   <div id="bPause" class="rbtn pe"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg></div>
+  <div id="bView" class="rbtn pe"><svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-2.3a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"/></svg></div>
   <div id="bAim" class="rbtn pe"><svg viewBox="0 0 24 24"><path d="M11 2h2v6h-2zM11 16h2v6h-2zM2 11h6v2H2zM16 11h6v2h-6z"/><circle cx="12" cy="12" r="1.6"/></svg></div>
   <div id="bFly" class="rbtn pe">FLY</div>
   <div id="bDown" class="rbtn pe hide"><svg viewBox="0 0 24 24"><path d="M12 19 3 8h18z"/></svg></div>
@@ -199,7 +211,7 @@ h2{font:800 clamp(16px,5vmin,30px)/1.1 system-ui;text-shadow:.35vmin .35vmin 0 #
     <button class="mb green" id="mPlay">Play</button>
     <div class="row2"><button class="mb" id="mSettings">Settings</button><button class="mb" id="mHelp">How to Play</button></div>
   </div>
-  <div class="ver">BlockLand v2.0 · Survival &amp; Creative</div>
+  <div class="ver">BlockLand v3.0 · Survival · Creative · Spectator</div>
 </div>
 
 <div id="worlds" class="screen dirt hide">
@@ -211,7 +223,7 @@ h2{font:800 clamp(16px,5vmin,30px)/1.1 system-ui;text-shadow:.35vmin .35vmin 0 #
 <div id="create" class="screen dirt hide">
   <h2>Create New World</h2>
   <div class="field"><label>World Name</label><input id="cName" maxlength="32" value="New World" autocomplete="off"></div>
-  <div class="field"><label>Game Mode</label><div class="seg"><button class="mb on" id="gSurv">Survival</button><button class="mb" id="gCrea">Creative</button></div><div class="lbl3" id="modeDesc"></div></div>
+  <div class="field"><label>Game Mode</label><div class="seg"><button class="mb on" id="gSurv">Survival</button><button class="mb" id="gCrea">Creative</button><button class="mb" id="gSpec">Spectator</button></div><div class="lbl3" id="modeDesc"></div></div>
   <div class="frow"><div class="field" id="diffRow"><label>Difficulty (tap)</label><button class="mb" id="cDiff">Normal</button></div>
   <div class="field"><label>World Type</label><div class="seg"><button class="mb on" id="tNormal">Normal</button><button class="mb" id="tFlat">Flat</button></div></div></div>
   <div class="field"><label>Seed (leave blank for random)</label><input id="cSeed" maxlength="32" placeholder="e.g. 12345 or any word" autocomplete="off"></div>
@@ -234,6 +246,9 @@ h2{font:800 clamp(16px,5vmin,30px)/1.1 system-ui;text-shadow:.35vmin .35vmin 0 #
     <p><b>Inventory</b> — tap <b>•••</b>. Tap an item to pick it up and tap a slot to put it down; hold to split a stack. The recipe list fills the crafting grid for you — then tap the result.</p>
     <p><b>Night</b> — monsters come out in the dark: zombies, skeletons, spiders and creepers. Build a shelter, place torches, or sleep in a bed to skip the night (it also sets your respawn point).</p>
     <p><b>Creative</b> — unlimited items (tap •••), instant breaking, fly with FLY or double-tap Jump. Nothing can hurt you.</p>
+    <p><b>Spectator</b> — fly through walls, caves and up into space to see the galaxies. You can't touch blocks and mobs can't see you.</p>
+    <p><b>Camera</b> — the eye button switches between first-person (with your hand) and third-person views of your character.</p>
+    <p><b>Animals</b> — hold wheat (cows, sheep), seeds (chickens) or carrots (pigs) and they follow you; feed two to breed a baby. <b>Lava</b> glows deep in caves — a bucket of water turns it into obsidian.</p>
     <p><b>Drop items</b> — hold a hotbar slot. <b>Sneak</b> — stops you falling off edges and lets you place blocks on a crafting table/chest.</p>
   </div>
   <div class="btnrow" style="width:min(92vw,640px)"><button class="mb" id="hBack">Back</button></div>
@@ -246,7 +261,7 @@ h2{font:800 clamp(16px,5vmin,30px)/1.1 system-ui;text-shadow:.35vmin .35vmin 0 #
   <div class="menu" style="margin-top:0">
     <button class="mb green" id="pResume">Back to Game</button>
     <div class="row2"><button class="mb" id="pMode">Game Mode</button><button class="mb" id="pDiff">Difficulty</button></div>
-    <div class="row2" id="pTime"><button class="mb" id="pDay">Set Day</button><button class="mb" id="pNight">Set Night</button></div>
+    <div class="row2" id="pTime"><button class="mb" id="pDay">Set Day</button><button class="mb" id="pNight">Set Night</button><button class="mb" id="pRain">Make it Rain</button></div>
     <button class="mb" id="pSettings">Settings</button>
     <button class="mb" id="pQuit">Save &amp; Quit to Title</button>
   </div>

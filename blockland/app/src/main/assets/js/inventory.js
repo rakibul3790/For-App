@@ -41,7 +41,7 @@ function furnaceTick(dt){
     const [inp,fuel,out]=c.slots;const res=inp?SMELT[inp.id]:undefined;
     const canOut=res!==undefined&&(!out||(out.id===res&&out.count<maxStack(res)));
     if(c.burn>0)c.burn-=dt;
-    if(c.burn<=0&&canOut&&fuel&&fuelOf(fuel.id)){c.burn=c.burnMax=fuelOf(fuel.id);fuel.count--;if(fuel.count<=0)c.slots[1]=null;if(openKey===key)renderInvScreen()}
+    if(c.burn<=0&&canOut&&fuel&&fuelOf(fuel.id)){c.burn=c.burnMax=fuelOf(fuel.id);fuel.count--;if(fuel.count<=0)c.slots[1]=fuel.id===B.LAVA_BUCKET?{id:B.BUCKET,count:1,dmg:0}:null;if(openKey===key)renderInvScreen()}
     if(c.burn>0&&canOut){c.cook+=dt;if(c.cook>=SMELT_TIME){c.cook=0;inp.count--;if(inp.count<=0)c.slots[0]=null;if(out)out.count++;else c.slots[2]={id:res,count:1,dmg:0};if(openKey===key)renderInvScreen()}}
     else c.cook=Math.max(0,c.cook-dt*2);
     if(c.burn<0)c.burn=0;

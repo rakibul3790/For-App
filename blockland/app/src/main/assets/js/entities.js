@@ -2,7 +2,7 @@
 /* BlockLand — player physics & survival stats, item drops, falling blocks, TNT, arrows, mobs, explosions, particles */
 const EYE=1.62;
 const P={x:.5,y:60,z:.5,vx:0,vy:0,vz:0,yaw:0,pitch:-.2,hw:.3,h:1.8,ground:false,fly:false,water:false,eyeWater:false,walk:0,sneak:false,
-  health:20,food:20,sat:5,exh:0,air:15,regenT:0,airT:0,hurtT:0,fallY:null,dead:false,spawn:null,stepAcc:0,cactusT:0,voidT:0};
+  health:20,food:20,sat:5,exh:0,air:15,regenT:0,airT:0,hurtT:0,fallY:null,dead:false,spawn:null,stepAcc:0,cactusT:0,voidT:0,fire:0,fireT:0,lavaT:0,swing:0,lava:false};
 const ents=[],mobs=[],parts=[];
 
 /* ---------- collision ---------- */
@@ -42,6 +42,7 @@ function physMove(e,dt,edge){
 }
 function lookVec(){const cp=Math.cos(P.pitch);return[-Math.sin(P.yaw)*cp,Math.sin(P.pitch),-Math.cos(P.yaw)*cp]}
 const survival=()=>W&&W.mode==='survival';
+const spectator=()=>W&&W.mode==='spectator';
 const diff=()=>W?W.diff:2;
 
 /* ---------- player ---------- */
@@ -57,7 +58,7 @@ function damagePlayer(amount,cause,sx,sz,bypass){
 }
 function heal(n){P.health=Math.min(20,P.health+n)}
 const DEATH_MSG={fall:'You fell from a high place',drown:'You drowned',starve:'You starved to death',cactus:'You were pricked to death',void:'You fell out of the world',
-  explosion:'You blew up',zombie:'You were slain by a Zombie',skeleton:'You were shot by a Skeleton',spider:'You were slain by a Spider',creeper:'You were blown up by a Creeper'};
+  explosion:'You blew up',lava:'You tried to swim in lava',fire:'You burned to death',zombie:'You were slain by a Zombie',skeleton:'You were shot by a Skeleton',spider:'You were slain by a Spider',creeper:'You were blown up by a Creeper'};
 function die(cause){
   P.dead=true;P.vx=P.vz=0;
   for(let i=0;i<inv.length;i++){const s=inv[i];if(s){dropItem(P.x,P.y+1,P.z,s.id,s.count,s.dmg,[rand(-3,3),rand(2,5),rand(-3,3)]);inv[i]=null}}
@@ -82,13 +83,16 @@ function updatePlayer(dt){
   const sy=Math.sin(P.yaw),cy=Math.cos(P.yaw);
   let mx=-sy*fwd+cy*str,mz=-cy*fwd-sy*str;const ml=Math.hypot(mx,mz);if(ml>1){mx/=ml;mz/=ml}
   const jump=input.jump||!!K.Space,down=input.down||!!K.ShiftLeft;
-  P.water=!!LIQ[getB(Math.floor(P.x),Math.floor(P.y+.3),Math.floor(P.z))];
+  if(spectator()){P.fly=true;P.sneak=false;const sp=(fwd>.92||K.ControlLeft)?22:11;const a2=Math.min(1,dt*8);P.vx+=(mx*sp-P.vx)*a2;P.vz+=(mz*sp-P.vz)*a2;const t2=(jump?1:0)-(down?1:0);P.vy+=(t2*10-P.vy)*a2;
+    P.x+=P.vx*dt;P.y+=P.vy*dt;P.z+=P.vz*dt;P.ground=false;P.water=false;P.lava=false;P.eyeWater=!!LIQ[getB(Math.floor(P.x),Math.floor(P.y+EYE),Math.floor(P.z))];P.fallY=null;P.fire=0;if(P.y<-30)P.y=-30;return}
+  const fb=getB(Math.floor(P.x),Math.floor(P.y+.3),Math.floor(P.z));P.lava=fb===B.LAVA;
+  P.water=!!LIQ[fb];
   const wasEyeWater=P.eyeWater;P.eyeWater=!!LIQ[getB(Math.floor(P.x),Math.floor(P.y+EYE),Math.floor(P.z))];
-  let speed=P.fly?(sprint?21:11):P.water?2.6:P.sneak?1.3:(sprint?5.6:4.3);if(eating)speed*=.35;
+  let speed=P.fly?(sprint?21:11):P.lava?1.2:P.water?2.6:P.sneak?1.3:(sprint?5.6:4.3);if(eating)speed*=.35;
   const acc=P.fly?8:P.ground?14:P.water?5:3.2,a=Math.min(1,dt*acc);
   P.vx+=(mx*speed-P.vx)*a;P.vz+=(mz*speed-P.vz)*a;
   if(P.fly){const t=(jump?1:0)-(down?1:0);P.vy+=(t*9-P.vy)*Math.min(1,dt*10)}
-  else if(P.water){P.vy-=11*dt;P.vy*=Math.max(0,1-dt*2.5);if(jump)P.vy=Math.min(P.vy+32*dt,3.6)}
+  else if(P.water){const dr=P.lava?5:2.5;P.vy-=(P.lava?6:11)*dt;P.vy*=Math.max(0,1-dt*dr);if(jump)P.vy=Math.min(P.vy+(P.lava?18:32)*dt,P.lava?2:3.6)}
   else{P.vy-=28*dt;if(P.vy<-55)P.vy=-55;if(jump&&P.ground){P.vy=8.6;P.exh+=sprint?.2:.05}}
   const ox=P.x,oz=P.z,oy=P.y;
   const hitH=physMove(P,dt,P.sneak&&!P.fly);
@@ -112,6 +116,9 @@ function updatePlayer(dt){
   if(creative)return;
   // cactus
   P.cactusT-=dt;if(P.cactusT<=0&&touchingBlock(B.CACTUS)){P.cactusT=.5;damagePlayer(1,'cactus')}
+  // lava & fire
+  if(P.lava){P.fire=15;P.lavaT-=dt;if(P.lavaT<=0){P.lavaT=.5;damagePlayer(4,'lava',undefined,undefined,true);sfx('sizzle')}}
+  if(P.fire>0){if((P.water&&!P.lava)||(W.rainLevel>.5&&skyOpen(P.x,P.y+1.6,P.z))){P.fire=0;sfx('fizz')}else{P.fire-=dt;P.fireT-=dt;if(P.fireT<=0){P.fireT=1;damagePlayer(1,'fire',undefined,undefined,true)}}}
   // air / drowning
   if(P.eyeWater){P.air-=dt;if(P.air<=0){P.air=0;P.airT-=dt;if(P.airT<=0){P.airT=1;damagePlayer(2,'drown',undefined,undefined,true)}}}
   else{P.air=Math.min(15,P.air+dt*4);P.airT=0}
@@ -124,6 +131,7 @@ function updatePlayer(dt){
   else if(P.food<=0){if(P.regenT>=4){P.regenT=0;if(P.health>10||(d>=2&&P.health>1)||d===3)damagePlayer(1,'starve',undefined,undefined,true)}}
   else P.regenT=0;
 }
+function skyOpen(x,y,z){return getLight(Math.floor(x),Math.floor(y),Math.floor(z))[0]>=15}
 function touchingBlock(id){const e=.03,x0=Math.floor(P.x-P.hw-e),x1=Math.floor(P.x+P.hw+e),y0=Math.floor(P.y),y1=Math.floor(P.y+P.h),z0=Math.floor(P.z-P.hw-e),z1=Math.floor(P.z+P.hw+e);
   for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)if(getB(x,y,z)===id)return true;return false}
 
@@ -137,7 +145,8 @@ function updateEnts(dt){
     if(e.k==='item'){
       e.age+=dt;e.delay-=dt;e.rot+=dt*1.6;if(e.age>300||e.y<-20){ents.splice(i,1);continue}
       if(!chunkLoaded(Math.floor(e.x),Math.floor(e.z)))continue;
-      const inW=LIQ[getB(Math.floor(e.x),Math.floor(e.y+.1),Math.floor(e.z))];
+      const ib=getB(Math.floor(e.x),Math.floor(e.y+.1),Math.floor(e.z)),inW=LIQ[ib];
+      if(ib===B.LAVA){ents.splice(i,1);sfx('sizzle',e.x,e.y,e.z);spawnPuff(e.x,e.y,e.z,4,.1);continue}
       if(inW){e.vy+=(2-e.vy)*Math.min(1,dt*3)}else e.vy-=16*dt;
       if(e.ground){e.vx*=Math.max(0,1-dt*8);e.vz*=Math.max(0,1-dt*8)}
       physMove(e,dt,false);
@@ -206,76 +215,103 @@ let creeperBlast=false;
 
 /* ---------- mobs ---------- */
 const MOBS={
-  pig:{name:'Pig',hp:10,hw:.45,h:.9,speed:1.6,passive:1,drops:()=>[[B.PORK,randi(1,3)]]},
-  cow:{name:'Cow',hp:10,hw:.45,h:1.4,speed:1.4,passive:1,drops:()=>[[B.LEATHER,randi(0,2)],[B.BEEF,randi(1,3)]]},
-  sheep:{name:'Sheep',hp:8,hw:.45,h:1.3,speed:1.5,passive:1,drops:m=>[[m.sheared?0:21,1],[B.MUTTON,randi(1,2)]]},
-  chicken:{name:'Chicken',hp:4,hw:.2,h:.7,speed:1.4,passive:1,drops:()=>[[B.FEATHER,randi(0,2)],[B.CHICKEN,1]]},
-  zombie:{name:'Zombie',hp:20,hw:.3,h:1.95,speed:3.1,hostile:1,dmg:[0,2,3,4.5],burn:1,drops:()=>[[B.ROTTEN,randi(0,2)]]},
-  skeleton:{name:'Skeleton',hp:20,hw:.3,h:1.99,speed:3,hostile:1,burn:1,ranged:1,drops:()=>[[B.BONE,randi(0,2)],[B.ARROW,randi(0,2)]]},
-  creeper:{name:'Creeper',hp:20,hw:.3,h:1.7,speed:3,hostile:1,drops:()=>[[B.GUNPOWDER,randi(0,2)]]},
-  spider:{name:'Spider',hp:16,hw:.7,h:.9,speed:4.2,hostile:1,dmg:[0,2,2,3],drops:()=>[[B.STRING,randi(0,2)]]},
+  pig:{name:'Pig',hp:10,hw:.45,h:.9,speed:1.6,passive:1,food:[294],drops:()=>[[B.PORK,randi(1,3)]]},
+  cow:{name:'Cow',hp:10,hw:.45,h:1.4,speed:1.4,passive:1,food:[266],drops:()=>[[B.LEATHER,randi(0,2)],[B.BEEF,randi(1,3)]]},
+  sheep:{name:'Sheep',hp:8,hw:.45,h:1.3,speed:1.5,passive:1,food:[266],drops:m=>[[m.sheared?0:21,1],[B.MUTTON,randi(1,2)]]},
+  chicken:{name:'Chicken',hp:4,hw:.2,h:.7,speed:1.4,passive:1,food:[267],drops:()=>[[B.FEATHER,randi(0,2)],[B.CHICKEN,1]]},
+  zombie:{name:'Zombie',hp:20,hw:.3,h:1.95,speed:3.1,hostile:1,dmg:[0,2,3,4.5],burn:1,see:20,follow:32,drops:()=>[[B.ROTTEN,randi(0,2)],[294,Math.random()<.025?1:0],[B.IRON_INGOT,Math.random()<.008?1:0]]},
+  skeleton:{name:'Skeleton',hp:20,hw:.3,h:1.99,speed:3,hostile:1,burn:1,ranged:1,see:16,follow:22,drops:()=>[[B.BONE,randi(0,2)],[B.ARROW,randi(0,2)]]},
+  creeper:{name:'Creeper',hp:20,hw:.3,h:1.7,speed:3,hostile:1,see:16,follow:22,drops:()=>[[B.GUNPOWDER,randi(0,2)]]},
+  spider:{name:'Spider',hp:16,hw:.7,h:.9,speed:4.2,hostile:1,dmg:[0,2,2,3],see:16,follow:22,drops:()=>[[B.STRING,randi(0,2)]]},
 };
-function spawnMob(kind,x,y,z){const d=MOBS[kind];const m={kind,x,y,z,vx:0,vy:0,vz:0,yaw:rand(0,6.28),hw:d.hw,h:d.h,hp:d.hp,ground:false,hurtT:0,flash:0,t:0,dir:null,walk:0,move:0,panic:0,aggro:false,fuse:0,cd:rand(0,1),sheared:false,burnT:0,fire:0,say:rand(5,15),dead:0};mobs.push(m);return m}
+function spawnMob(kind,x,y,z,baby){const d=MOBS[kind];const sc=baby?.5:1;
+  const m={kind,x,y,z,vx:0,vy:0,vz:0,yaw:rand(0,6.28),hw:d.hw*sc,h:d.h*sc,hp:d.hp,ground:false,hurtT:0,flash:0,t:0,dir:null,walk:0,move:0,panic:0,aggro:false,fuse:0,cd:rand(0,1),
+    sheared:false,burnT:0,fire:0,say:rand(3,12),dead:0,baby:!!baby,age:0,love:0,breedCd:0,target:false,seeT:0,lostT:0,losT:0,los:false,stepAcc:0,lavaT:0};
+  mobs.push(m);return m}
 function hitMob(m,dmg,fx,fz,bypass){
   if(m.dead||(m.hurtT>0&&!bypass))return false;
   m.hp-=dmg;m.hurtT=.5;m.flash=.3;const dx=m.x-fx,dz=m.z-fz,l=Math.hypot(dx,dz)||1;m.vx+=dx/l*6;m.vz+=dz/l*6;m.vy=Math.max(m.vy,4.5);
-  const d=MOBS[m.kind];if(d.passive)m.panic=4;else m.aggro=true;
-  mobSound(m.kind,m.hp<=0?'death':'hurt',m.x,m.y,m.z);
+  const d=MOBS[m.kind];if(d.passive){m.panic=4;m.love=0}else{m.aggro=true;m.target=survival()&&!P.dead;m.lostT=0}
+  mobSound(m.kind,m.hp<=0?'death':'hurt',m.x,m.y,m.z,m.baby);
   if(m.hp<=0){m.dead=.001}
   return true;
 }
 function mobLight(m){return getLight(Math.floor(m.x),Math.floor(m.y+Math.min(1,m.h*.6)),Math.floor(m.z))}
+/* line of sight from mob eyes to player eyes (solid opaque blocks block the view) */
+function mobSees(m){const ex=m.x,ey=m.y+m.h*.85,ez=m.z,tx=P.x,ty=P.y+(P.sneak?1.3:1.6),tz=P.z,dx=tx-ex,dy=ty-ey,dz=tz-ez,d=Math.hypot(dx,dy,dz);
+  const n=Math.ceil(d*2);for(let i=1;i<n;i++){const t=i/n;if(OPQ[getB(Math.floor(ex+dx*t),Math.floor(ey+dy*t),Math.floor(ez+dz*t))])return false}return true}
+function heldFoodFor(d){const s=inv[sel];return s&&d.food&&d.food.indexOf(s.id)>=0}
 function updateMobs(dt){
-  const sk=skyState(),isDay=W.time<.5&&sk.day>.6;
+  const sk=skyState(),isDay=W.time<.5&&sk.day>.6,raining=W.rainLevel>.5;
   for(let i=mobs.length-1;i>=0;i--){const m=mobs[i],d=MOBS[m.kind];
-    if(m.dead){m.dead+=dt;if(m.dead>.6){mobs.splice(i,1);spawnPuff(m.x,m.y,m.z,8,.15);if(survival()||true)for(const [id,n] of d.drops(m))if(id&&n>0)dropItem(m.x,m.y+.4,m.z,id,n);}continue}
+    if(m.dead){m.dead+=dt;if(m.dead>.6){mobs.splice(i,1);spawnPuff(m.x,m.y,m.z,8,.15);if(!m.baby)for(const [id,n] of d.drops(m))if(id&&n>0)dropItem(m.x,m.y+.4,m.z,id,n);}continue}
     const dist=Math.hypot(P.x-m.x,P.z-m.z),dy=P.y-m.y;
     if(d.hostile&&(dist>72||(diff()===0)||(dist>40&&Math.random()<dt/30))){mobs.splice(i,1);continue}
     if(!chunkReady(m.x,m.z)||dist>80)continue;
-    if(m.hurtT>0)m.hurtT-=dt;if(m.flash>0)m.flash-=dt;m.cd-=dt;
-    m.say-=dt;if(m.say<=0){m.say=rand(8,20);if(dist<16&&m.kind!=='creeper')mobSound(m.kind,'say',m.x,m.y,m.z)}
-    const inW=LIQ[getB(Math.floor(m.x),Math.floor(m.y+.4),Math.floor(m.z))];
+    if(m.hurtT>0)m.hurtT-=dt;if(m.flash>0)m.flash-=dt;m.cd-=dt;if(m.breedCd>0)m.breedCd-=dt;
+    if(m.baby){m.age+=dt;if(m.age>1200){m.baby=false;m.hw=d.hw;m.h=d.h}}
+    m.say-=dt;if(m.say<=0){m.say=rand(d.hostile?4:6,d.hostile?10:16);if(dist<26&&m.kind!=='creeper')mobSound(m.kind,'say',m.x,m.y+m.h*.8,m.z,m.baby)}
+    const fb=getB(Math.floor(m.x),Math.floor(m.y+.4),Math.floor(m.z)),inW=LIQ[fb];
+    if(fb===B.LAVA){m.fire=1;m.lavaT-=dt;if(m.lavaT<=0){m.lavaT=.5;hitMob(m,4,m.x,m.z,true)}}
     let tx=0,tz=0,spd=0;
     const canTarget=survival()&&!P.dead&&diff()>0;
     if(d.hostile){
-      const lt=mobLight(m);
-      if(m.kind==='spider'&&!m.aggro&&isDay&&lt[0]>11)m.target=false;
-      else m.target=canTarget&&(dist<16||(m.aggro&&dist<35))&&Math.abs(dy)<12;
-      // burning in daylight
-      if(d.burn&&isDay&&!inW&&getLight(Math.floor(m.x),Math.floor(m.y+m.h-.1),Math.floor(m.z))[0]>=15){m.fire=1;m.burnT-=dt;if(m.burnT<=0){m.burnT=1;hitMob(m,1,m.x,m.z,true);m.vx=m.vz=0}}else m.fire=0;
+      // sight: only within range and with a clear line of sight; they lose you when you get away
+      m.losT-=dt;if(m.losT<=0){m.losT=.4;m.los=dist<d.follow&&mobSees(m)}
+      const seeR=d.see*(P.sneak?.8:1);
+      const spiderPassive=m.kind==='spider'&&!m.aggro&&isDay&&mobLight(m)[0]>11;
+      if(!canTarget||spiderPassive)m.target=false;
+      else if(!m.target){if(m.los&&dist<seeR&&Math.abs(dy)<10){m.target=true;m.lostT=0}}
+      else{if(dist>d.follow||Math.abs(dy)>16)m.target=false;else if(!m.los){m.lostT+=dt;if(m.lostT>4){m.target=false;m.aggro=false}}else m.lostT=0}
+      if(d.burn&&isDay&&!inW&&!raining&&getLight(Math.floor(m.x),Math.floor(m.y+m.h-.1),Math.floor(m.z))[0]>=15){m.fire=1;m.burnT-=dt;if(m.burnT<=0){m.burnT=1;hitMob(m,1,m.x,m.z,true);m.vx=m.vz=0}}else if(fb!==B.LAVA)m.fire=0;
     }
     if(d.hostile&&m.target){
       const dx=P.x-m.x,dz=P.z-m.z,l=Math.hypot(dx,dz)||1;
       if(m.kind==='skeleton'){
         if(dist<6){tx=-dx/l;tz=-dz/l;spd=d.speed*.8}else if(dist>12){tx=dx/l;tz=dz/l;spd=d.speed}else{tx=-dz/l*.6;tz=dx/l*.6;spd=d.speed*.4}
         m.yaw=Math.atan2(-dx,-dz);
-        if(m.cd<=0&&dist<16){m.cd=diff()===3?1.2:2;shootArrow(m)}
+        if(m.cd<=0&&dist<16&&m.los){m.cd=diff()===3?1.2:2;shootArrow(m)}
       }else if(m.kind==='creeper'){
-        if(dist<3&&Math.abs(dy)<3){if(m.fuse===0)sfx('fuse',m.x,m.y,m.z);m.fuse+=dt;spd=0}else{if(m.fuse>0)m.fuse=Math.max(0,m.fuse-dt*(dist>7?2:.5));tx=dx/l;tz=dz/l;spd=d.speed}
+        if(dist<3&&Math.abs(dy)<3&&m.los){if(m.fuse===0)sfx('fuse',m.x,m.y,m.z);m.fuse+=dt;spd=0}else{if(m.fuse>0)m.fuse=Math.max(0,m.fuse-dt*(dist>7?2:.5));tx=dx/l;tz=dz/l;spd=d.speed}
         m.yaw=Math.atan2(-dx,-dz);
         if(m.fuse>=1.5){mobs.splice(i,1);creeperBlast=true;explode(m.x,m.y+.8,m.z,3,false);creeperBlast=false;continue}
       }else{
-        tx=dx/l;tz=dz/l;spd=d.speed;m.yaw=Math.atan2(-dx,-dz);
+        tx=dx/l;tz=dz/l;spd=d.speed*(m.baby?1.5:1);m.yaw=Math.atan2(-dx,-dz);
         if(m.kind==='spider'&&dist<3.5&&m.ground&&m.cd<.4&&Math.random()<dt*2){m.vy=5;m.vx=tx*7;m.vz=tz*7}
         const reach=m.kind==='spider'?1.6:1.3;
-        if(dist<reach+P.hw&&Math.abs(dy)<1.6&&m.cd<=0){m.cd=1;damagePlayer(d.dmg[diff()],m.kind,m.x,m.z)}
+        if(dist<reach+P.hw&&Math.abs(dy)<1.6&&m.cd<=0&&m.los){m.cd=1;damagePlayer(d.dmg[diff()],m.kind,m.x,m.z)}
       }
     }else{
-      if(m.panic>0){m.panic-=dt;if(!m.dir||Math.random()<dt*1.5){const a=rand(0,6.28);m.dir=[Math.cos(a),Math.sin(a)]}tx=m.dir[0];tz=m.dir[1];spd=d.speed*1.9}
+      // passive behaviour: tempt (follow food), breeding, panic, wander
+      let goal=null;
+      if(d.passive&&!m.panic&&!P.dead&&!spectator()&&dist<10&&heldFoodFor(d)){if(dist>2.2)goal=[P.x,P.z]}
+      if(d.passive&&m.love>0){m.love-=dt;
+        const mate=mobs.find(o=>o!==m&&o.kind===m.kind&&o.love>0&&!o.baby&&!o.dead&&Math.hypot(o.x-m.x,o.z-m.z)<8);
+        if(mate){goal=[mate.x,mate.z];if(Math.hypot(mate.x-m.x,mate.z-m.z)<1.4){m.love=mate.love=0;m.breedCd=mate.breedCd=300;
+          const b=spawnMob(m.kind,(m.x+mate.x)/2,Math.max(m.y,mate.y)+.1,(m.z+mate.z)/2,true);hearts(b.x,b.y+.5,b.z);mobSound(m.kind,'say',b.x,b.y,b.z,true)}}
+        if(Math.random()<dt*2)hearts(m.x,m.y+m.h,m.z,1)}
+      if(goal){const gx=goal[0]-m.x,gz=goal[1]-m.z,gl=Math.hypot(gx,gz)||1;tx=gx/gl;tz=gz/gl;spd=d.speed*1.1;m.dir=null}
+      else if(m.panic>0){m.panic-=dt;if(!m.dir||Math.random()<dt*1.5){const a=rand(0,6.28);m.dir=[Math.cos(a),Math.sin(a)]}tx=m.dir[0];tz=m.dir[1];spd=d.speed*1.9}
       else{m.t-=dt;if(m.t<=0){if(Math.random()<.55){m.dir=null;m.t=rand(2,6)}else{const a=rand(0,6.28);m.dir=[Math.cos(a),Math.sin(a)];m.t=rand(2,5)}}
-        if(m.dir){tx=m.dir[0];tz=m.dir[1];spd=d.speed}}
+        if(m.dir){tx=m.dir[0];tz=m.dir[1];spd=d.speed*(d.hostile?.6:1)}}
       if(m.fuse>0)m.fuse=Math.max(0,m.fuse-dt);
-      if(spd&&d.passive){const fx=Math.floor(m.x+tx*.8),fz=Math.floor(m.z+tz*.8),fy=Math.floor(m.y);let drop=0;while(drop<4&&!SOLID[getB(fx,fy-1-drop,fz)]&&!LIQ[getB(fx,fy-1-drop,fz)])drop++;if(drop>=3){m.dir=null;spd=0;m.t=rand(.5,2)}}
+      if(spd&&(d.passive||!m.target)){const fx=Math.floor(m.x+tx*.8),fz=Math.floor(m.z+tz*.8),fy=Math.floor(m.y);let drop=0;while(drop<4&&!SOLID[getB(fx,fy-1-drop,fz)]&&!LIQ[getB(fx,fy-1-drop,fz)])drop++;
+        if(drop>=3||getB(fx,fy-1,fz)===B.LAVA||getB(fx,fy,fz)===B.LAVA){m.dir=null;spd=0;m.t=rand(.5,2)}}
       if(spd)m.yaw+=(((Math.atan2(-tx,-tz)-m.yaw+Math.PI*3)%(Math.PI*2))-Math.PI)*Math.min(1,dt*6);
     }
     const a=Math.min(1,dt*(m.ground?10:2));m.vx+=(tx*spd-m.vx)*a;m.vz+=(tz*spd-m.vz)*a;
-    if(inW){m.vy+=(2.2-m.vy)*Math.min(1,dt*4)}else{m.vy-=28*dt;if(m.kind==='chicken'&&m.vy<-2)m.vy=-2}
+    if(inW){m.vy+=((fb===B.LAVA?.6:2.2)-m.vy)*Math.min(1,dt*4)}else{m.vy-=28*dt;if(m.kind==='chicken'&&m.vy<-2)m.vy=-2}
     const ox=m.x,oz=m.z;const hit=physMove(m,dt,false);
     if(hit&&spd){if(m.kind==='spider')m.vy=3.5;else if(m.ground)m.vy=8.4;else if(!d.hostile&&Math.random()<dt*2)m.dir=null}
-    const mv=Math.hypot(m.x-ox,m.z-oz);m.walk+=mv*2.2;m.move+=(Math.min(1,mv/dt/2)-m.move)*Math.min(1,dt*8);
+    const mv=Math.hypot(m.x-ox,m.z-oz);m.walk+=mv*(m.baby?3.5:2.2);m.move+=(Math.min(1,mv/dt/2)-m.move)*Math.min(1,dt*8);
+    if(m.ground){m.stepAcc+=mv;if(m.stepAcc>(m.kind==='spider'?.7:1.1)){m.stepAcc=0;mobStep(m)}}
     if(m.y<-20)mobs.splice(i,1);
   }
 }
+function hearts(x,y,z,n){for(let i=0;i<(n||6);i++)parts.push({x:x+rand(-.4,.4),y:y+rand(0,.4),z:z+rand(-.4,.4),vx:0,vy:rand(.4,1),vz:0,life:rand(.6,1),t:TILES.wool_r,ou:4,ov:4,g:-.5,s:.08,sh:1.3})}
+function feedAnimal(m,it){const d=MOBS[m.kind];if(!d.passive||!it||!d.food||d.food.indexOf(it.id)<0)return false;
+  if(m.baby){m.age+=120;hearts(m.x,m.y+m.h,m.z,3);consumeHeld(1);return true}
+  if(m.love>0||m.breedCd>0)return false;m.love=30;hearts(m.x,m.y+m.h,m.z,5);consumeHeld(1);sfx('eat',m.x,m.y,m.z);return true}
 function shootArrow(m){
   const sx=m.x,sy=m.y+1.5,sz=m.z,tx=P.x,ty=P.y+1.1,tz=P.z,dx=tx-sx,dz=tz-sz,dh=Math.hypot(dx,dz)||1,sp=22,t=dh/sp;
   const err=[0,.14,.08,.04][diff()];const a=Math.atan2(dz,dx)+rand(-err,err);
@@ -287,21 +323,22 @@ function mobSpawning(dt){
   spawnAcc+=dt;if(spawnAcc<1)return;spawnAcc=0;
   if(!survival()||diff()===0||P.dead)return;
   const host=mobs.filter(m=>MOBS[m.kind].hostile).length;if(host>=10)return;
-  const sk=skyState();const nightF=sk.day;
-  for(let a=0;a<4;a++){
-    const ang=rand(0,6.28),dd=rand(24,46),x=Math.floor(P.x+Math.cos(ang)*dd),z=Math.floor(P.z+Math.sin(ang)*dd);
+  const sk=skyState();const nightF=sk.day*(1-W.rainLevel*.4);
+  const underground=getLight(Math.floor(P.x),Math.floor(P.y+1.5),Math.floor(P.z))[0]<6;
+  for(let a=0;a<5;a++){
+    const ang=rand(0,6.28),dd=underground?rand(14,32):rand(24,46),x=Math.floor(P.x+Math.cos(ang)*dd),z=Math.floor(P.z+Math.sin(ang)*dd);
     if(!chunkReady(x,z))continue;
     let top=CH-2;while(top>1&&!SOLID[getB(x,top,z)])top--;
-    let y=Math.random()<.5?top+1:randi(5,top);
-    // find floor at or below y
-    let n=0;while(n<30&&y>1&&!(SOLID[getB(x,y-1,z)]&&OPQ[getB(x,y-1,z)]&&!SOLID[getB(x,y,z)]&&!SOLID[getB(x,y+1,z)]&&!LIQ[getB(x,y,z)])){y--;n++}
+    let y=underground?Math.floor(P.y)+randi(-8,8):(Math.random()<.5?top+1:randi(5,top));y=clamp(y,2,CH-3);
+    let n=0;while(n<30&&y>1&&!(SOLID[getB(x,y-1,z)]&&OPQ[getB(x,y-1,z)]&&!SOLID[getB(x,y,z)]&&!SOLID[getB(x,y+1,z)]&&!LIQ[getB(x,y,z)]&&!LIQ[getB(x,y+1,z)])){y--;n++}
     if(n>=30||y<=1)continue;
     if(isLeaves(getB(x,y-1,z)))continue;
+    if(Math.hypot(x-P.x,y-P.y,z-P.z)<12)continue;
     const [sl,bl]=getLight(x,y,z);const eff=sl*(.27+.73*nightF);
     if(bl>0||eff>7)continue;
     const kinds=['zombie','skeleton','creeper','spider'];const k=kinds[randi(0,3)];
     if(k==='spider'&&(SOLID[getB(x+1,y,z)]||SOLID[getB(x-1,y,z)]))continue;
-    spawnMob(k,x+.5,y,z+.5);return;
+    spawnMob(k,x+.5,y,z+.5,k==='zombie'&&Math.random()<.05);return;
   }
 }
 /* passive animals appear when new land is generated */
@@ -309,7 +346,7 @@ function onChunkGenerated(c,spots){
   if(!W||W.demo)return;const key=ck(c.cx,c.cz);if(W.spawned[key])return;W.spawned[key]=1;
   if(!spots.length||Math.random()>.12)return;if(mobs.filter(m=>MOBS[m.kind].passive).length>=40)return;
   const s=spots[randi(0,spots.length-1)];const kinds=s[3]===BIO_SNOW?['sheep','sheep','cow']:['pig','cow','sheep','chicken'];const k=kinds[randi(0,kinds.length-1)];
-  const n=randi(2,4);for(let i=0;i<n;i++)spawnMob(k,c.cx*16+s[0]+.5+rand(-1,1),s[1]+.2,c.cz*16+s[2]+.5+rand(-1,1));
+  const n=randi(2,4);for(let i=0;i<n;i++)spawnMob(k,c.cx*16+s[0]+.5+rand(-1,1),s[1]+.2,c.cz*16+s[2]+.5+rand(-1,1),i>0&&Math.random()<.3);
 }
 /* ---------- mob models (units: 1/16 block, forward = -Z) ---------- */
 const TL=n=>TILES[n];
@@ -337,7 +374,7 @@ function buildMob(m){
   const lt=mobLight(m),sk=lt[0]/15,bl=lt[1]/15;
   const roll=m.dead?Math.min(1,m.dead/.4)*Math.PI/2:0;
   let base=mMul(mT(m.x,m.y,m.z),mRY(m.yaw));if(roll)base=mMul(base,mRZ(roll));
-  const sc=m.kind==='spider'?.9:1;base=mMul(base,mS(sc/16));
+  const sc=(m.kind==='spider'?.9:1)*(m.baby?.5:1);base=mMul(base,mS(sc/16));
   if(m.kind==='creeper'&&m.fuse>0){const s=1+Math.sin(m.fuse*30)*.03+m.fuse*.05;base=mMul(base,mS(s))}
   const sw=Math.sin(m.walk)*.7*m.move;
   for(const pr of MODELS[m.kind]){
@@ -349,7 +386,7 @@ function buildMob(m){
         case'WL':rz=m.ground?0:-.9+Math.sin(performance.now()/40)*.5;break;case'WR':rz=m.ground?0:.9-Math.sin(performance.now()/40)*.5;break;
         case'SL':rz=.5+Math.sin(m.walk+pr.i*1.6)*.25*m.move;break;case'SR':rz=-.5-Math.sin(m.walk+pr.i*1.6+1)*.25*m.move;break}
       if(m.kind==='skeleton'&&(pr.an==='ARM'||pr.an==='ARM2'))rx=-1.5;
-      const pv=pr.p;mm=mMul(mMul(mMul(mm,mT(pv[0],pv[1],pv[2])),mMul(mRX(rx),mRZ(rz))),mT(-pv[0],-pv[1],-pv[2]))}
+      const pv=pr.p,hs=(m.baby&&pr.an==='H')?1.5:1;mm=mMul(mMul(mMul(mm,mT(pv[0],pv[1],pv[2])),mMul(mMul(mRX(rx),mRZ(rz)),mS(hs))),mT(-pv[0],-pv[1],-pv[2]))}
     const b=pr.b;eCube(mm,b[0],b[1],b[2],b[3],b[4],b[5],pr.t,sk,bl);
   }
 }
@@ -383,3 +420,28 @@ function drawEntities(V,FP,tint){
 }
 /* ray vs mobs: returns {m,d} closest hit */
 function rayMobs(o,dir,maxD){let best=null;for(const m of mobs){if(m.dead)continue;const t=rayBox(o,dir,[m.x-m.hw,m.y,m.z-m.hw],[m.x+m.hw,m.y+m.h,m.z+m.hw]);if(t>=0&&t<=maxD&&(!best||t<best.d))best={m,d:t}}return best}
+/* ---------- player model (third-person view) ---------- */
+const PT=(sides,top,bottom,back,front)=>[TL(sides),TL(sides),TL(top),TL(bottom),TL(back),TL(front)];
+const PLAYER_MODEL=[
+  {b:[-4,24,-4,4,32,4],p:[0,24,0],an:'H',t:PT('pl_head','pl_hair','pl_skin','pl_hair','pl_face')},
+  {b:[-4,12,-2,4,24,2],t:pt('pl_shirt')},
+  {b:[4,12,-2,8,24,2],p:[6,22,0],an:'RA',t:pt('pl_arm')},
+  {b:[-8,12,-2,-4,24,2],p:[-6,22,0],an:'LA',t:pt('pl_arm')},
+  {b:[-4,0,-2,0,12,2],p:[-2,12,0],an:'A',t:pt('pl_pants')},
+  {b:[0,0,-2,4,12,2],p:[2,12,0],an:'B',t:pt('pl_pants')}];
+function itemTiles(id){const d=IT[id];if(d.block&&!d.flat){const b=d.block;return{cube:true,h:COLH[b]<1?COLH[b]:1,t:[BT[b*4+1],BT[b*4+1],BT[b*4],BT[b*4+2],BT[b*4+1],BT[b*4+3]]}}
+  const t=d.flat!=null?d.flat:d.tex;return{cube:false,t:[-1,-1,-1,-1,t,t]}}
+function buildPlayer(){
+  const lt=getLight(Math.floor(P.x),Math.floor(P.y+1.4),Math.floor(P.z)),sk=lt[0]/15,bl=lt[1]/15;
+  let base=mMul(mT(P.x,P.y-(P.sneak?.12:0),P.z),mRY(P.yaw));base=mMul(base,mS(.9/16));
+  const mv=Math.min(1,Math.hypot(P.vx,P.vz)/4.3),sw=Math.sin(P.walk*2.2)*.75*mv,swing=Math.sin(Math.min(1,P.swing)*Math.PI);
+  let rArm=null;
+  for(const pr of PLAYER_MODEL){let mm=base;
+    if(pr.an){let rx=0;switch(pr.an){case'H':rx=P.pitch*.8;break;case'RA':rx=-sw+(-swing*1.6);break;case'LA':rx=sw;break;case'A':rx=sw;break;case'B':rx=-sw;break}
+      const pv=pr.p;mm=mMul(mMul(mMul(mm,mT(pv[0],pv[1],pv[2])),mRX(rx)),mT(-pv[0],-pv[1],-pv[2]));if(pr.an==='RA')rArm=mm}
+    const b=pr.b;eCube(mm,b[0],b[1],b[2],b[3],b[4],b[5],pr.t,sk,bl)}
+  const it=inv[sel];
+  if(it&&rArm){const ti=itemTiles(it.id);
+    if(ti.cube){const m=mMul(mMul(rArm,mT(6,11,-3)),mRY(.6));eCube(m,-3,-3,-3,3,-3+6*ti.h,3,ti.t,sk,bl)}
+    else{const m=mMul(mMul(rArm,mT(6,10,-4)),mRY(Math.PI/2));eCube(m,-6,-2,-.2,6,10,.2,ti.t,sk,bl)}}
+}
