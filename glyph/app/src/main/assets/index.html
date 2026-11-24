@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Glyph</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="ink">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============================== HOME ============================== -->
+<section id="home" class="screen">
+  <div class="home-col">
+    <header class="h-top">
+      <div class="mark" aria-label="Glyph"><span class="pr">&gt;</span>glyph<span class="cur"></span></div>
+      <button id="btnSettings" class="icon-btn" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
+    </header>
+
+    <div class="hero">
+      <p class="kicker">// source viewer &middot; offline &middot; read-only</p>
+      <h1>Every file,<br>easy to read.</h1>
+    </div>
+
+    <div class="actions">
+      <button id="btnOpen" class="primary">
+        <span>Open a file</span>
+        <svg><use href="#i-arrow"/></svg>
+      </button>
+      <button id="btnPaste" class="secondary">Paste code from clipboard</button>
+    </div>
+
+    <section class="recent">
+      <div class="sec-head">
+        <span class="sec-title">Recent</span>
+        <span id="recentCount" class="sec-count"></span>
+        <button id="btnClear" class="link">Clear all</button>
+      </div>
+      <ol id="recentList"></ol>
+      <div id="recentEmpty" class="empty">
+        <pre class="empty-art">  ┌──────────┐
+  │ ▍        │
+  │          │
+  └──────────┘</pre>
+        <p>Nothing opened yet.</p>
+      </div>
+    </section>
+
+    <aside class="tip">
+      <span class="tip-k">From Chrome</span>
+      <p>Downloads &rarr; tap a code file &rarr; pick <b>Glyph</b> &rarr; <b>Always</b>. Next time it opens here in one tap. Works the same from Files, My Files, Drive and Gmail.</p>
+    </aside>
+  </div>
+</section>
+
+<!-- ============================== VIEWER ============================== -->
+<section id="viewer" class="screen hidden">
+  <header class="v-top">
+    <button id="btnBack" class="icon-btn" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+    <div class="v-title">
+      <div id="vName" class="v-name"></div>
+      <div id="vMeta" class="v-meta"></div>
+    </div>
+    <button id="btnFind" class="icon-btn" aria-label="Find"><svg><use href="#i-find"/></svg></button>
+    <button id="btnMore" class="icon-btn" aria-label="More"><svg><use href="#i-more"/></svg></button>
+    <div id="progress" class="progress"></div>
+  </header>
+
+  <div id="findBar" class="find hidden">
+    <input id="findInput" type="search" placeholder="Find in file" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <span id="findCount" class="find-count"></span>
+    <button id="findCase" class="find-btn txt" aria-label="Match case">Aa</button>
+    <button id="findPrev" class="find-btn" aria-label="Previous"><svg><use href="#i-up"/></svg></button>
+    <button id="findNext" class="find-btn" aria-label="Next"><svg><use href="#i-down"/></svg></button>
+    <button id="findClose" class="find-btn" aria-label="Close"><svg><use href="#i-x"/></svg></button>
+  </div>
+
+  <div id="notice" class="notice hidden"></div>
+
+  <div class="code-area">
+    <main id="codeWrap"><div id="code"></div></main>
+    <div id="thumb" class="thumb hidden"><span id="thumbLabel" class="thumb-label"></span></div>
+    <iframe id="preview" class="hidden" title="Preview"></iframe>
+  </div>
+
+  <footer class="v-bar">
+    <div id="modeSwitch" class="seg hidden">
+      <button data-mode="code" class="on">Code</button>
+      <button data-mode="preview">Preview</button>
+    </div>
+    <div class="bar-tools">
+      <button id="btnSmaller" class="bar-btn" aria-label="Smaller text">A<sub>−</sub></button>
+      <button id="btnBigger" class="bar-btn" aria-label="Bigger text">A<sup>+</sup></button>
+      <button id="btnWrap" class="bar-btn">Wrap</button>
+      <button id="btnCopy" class="bar-btn">Copy</button>
+    </div>
+  </footer>
+</section>
+
+<!-- ============================== SHEET / TOAST ============================== -->
+<div id="sheet" class="sheet hidden">
+  <div class="sheet-bg"></div>
+  <div id="sheetPanel" class="sheet-panel"></div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script src="lib/hljs.js"></script>
+<script src="lib/marked.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

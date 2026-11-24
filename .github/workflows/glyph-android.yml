@@ -1,0 +1,49 @@
+name: Glyph - Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'glyph/**'
+      - '.github/workflows/glyph-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: glyph
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build APK
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Show compile errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong" -A3 build.log | head -80 || true
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk glyph.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-apk
+          path: glyph/glyph.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete glyph-latest --yes --cleanup-tag || true
+          gh release create glyph-latest glyph.apk --target "$GITHUB_SHA" --title "Glyph code viewer (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Download glyph.apk and install it on your Android phone."
