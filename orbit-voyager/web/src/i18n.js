@@ -2,7 +2,7 @@
 const EN = {
   title: 'ORBIT VOYAGER', subtitle: 'Explore the Solar System',
   newLaunch: 'New Launch', continue: 'Continue', explorerLog: 'Explorer Log', settings: 'Settings', language: 'Language',
-  graphics: 'Graphics', low: 'Low', medium: 'Medium', high: 'High', sound: 'Sound', music: 'Music', on: 'On', off: 'Off',
+  graphics: 'Graphics', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', sound: 'Sound', music: 'Music', on: 'On', off: 'Off',
   fuel: 'Fuel', realistic: 'Realistic', unlimited: 'Unlimited', flag: 'Flag', flagBD: 'Bangladesh', flagOV: 'Orbit Voyager', close: 'Close',
   altitude: 'ALT', speed: 'SPD', vspeed: 'V/S', apoapsis: 'AP', periapsis: 'PE', orbit: 'ORB', surface: 'SRF', time: 'T+', gforce: 'G',
   deltaV: 'Δv', throttle: 'THR', stage: 'STAGE', warp: 'WARP', body: 'SOI', eta: 'ETA', inclination: 'INC', heat: 'HEAT',
@@ -46,7 +46,7 @@ const EN = {
 const BN = {
   title: 'অরবিট ভয়েজার', subtitle: 'সৌরজগৎ ঘুরে দেখো',
   newLaunch: 'নতুন উৎক্ষেপণ', continue: 'চালিয়ে যাও', explorerLog: 'অভিযান লগ', settings: 'সেটিংস', language: 'ভাষা',
-  graphics: 'গ্রাফিক্স', low: 'কম', medium: 'মাঝারি', high: 'উচ্চ', sound: 'সাউন্ড', music: 'মিউজিক', on: 'চালু', off: 'বন্ধ',
+  graphics: 'গ্রাফিক্স', low: 'কম', medium: 'মাঝারি', high: 'উচ্চ', ultra: 'আল্ট্রা', sound: 'সাউন্ড', music: 'মিউজিক', on: 'চালু', off: 'বন্ধ',
   fuel: 'জ্বালানি', realistic: 'বাস্তবসম্মত', unlimited: 'অসীম', flag: 'পতাকা', flagBD: 'বাংলাদেশ', flagOV: 'অরবিট ভয়েজার', close: 'বন্ধ করো',
   altitude: 'উচ্চতা', speed: 'গতি', vspeed: 'উল্লম্ব', apoapsis: 'সর্বোচ্চ', periapsis: 'সর্বনিম্ন', orbit: 'কক্ষপথ', surface: 'ভূমি', time: 'সময়', gforce: 'G',
   deltaV: 'Δv', throttle: 'থ্রটল', stage: 'স্টেজ', warp: 'সময় দ্রুত', body: 'অবস্থান', eta: 'বাকি', inclination: 'ঢাল', heat: 'তাপ',

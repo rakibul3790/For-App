@@ -122,7 +122,11 @@ function terrainMaterial(pv) {
         float dC = texture2D(uDetail, vDuv / 1.3).r;
         float fadeC = 1.0 - smoothstep(30.0, 120.0, vDist);
         float det = mix(0.8, 1.18, dA * 0.45 + dB * 0.4 + 0.15) * mix(1.0, mix(0.85, 1.12, dC), fadeC);
-        diffuseColor.rgb *= mix(det, 1.0, vExtra.x);`)
+        diffuseColor.rgb *= mix(det, 1.0, vExtra.x);
+        float mA = texture2D(uDetail, vDuv / 640.0).r, mB = texture2D(uDetail, vDuv / 3100.0 + 0.37).r;
+        float macro = mix(0.86, 1.14, mA * 0.55 + mB * 0.45);
+        diffuseColor.rgb *= mix(macro, 1.0, vExtra.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.98, 0.92), (mB - 0.5) * 0.6 * (1.0 - vExtra.x));`)
       .replace('#include <normal_fragment_maps>', `
         vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
         float nfade = 1.0 - smoothstep(150.0, 1400.0, vDist);
@@ -210,7 +214,8 @@ export class TerrainQT {
     for (let f = 0; f < 6; f++) this.roots.push(new QNode(this, f, 0, -1, -1, 2, null));
     this.queue = [];
     const faceM = body.R * Math.PI / 2;
-    this.maxLevel = Math.max(4, Math.min(15, Math.round(Math.log2(faceM / N / 2.0))));
+    this.maxLevelBase = Math.max(4, Math.min(15, Math.round(Math.log2(faceM / N / 2.0))));
+    this.maxLevel = this.maxLevelBase;
     this.frame = 0;
     this.nodeCount = 0;
     this.quality = 1.0;
@@ -228,6 +233,7 @@ export class TerrainQT {
       this.pump();
     }, node);
   }
+  setUltra(on) { this.maxLevel = this.maxLevelBase + (on ? 1 : 0); }
   pump() {
     const cap = terrainPoolSize() * 2;
     const want = this.wantList || [];

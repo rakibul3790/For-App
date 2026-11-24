@@ -5,7 +5,7 @@ import { bodies, bodyList, absPos, relPos, relVel, LAUNCH_SITE_DIR, lowOrbitAlt,
 import { Vehicle, surfaceHeight, STAGE_ACTIONS } from './vehicle.js';
 import { Autopilot, WARP_LEVELS, route, predictSOIEvent, arrivalRp } from './autopilot.js';
 import { stepSim, maxWarp } from './sim.js';
-import { PlanetView, terrainPoolSize, setTerrainTime } from './planet.js';
+import { PlanetView, terrainPoolSize, setTerrainTime, detailTexture, detailNormal } from './planet.js';
 import { TreeField } from './flora.js';
 import { Sky } from './sky.js';
 import { RocketModel, BOTTOM_Y } from './rocket.js';
@@ -29,7 +29,8 @@ const $ = (id) => document.getElementById(id);
 const AU = 1.36e10;
 
 // ---------------- settings & persistence ----------------
-const settings = Object.assign({ gfx: 'medium', sound: true, music: true, fuel: 'realistic', flag: 'bd' }, load('ov_settings') || {});
+const settings = Object.assign({ gfx: 'high', sound: true, music: true, fuel: 'realistic', flag: 'bd' }, load('ov_settings') || {});
+if (!settings.v2) { settings.v2 = 1; if (settings.gfx === 'medium') settings.gfx = 'high'; }
 function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } }
 const log = Object.assign({ bodies: {}, flags: [] }, load('ov_log') || {});
@@ -48,7 +49,8 @@ scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.25, 3e13);
 scene.add(camera);
 
-const composer = new EffectComposer(renderer);
+const composerRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, composerRT);
 const renderPass = new RenderPass(scene, camera);
 composer.addPass(renderPass);
 // sanitize HDR buffer (kills NaN/Inf from extreme values so bloom can't smear them)
@@ -60,6 +62,17 @@ composer.addPass(new ShaderPass({
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(512, 256), 0.5, 0.6, 1.5);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
+// cinematic grade: gentle contrast, saturation and vignette (display space)
+const gradePass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.12 }, uCon: { value: 1.06 }, uVig: { value: 0.28 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uSat, uCon, uVig; varying vec2 vUv;
+    void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, uSat); c = (c - 0.5) * uCon + 0.5;
+      vec2 d = vUv - 0.5; c *= 1.0 - uVig * dot(d, d) * 1.6;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`,
+});
+composer.addPass(gradePass);
 function renderMain(sc, cm) {
   renderPass.scene = sc; renderPass.camera = cm;
   composer.render();
@@ -71,17 +84,27 @@ scene.add(sunLight); scene.add(sunLight.target);
 const hemi = new THREE.HemisphereLight(0x8899bb, 0x443322, 0.3);
 scene.add(hemi);
 
+const GFX = {
+  low: { pr: 0.8, sh: 0, msaa: 0, sky: 6, terr: 0.7, bloom: false, grade: false, aniso: 2 },
+  medium: { pr: 1.25, sh: 1024, msaa: 2, sky: 9, terr: 1.0, bloom: true, grade: true, aniso: 4 },
+  high: { pr: 1.75, sh: 2048, msaa: 4, sky: 12, terr: 1.35, bloom: true, grade: true, aniso: 8 },
+  ultra: { pr: 2.6, sh: 4096, msaa: 4, sky: 16, terr: 1.8, bloom: true, grade: true, aniso: 16 },
+};
+function gfx() { return GFX[settings.gfx] || GFX.high; }
 function applyGfx() {
   const pr = window.devicePixelRatio || 1;
-  const q = settings.gfx;
-  renderer.setPixelRatio(q === 'low' ? Math.min(pr, 0.8) : q === 'medium' ? Math.min(pr, 1.25) : Math.min(pr, 2));
-  const ms = q === 'low' ? 512 : q === 'medium' ? 1024 : 2048;
-  sunLight.shadow.mapSize.set(ms, ms);
+  const G = gfx();
+  renderer.setPixelRatio(Math.min(pr, G.pr));
+  if (G.sh) sunLight.shadow.mapSize.set(G.sh, G.sh);
   if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
-  sunLight.castShadow = q !== 'low';
-  bloomPass.enabled = q !== 'low';
+  sunLight.castShadow = G.sh > 0;
+  sunLight.shadow.radius = 3;
+  bloomPass.enabled = G.bloom; gradePass.enabled = G.grade;
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) { if (rt.samples !== G.msaa) { rt.samples = G.msaa; rt.dispose(); } }
+  const an = Math.min(G.aniso, renderer.capabilities.getMaxAnisotropy());
+  for (const tx of [detailTexture(), detailNormal()]) { tx.anisotropy = an; tx.needsUpdate = true; }
+  for (const p of planets || []) { if (p.sky) p.sky.material.uniforms.uSamples.value = G.sky; if (p.terrain) p.terrain.setUltra(settings.gfx === 'ultra'); }
   sky && sky.setPixelRatio(renderer.getPixelRatio());
-  for (const p of planets || []) if (p.sky) p.sky.material.uniforms.uSamples.value = q === 'low' ? 6 : q === 'medium' ? 9 : 12;
   resize();
 }
 function resize() {
@@ -122,6 +145,65 @@ scene.add(rocks.group);
 const trees = new TreeField();
 scene.add(trees.group);
 const navball = new Navball();
+// ---- sun lens flare (screen-space overlay)
+const flareScene = new THREE.Scene();
+const flareCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const flareParts = [];
+{
+  const tex = (inner, outer, ring = false) => {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+    const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    if (ring) { g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.78, 'rgba(0,0,0,0)'); g.addColorStop(0.88, outer); g.addColorStop(1, 'rgba(0,0,0,0)'); }
+    else { g.addColorStop(0, inner); g.addColorStop(0.35, outer); g.addColorStop(1, 'rgba(0,0,0,0)'); }
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+  };
+  const streak = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(255,240,220,0.9)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 12, 256, 8); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx; })();
+  const defs = [
+    [tex('rgba(255,250,240,1)', 'rgba(255,220,170,.35)'), 0, 0.42, 1],
+    [streak, 0, 1.1, 0.6, 0.06],
+    [tex('rgba(140,190,255,.35)', 'rgba(90,140,255,.12)'), 0.35, 0.09, 0.8],
+    [tex('rgba(255,200,120,.3)', 'rgba(255,160,80,.1)'), 0.6, 0.05, 0.8],
+    [tex('rgba(0,0,0,0)', 'rgba(140,255,200,.18)', true), 0.85, 0.22, 0.7],
+    [tex('rgba(255,140,220,.25)', 'rgba(200,90,255,.08)'), 1.2, 0.13, 0.7],
+    [tex('rgba(120,200,255,.3)', 'rgba(80,160,255,.1)'), 1.55, 0.07, 0.7],
+  ];
+  for (const [map, k, size, op, sy] of defs) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, opacity: op, toneMapped: false }));
+    m.userData = { k, size, op, sy: sy || 1 }; flareScene.add(m); flareParts.push(m);
+  }
+}
+let flareI = 0;
+function updateFlare(dt) {
+  let vis = 0, sx = 0, sy = 0;
+  if (game.mode !== 'menu' && game.mode !== 'interior' && game.view !== 'map' || game.mode === 'menu') {
+    const rel = V.sub({ x: 0, y: 0, z: 0 }, camAbs);
+    const v = new THREE.Vector3(rel.x, rel.y, rel.z).project(camera);
+    if (v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.15) {
+      vis = 1; sx = v.x; sy = v.y;
+      const d = V.norm(rel);
+      for (const b of bodyList) { // occluded by a planet?
+        if (b.type === 'star') continue;
+        const c = V.sub(absPos(b, game.t), camAbs);
+        const tc = V.dot(c, d);
+        if (tc <= 0) continue;
+        const pc = V.sub(V.scale(d, tc), c);
+        if (V.len2(pc) < b.R * b.R * 0.995) { vis = 0; break; }
+      }
+      vis *= 1 - Math.min(1, Math.hypot(sx, sy) * 0.55);
+    }
+  }
+  flareI += (vis - flareI) * Math.min(1, dt * 8);
+  const asp = window.innerWidth / window.innerHeight;
+  for (const m of flareParts) {
+    const u = m.userData;
+    m.visible = flareI > 0.01;
+    m.position.set(sx - sx * u.k * 2, sy - sy * u.k * 2, 0);
+    m.scale.set(u.size / asp * 2, u.size * 2 * u.sy, 1);
+    m.material.opacity = u.op * flareI * 0.8;
+  }
+  return flareI > 0.01;
+}
 const audio = new Audio();
 audio.enabled = settings.sound; audio.musicOn = settings.music;
 const flagMeshes = [];
@@ -704,7 +786,7 @@ function seg(name, options, cur) {
 function openSettings() {
   openModal(`<h2>${t('settings')}</h2>
     <div class="opt"><span>${t('language')}</span>${seg('lang', [['en', 'English'], ['bn', 'বাংলা']], getLang())}</div>
-    <div class="opt"><span>${t('graphics')}</span>${seg('gfx', [['low', 'low'], ['medium', 'medium'], ['high', 'high']], settings.gfx)}</div>
+    <div class="opt"><span>${t('graphics')}</span>${seg('gfx', [['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['ultra', 'ultra']], settings.gfx)}</div>
     <div class="opt"><span>${t('sound')}</span>${seg('sound', [['1', 'on'], ['0', 'off']], settings.sound ? '1' : '0')}</div>
     <div class="opt"><span>${t('music')}</span>${seg('music', [['1', 'on'], ['0', 'off']], settings.music ? '1' : '0')}</div>
     <div class="opt"><span>${t('fuel')}</span>${seg('fuel', [['realistic', 'realistic'], ['unlimited', 'unlimited']], settings.fuel)}</div>
@@ -1169,7 +1251,7 @@ function updateWorld(dt) {
     const isNear = ref === veh.body || (game.view === 'map' && ref === cam.mapFocus);
     const pI = 3.2 * Math.min(4, Math.pow(AU / Math.max(V.len(pa), 1e9), 0.85));
     const budget = isNear ? (settings.gfx === 'low' ? 4 : 7) : 1.2;
-    const q = settings.gfx === 'low' ? 0.7 : settings.gfx === 'medium' ? 1.0 : 1.3;
+    const q = gfx().terr;
     p.sunTCamU.value.set(Math.max(T[0], 0.03), Math.max(T[1], 0.03), Math.max(T[2], 0.03));
     if (ref !== veh.body) p.sunTCamU.value.set(1, 1, 1);
     p.update(rel, sd, pI, tt, budget, V.scale(rel, -1), q);
@@ -1443,6 +1525,7 @@ function frame(now) {
   if (hudTimer <= 0 && (game.mode === 'flight' || game.mode === 'eva')) { hudTimer = 0.1; updateHUD(); }
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   renderMain(scene, camera);
+  if (updateFlare(dt) && settings.gfx !== 'low') renderer.render(flareScene, flareCam);
   if (game.mode === 'flight' && game.view !== 'map' && !$('hud').classList.contains('hide')) {
     const r = $('navWrap').getBoundingClientRect();
     navball.render(renderer, { x: r.left, y: window.innerHeight - r.bottom, w: r.width, h: r.height });
