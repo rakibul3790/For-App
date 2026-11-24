@@ -102,7 +102,7 @@ export class Particles {
     this.n = w;
     this.points.geometry.setDrawRange(0, w);
     this.aPos.needsUpdate = true; this.aSize.needsUpdate = true; this.aCol.needsUpdate = true; this.aEm.needsUpdate = true;
-    this.mat.uniforms.uSun.value.copy(sunCol); this.mat.uniforms.uAmb.value.copy(ambCol);
+    this.mat.uniforms.uSun.value.set(sunCol.r, sunCol.g, sunCol.b); this.mat.uniforms.uAmb.value.set(ambCol.r, ambCol.g, ambCol.b);
     this.mat.uniforms.uScale.value = scale;
   }
 }

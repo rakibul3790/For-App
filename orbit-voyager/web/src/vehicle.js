@@ -55,6 +55,9 @@ export class Vehicle {
     this.unlimitedFuel = false;
     this.debris = []; // separated stages handled by renderer
     this.lastAccel = 0;
+    this.rcs = null; // RCS translation acceleration request (world, m/s^2)
+    this.docked = false;
+    this.nearStation = false;
   }
 
   // ---- derived properties
@@ -247,6 +250,12 @@ export class Vehicle {
     F *= thr; mdot *= thr;
     const fwd = this.forward();
     let a = V.scale(fwd, F / m);
+    if (this.rcs) {
+      a = V.add(a, this.rcs);
+      const rm = V.len(this.rcs) * m / (220 * G0);
+      const k = this.activeStageKey();
+      if (k && !this.unlimitedFuel) this.parts[k].fuel = Math.max(0, this.parts[k].fuel - rm * dt);
+    }
     // gravity
     const gmag = b.mu / (rn * rn);
     const up = V.scale(this.r, 1 / rn);
@@ -333,7 +342,8 @@ export class Vehicle {
 
   // can we be on rails (analytic propagation)?
   canRails() {
-    if (this.landed || this.crashed) return false;
+    if (this.landed || this.crashed || this.docked) return false;
+    if (this.rcs || this.nearStation) return false;
     if (this.throttle > 0 && this.engineLit()) return false;
     const b = this.body, alt = this.altitude();
     if (b.atmo && alt < b.atmo.h) return false;
@@ -420,12 +430,12 @@ export class Vehicle {
   }
 
   serialize() {
-    return { body: this.body.id, r: this.r, v: this.v, q: this.q.toArray(), parts: this.parts, landed: this.landed, onPad: this.onPad, throttle: 0 };
+    return { body: this.body.id, r: this.r, v: this.v, q: this.q.toArray(), parts: this.parts, landed: this.landed, onPad: this.onPad, docked: this.docked, throttle: 0 };
   }
   load(s) {
     this.reset();
     this.body = bodies[s.body]; this.r = s.r; this.v = s.v; this.q.fromArray(s.q);
-    this.parts = s.parts; this.landed = s.landed; this.onPad = s.onPad;
+    this.parts = s.parts; this.landed = s.landed; this.onPad = s.onPad; this.docked = !!s.docked;
     if (this.chutesOn()) this.chuteOpen = 1;
   }
 }

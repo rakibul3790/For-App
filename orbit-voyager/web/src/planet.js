@@ -73,26 +73,49 @@ export function detailTexture() {
   return DETAIL_TEX;
 }
 
+let DETAIL_NRM = null;
+export function detailNormal() {
+  if (DETAIL_NRM) return DETAIL_NRM;
+  const src = detailTexture().image; const S = src.width, d = src.data;
+  const px = new Uint8Array(S * S * 4);
+  const hgt = (x, y) => d[(((y + S) % S) * S + ((x + S) % S)) * 4] / 255;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (hgt(x + 1, y) - hgt(x - 1, y)) * 3.2, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * 3.2;
+    const l = Math.hypot(dx, dy, 1);
+    const i = (y * S + x) * 4;
+    px[i] = (-dx / l * 0.5 + 0.5) * 255; px[i + 1] = (-dy / l * 0.5 + 0.5) * 255; px[i + 2] = (1 / l * 0.5 + 0.5) * 255; px[i + 3] = 255;
+  }
+  DETAIL_NRM = new THREE.DataTexture(px, S, S, THREE.RGBAFormat);
+  DETAIL_NRM.wrapS = DETAIL_NRM.wrapT = THREE.RepeatWrapping;
+  DETAIL_NRM.magFilter = THREE.LinearFilter; DETAIL_NRM.minFilter = THREE.LinearMipmapLinearFilter; DETAIL_NRM.generateMipmaps = true;
+  DETAIL_NRM.repeat.set(1 / 7, 1 / 7);
+  DETAIL_NRM.needsUpdate = true;
+  return DETAIL_NRM;
+}
+const TIME_U = { value: 0 };
+export function setTerrainTime(t) { TIME_U.value = t; }
+
 function bindAtmo(uniforms, atmoU) { Object.assign(uniforms, atmoU); }
 
 function terrainMaterial(pv) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0.0 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0.0, normalMap: detailNormal(), normalScale: new THREE.Vector2(0.9, 0.9) });
   mat.onBeforeCompile = (sh) => {
     bindAtmo(sh.uniforms, pv.atmoU);
     sh.uniforms.uDetail = { value: detailTexture() };
+    sh.uniforms.uTime = TIME_U;
     sh.uniforms.uSunTCam = pv.sunTCamU;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 extra;\nattribute vec2 duv;\nvarying vec2 vExtra;\nvarying vec2 vDuv;\nvarying vec3 vInsc;\nvarying vec3 vExt;\nvarying vec3 vSunT;\nvarying vec3 vWN;\nvarying float vDist;\n' + ATMO_PARS)
+      .replace('#include <common>', '#include <common>\nattribute vec2 extra;\nvarying vec2 vExtra;\nvarying vec2 vDuv;\nvarying vec3 vInsc;\nvarying vec3 vExt;\nvarying vec3 vSunT;\nvarying vec3 vWN;\nvarying float vDist;\n' + ATMO_PARS)
       .replace('#include <fog_vertex>', `#include <fog_vertex>
         vec4 wpA = modelMatrix * vec4(transformed, 1.0);
         vec3 roA = -uAPlanet;
         float tA = length(wpA.xyz);
         vInsc = aScatter(roA, wpA.xyz / tA, tA, 5, vExt);
         vSunT = uAOn > 0.5 ? aSunT(wpA.xyz - uAPlanet) : vec3(1.0);
-        vExtra = extra; vDuv = duv; vDist = tA;
+        vExtra = extra; vDuv = uv; vDist = tA;
         vWN = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nuniform vec3 uSunTCam;\nuniform vec3 uASun;\nvarying vec2 vExtra;\nvarying vec2 vDuv;\nvarying vec3 vInsc;\nvarying vec3 vExt;\nvarying vec3 vSunT;\nvarying vec3 vWN;\nvarying float vDist;\n')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uDetail;\nuniform float uTime;\nuniform vec3 uSunTCam;\nuniform vec3 uASun;\nvarying vec2 vExtra;\nvarying vec2 vDuv;\nvarying vec3 vInsc;\nvarying vec3 vExt;\nvarying vec3 vSunT;\nvarying vec3 vWN;\nvarying float vDist;\n')
       .replace('#include <color_fragment>', `#include <color_fragment>
         float dA = texture2D(uDetail, vDuv / 9.0).r;
         float dB = texture2D(uDetail, vDuv / 83.0).r;
@@ -100,6 +123,16 @@ function terrainMaterial(pv) {
         float fadeC = 1.0 - smoothstep(30.0, 120.0, vDist);
         float det = mix(0.8, 1.18, dA * 0.45 + dB * 0.4 + 0.15) * mix(1.0, mix(0.85, 1.12, dC), fadeC);
         diffuseColor.rgb *= mix(det, 1.0, vExtra.x);`)
+      .replace('#include <normal_fragment_maps>', `
+        vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+        float nfade = 1.0 - smoothstep(150.0, 1400.0, vDist);
+        mapN.xy *= normalScale * nfade;
+        if (vExtra.x > 0.5) {
+          vec2 w1 = texture2D(normalMap, vDuv / 31.0 + vec2(uTime * 0.011, uTime * 0.006)).xy * 2.0 - 1.0;
+          vec2 w2 = texture2D(normalMap, vDuv / 87.0 - vec2(uTime * 0.007, uTime * 0.012)).xy * 2.0 - 1.0;
+          mapN = vec3((w1 + w2) * 0.22 * (0.3 + 0.7 * nfade), 1.0);
+        }
+        normal = normalize( tbn * mapN );`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, vExtra.x);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float nightA = smoothstep(0.02, -0.18, dot(normalize(vWN), uASun));
@@ -210,7 +243,7 @@ export class TerrainQT {
     g.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(d.col, 3));
     g.setAttribute('extra', new THREE.BufferAttribute(d.ext, 2));
-    g.setAttribute('duv', new THREE.BufferAttribute(d.duv, 2));
+    g.setAttribute('uv', new THREE.BufferAttribute(d.duv, 2));
     g.setIndex(sharedIndex());
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), d.radius * 1.05 + 10);
     const mesh = new THREE.Mesh(g, this.material);
@@ -408,7 +441,7 @@ function cloudMaterial(id, pv, opaque) {
           vec3 q = p * 5.0 + vec3(uTime * 0.000004, 0.0, 0.0);
           float w = fbm3(q + fbm3(q * 0.7, 3) * 0.8, 6);
           float lat = abs(p.y);
-          float cover = 0.2 + 0.12 * sin(lat * 9.0);
+          float cover = 0.27 + 0.12 * sin(lat * 9.0);
           a = smoothstep(cover, cover + 0.22, w) * 0.95;
           float fine = snoise(p * 260.0) * 0.08 + snoise(p * 1400.0) * 0.05;
           a = clamp(a + fine * a, 0.0, 1.0);

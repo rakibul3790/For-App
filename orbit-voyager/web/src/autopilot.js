@@ -2,6 +2,7 @@
 import { V, kepler, lambert, elements, angleXZ, wrap2Pi, wrapPi } from './orbit.js';
 import { bodies, relPos, relVel, lowOrbitAlt, chain, atmoDensity } from './bodies.js';
 import { surfaceHeight, G0 } from './vehicle.js';
+import { STATION, stationPos, stationVel, portPos } from './station.js';
 
 const Y = { x: 0, y: 1, z: 0 };
 const tang = (r) => V.norm(V.cross(Y, r)); // prograde horizontal direction at position r (planar)
@@ -195,30 +196,86 @@ export class Autopilot {
   get t() { return this.game.t; }
   active() { return !!this.mode; }
   stop(msgKey) {
-    this.mode = null; this.phase = ''; this.dir = null; this.desiredWarp = 1;
-    this.veh.throttle = 0;
+    this.mode = null; this.phase = ''; this.dir = null; this.desiredWarp = 1; this.queue = [];
+    this.veh.throttle = 0; this.veh.rcs = null;
     if (msgKey) this.game.notify(msgKey);
   }
-
-  // ---- commands
-  startAscent() {
-    const veh = this.veh;
-    this.mode = 'ascent'; this.phase = 'pre';
-    this.targetAlt = lowOrbitAlt(veh.body);
-    this.after = null;
+  // a program finished successfully: continue with the mission queue
+  done(msgKey) {
+    if (this.queue && this.queue.length) {
+      if (msgKey) this.game.notify(msgKey);
+      this.veh.throttle = 0;
+      this.runNext();
+    } else this.stop(msgKey);
   }
-  startCirc() { this.mode = 'circ'; this.phase = 'wait'; }
-  startLand() { this.mode = 'land'; this.phase = 'init'; }
-  startTransfer(target, landHome = false) {
+  runNext() {
+    const p = this.queue.shift();
+    if (!p) { this.stop('ap_done'); return; }
     const veh = this.veh;
-    this.finalTarget = target; this.landHome = landHome;
-    const legs = route(veh.body, target);
-    if (!legs.length) return false;
-    this.legs = legs; this.legIdx = 0;
-    this.mode = 'transfer'; this.phase = 'leg';
-    if (veh.landed) { this.pendingTransfer = true; this.mode = 'ascent'; this.phase = 'pre'; this.targetAlt = lowOrbitAlt(veh.body); }
+    this.phase = '';
+    switch (p.type) {
+      case 'ascent': this.mode = 'ascent'; this.phase = 'pre'; this.targetAlt = lowOrbitAlt(veh.body); break;
+      case 'circ': this.mode = 'circ'; this.phase = 'wait'; break;
+      case 'raisePe': this.mode = 'raisePe'; this.phase = 'burn'; break;
+      case 'land': this.mode = 'land'; this.phase = 'init'; this.site = p.site || null; this.targetPe = undefined; break;
+      case 'rdv': this.mode = 'rdv'; this.phase = 'plan'; break;
+      case 'transfer': {
+        this.finalTarget = p.target; this.landHome = !!p.landHome;
+        const legs = route(veh.body, p.target);
+        if (!legs.length) { this.runNext(); return; }
+        this.legs = legs; this.legIdx = 0; this.mode = 'transfer'; this.phase = 'leg';
+        break;
+      }
+    }
+  }
+
+  // ---- mission: works from any state (pad, landed, ascending, orbit, escaping)
+  // target: body (may be current body); opts: {land, site, station}
+  startMission(target, opts = {}) {
+    const veh = this.veh, b = veh.body;
+    const q = [];
+    const engine = !!veh.activeStageKey();
+    const homeDirect = opts.land && target.id === 'earth' && b.id !== 'earth' && !opts.station;
+    if (!engine) {
+      if (b.type === 'rocky' && !veh.landed) q.push({ type: 'land' });
+      this.queue = q; if (q.length) this.runNext(); else this.stop('ap_no_fuel');
+      return q.length > 0;
+    }
+    if (veh.landed) {
+      if (!(target === b && opts.land && !opts.site && !opts.station)) q.push({ type: 'ascent' });
+    } else {
+      const el = veh.orbit();
+      const safe = b.R + (b.atmo ? b.atmo.h : 0) + (b.type === 'rocky' ? 4000 : 0);
+      const closed = el.e < 1 && el.ra < b.soi * 0.9;
+      if (closed && el.rp > safe) { /* already in orbit */ }
+      else if (closed || V.dot(veh.r, veh.v) > 0 && el.rp <= safe) {
+        // suborbital (climbing or falling): finish the climb to orbit — unless we simply want to land here
+        if (target === b && opts.land && !opts.site && el.ra - b.R < lowOrbitAlt(b) * 0.6) { q.push({ type: 'land' }); this.queue = q; this.runNext(); return true; }
+        q.push({ type: 'ascent' });
+      } else {
+        if (el.rp <= safe) q.push({ type: 'raisePe' });
+        if (!(target !== b && b.parentBody && el.e >= 1)) q.push({ type: 'circ' });
+        else q.push({ type: 'circ' });
+      }
+    }
+    if (target !== b) q.push({ type: 'transfer', target, landHome: homeDirect });
+    if (opts.station) q.push({ type: 'rdv' });
+    if (opts.land && !homeDirect) q.push({ type: 'land', site: opts.site || null });
+    this.queue = q;
+    if (!q.length) { this.stop(opts.land && veh.landed ? 'ap_landed' : 'ap_done'); return false; }
+    this.runNext();
     return true;
   }
+
+  // ---- simple commands (wrappers)
+  startAscent() { this.queue = [{ type: 'ascent' }]; this.runNext(); }
+  startCirc() { this.queue = [{ type: 'circ' }]; this.runNext(); }
+  startLand(site) { return this.startMission(this.veh.body, { land: true, site }); }
+  startTransfer(target, landHome = false) {
+    if (!route(this.veh.body, target).length && !landHome) return false;
+    return this.startMission(target, { land: landHome });
+  }
+  startStation() { return this.startMission(STATION.body, { station: true }); }
 
   // estimated burn time for dv with current stage(s)
   burnTime(dv) {
@@ -268,6 +325,8 @@ export class Autopilot {
       case 'circ': this.circ(dt); break;
       case 'transfer': this.transfer(dt); break;
       case 'land': this.land(dt); break;
+      case 'raisePe': this.raisePe(dt); break;
+      case 'rdv': this.rdv(dt); break;
     }
   }
 
@@ -344,14 +403,7 @@ export class Autopilot {
     veh.throttle = 0;
     if (veh.parts.les.attached) this.stageTo('les');
     if (veh.parts.fairing.attached) this.stageTo('fairing');
-    if (this.pendingTransfer) {
-      this.pendingTransfer = false;
-      this.legs = route(veh.body, this.finalTarget); this.legIdx = 0;
-      this.mode = 'transfer'; this.phase = 'leg';
-      this.game.notify('ap_orbit_reached');
-      return;
-    }
-    this.stop('ap_orbit_reached');
+    this.done('ap_orbit_reached');
   }
 
   // closed-loop circularization; returns true when done
@@ -390,14 +442,14 @@ export class Autopilot {
       if (tEv <= bt / 2 + 1 || el.e < 0.002) this.phase = 'burn';
       return;
     }
-    if (this.circBurn(dt)) this.stop('ap_done');
+    if (this.circBurn(dt)) this.done('ap_done');
   }
 
   // ----- transfers
   transfer(dt) {
     const veh = this.veh;
     const leg = this.legs[this.legIdx];
-    if (!leg) { this.stop('ap_arrived'); return; }
+    if (!leg) { this.done('ap_arrived'); return; }
     const next = this.legs[this.legIdx + 1];
     const t = this.t;
     if (this.phase === 'leg') {
@@ -596,7 +648,7 @@ export class Autopilot {
     if (this.circBurn(dt)) {
       this.game.visit(b.id, 'orbit');
       this.legIdx++;
-      if (this.legIdx >= this.legs.length) this.stop('ap_arrived');
+      if (this.legIdx >= this.legs.length) this.done('ap_arrived');
       else this.phase = 'leg';
     }
   }
@@ -612,16 +664,36 @@ export class Autopilot {
     const g = b.mu / (rn * rn);
     const alt = veh.terrainAlt();
     const P = veh.parts;
-    if (veh.landed) { veh.throttle = 0; this.stop('ap_landed'); return; }
+    if (veh.landed) { veh.throttle = 0; this.done('ap_landed'); return; }
     if (b.type !== 'rocky') { this.stop('ap_cant_land'); return; }
     const isHome = b.id === 'earth';
     const thick = b.atmo && b.atmo.rho0 > 2;
     this.msg = 'ap_land';
     if (this.phase === 'init') {
-      if (veh.orbit().e >= 1) { this.stop('ap_need_orbit'); return; }
+      const el0 = veh.orbit();
+      const aero0 = b.atmo && b.atmo.rho0 >= 0.5;
       // land with the lander only: drop the big upper stage first
       if (!isHome && P.upper.attached && P.lander.attached) { this.stageTo('upper'); }
-      this.phase = 'deorbit';
+      if (el0.e >= 1) { this.stop('ap_need_orbit'); return; }
+      const descending = el0.rp - b.R < (aero0 ? b.atmo.h * 0.6 : this.safeAlt() + 600);
+      if (descending) { this.phase = aero0 ? 'entry' : 'descent'; return; }
+      this.phase = this.site ? 'align' : 'deorbit';
+    }
+    if (this.phase === 'align' || this.phase === 'alignBurn') { this.alignPlane(dt); return; }
+    if (this.phase === 'timing') {
+      // wait until the site is the right angle ahead, then deorbit
+      const el = veh.orbit();
+      const th = this.angleToSite();
+      const req = this.landArc();
+      const n = 2 * Math.PI / el.period;
+      const bt = this.burnTime(Math.max(20, V.len(veh.v) * 0.03));
+      let wait = wrap2Pi(th - req) / n - bt / 2;
+      if (wait < 0) wait += el.period;
+      this.eta = wait;
+      this.point(V.scale(veh.v, -1));
+      this.desiredWarp = this.aligned(0.2) ? warpFor(wait - 5) : 1;
+      if (wait < 0.6 || wait > el.period - 1.5) this.phase = 'deorbit';
+      return;
     }
     if (this.phase === 'deorbit' || this.phase === 'reentry-prep') {
       const el = veh.orbit();
@@ -686,21 +758,36 @@ export class Autopilot {
       const aMax = this.maxAccel();
       const hT = this.brakeHold;
       // hold roughly level while killing horizontal velocity, sink slowly
-      const vdT = Math.max(-40, Math.min(15, (Math.min(alt, 5000) - 1200) * -0.0) - Math.min(alt * 0.012, 40));
+      let vdT = Math.max(-40, Math.min(15, (Math.min(alt, 5000) - 1200) * -0.0) - Math.min(alt * 0.012, 40));
+      if (this.site) {
+        if (this.brakeHold === undefined) this.safeAlt();
+        vdT = Math.max(-25, Math.min(15, (this.brakeHold - veh.altitude()) * 0.04));
+        if (alt < 700) vdT = Math.max(vdT, 8);
+      }
       let aUp = g - (vh * vh) / rn + 0.6 * (vdT - vv);
       aUp = Math.max(0, Math.min(aMax * 0.97, aUp));
       const aH = Math.sqrt(Math.max(aMax * aMax - aUp * aUp, 0));
-      const hd = vh > 0.1 ? V.scale(vhVec, -1 / vh) : V.v();
-      const dir = V.add(V.scale(up, aUp), V.scale(hd, aH));
+      let hVec = vh > 0.1 ? V.scale(vhVec, -aH / vh) : V.v();
+      if (this.site) {
+        // steer: desired horizontal velocity points at the site, sized to stop exactly there
+        const st = this.siteInfo(up);
+        const vdes = Math.min(vh * 1.02, Math.sqrt(2 * aH * 0.85 * Math.max(st.d - 150, 0)));
+        const dv = V.sub(V.scale(st.dir, vdes), vhVec);
+        const dvl = V.len(dv);
+        hVec = dvl > 1e-3 ? V.scale(dv, Math.min(aH, dvl * 0.8) / dvl) : V.v();
+      }
+      const dir = V.add(V.scale(up, aUp), hVec);
       this.point(dir);
-      veh.throttle = this.aligned(0.35) ? 1 : 0;
+      const need = Math.hypot(aUp, V.len(hVec));
+      veh.throttle = this.aligned(0.35) ? Math.max(0.15, Math.min(1, need / aMax)) : 0;
       const stopV = (vv * vv) / (2 * Math.max(aMax - g, 0.2));
-      if (vh < 35 || alt < stopV * 1.1 + 150) this.phase = 'final';
+      const near = !this.site || this.siteInfo(up).d < 1500;
+      if ((vh < 35 && near) || vh < 8 || alt < stopV * 1.1 + 150) this.phase = 'final';
       return;
     }
     if (this.phase === 'final') {
       if (thick && veh.chutesOn() && alt > 150) { veh.throttle = 0; this.point(up); this.desiredWarp = alt > 400 ? 100 : 10; if (P.lander.attached && alt < 3000) P.lander.legs = true; return; }
-      if (!this.ensureEngine()) { if (!veh.chutesOn()) this.stop('ap_no_fuel'); return; }
+      if (!this.ensureEngine()) { if (!veh.chutesOn()) this.stop('ap_no_fuel'); else { veh.throttle = 0; this.point(up); } return; }
       if (P.lander.attached && alt < 3000) P.lander.legs = true;
       if (veh.chutesOn() && veh.chuteOpen >= 1 && vv > -12 && alt > 400) this.desiredWarp = 100;
       const aMax = this.maxAccel();
@@ -709,8 +796,18 @@ export class Autopilot {
       vdT = Math.max(vdT, -250);
       if (alt < 40) vdT = -Math.max(1.2, alt * 0.08);
       if (vdT > -1.2) vdT = -1.2;
+      let vhDes = V.v();
+      // thin atmosphere (Mars): jettison the parachute before powered descent, like real landers
+      if (!thick && veh.chutesOn() && alt < 2500) { const cp = veh.chutePart(); cp.chutes = false; veh.chuteOpen = 0; veh.events.push({ type: 'chutecut' }); }
+      if (this.site && !veh.chutesOn()) {
+        const st = this.siteInfo(up);
+        if (st.d < 20000) {
+          vhDes = V.scale(st.dir, Math.min(st.d > 3000 ? 70 : 30, Math.sqrt(2 * 1.2 * Math.max(st.d - 2, 0))));
+          if (st.d > 25) vdT = Math.max(vdT, alt > 300 ? -Math.min(40, (alt - 250) * 0.08) : alt > 60 ? -3 : 0.5 * (60 - alt) * 0.1);
+        }
+      }
       const aUp = g + 1.8 * (vdT - vv);
-      const aHv = V.scale(vhVec, -0.9);
+      const aHv = V.scale(V.sub(vhDes, vhVec), 0.9);
       let aH = V.len(aHv);
       const maxH = Math.max(aUp, g) * 0.6;
       const aHc = aH > maxH ? V.scale(aHv, maxH / aH) : aHv;
@@ -722,6 +819,204 @@ export class Autopilot {
       return;
     }
   }
+  // ground distance + direction to landing site
+  siteInfo(up) {
+    const b = this.veh.body, s = this.site;
+    const c = Math.max(-1, Math.min(1, V.dot(up, s)));
+    const d = Math.acos(c) * b.R;
+    let dir = V.sub(s, V.scale(up, c));
+    const l = V.len(dir);
+    dir = l > 1e-9 ? V.scale(dir, 1 / l) : V.v();
+    return { d, dir };
+  }
+  // prograde angle along the orbit from the vehicle to the site's projection on the orbit plane
+  angleToSite() {
+    const veh = this.veh;
+    const h = V.norm(V.cross(veh.r, veh.v));
+    const sp = V.sub(this.site, V.scale(h, V.dot(h, this.site)));
+    const rh = V.norm(veh.r);
+    return wrap2Pi(Math.atan2(V.dot(V.cross(rh, sp), h), V.dot(rh, sp)));
+  }
+  // angle travelled between the start of the deorbit burn and touchdown
+  landArc() {
+    // measured in simulation: angle from deorbit start to touchdown (no site steering)
+    const T = { moon: 3.135, mercury: 3.11, europa: 3.14, mars: 2.71, earth: 2.15, venus: 1.97, titan: 1.67 };
+    return T[this.veh.body.id] || 3.1;
+  }
+  // rotate the orbit plane so it passes over the site
+  alignPlane(dt) {
+    const veh = this.veh, b = veh.body;
+    const el = veh.orbit();
+    const h = V.norm(el.h);
+    const off = Math.asin(Math.min(1, Math.abs(V.dot(h, this.site))));
+    this.msg = 'ap_land';
+    if (this.phase === 'align') {
+      if (off < 0.003) { this.phase = 'timing'; return; }
+      if (!this.alignPlan || this.alignPlan.t0 < this.t - el.period) {
+        let best = null;
+        for (let k = 0; k < 96; k++) {
+          const tau = 40 + el.period * k / 96;
+          const st = kepler(veh.r, veh.v, tau, b.mu);
+          let n = V.norm(V.cross(st.r, this.site));
+          if (V.dot(n, h) < 0) n = V.scale(n, -1);
+          const ang = Math.acos(Math.max(-1, Math.min(1, V.dot(n, h))));
+          if (!best || ang < best.ang) best = { ang, tb: this.t + tau };
+        }
+        this.alignPlan = { tb: best.tb, t0: this.t };
+      }
+      const dvEst = 2 * V.len(veh.v) * Math.sin(Math.max(off, 0.01) / 2);
+      const bt = this.burnTime(dvEst);
+      const wait = this.alignPlan.tb - this.t - bt / 2;
+      const s2 = kepler(veh.r, veh.v, Math.max(0, this.alignPlan.tb - this.t), b.mu);
+      this.point(V.sub(this.planeVel(s2.r, s2.v), s2.v));
+      this.eta = wait;
+      this.desiredWarp = this.aligned(0.25) ? warpFor(wait - 5) : 1;
+      if (wait <= 0.5) this.phase = 'alignBurn';
+      return;
+    }
+    if (!this.ensureEngine()) { this.stop('ap_no_fuel'); return; }
+    const dv = V.sub(this.planeVel(veh.r, veh.v), veh.v);
+    const dvn = V.len(dv);
+    this.point(dv);
+    if (dvn < 0.6) { veh.throttle = 0; this.alignPlan = null; this.phase = 'timing'; return; }
+    if (!this.aligned(0.12)) { veh.throttle = 0; return; }
+    const { F } = veh.thrustInfo();
+    const a = F / veh.mass() || 1;
+    veh.throttle = Math.max(0.03, Math.min(1, dvn / (a * 0.6)));
+  }
+  planeVel(r, v) {
+    const h = V.cross(r, v);
+    let n = V.norm(V.cross(r, this.site));
+    if (V.dot(n, h) < 0) n = V.scale(n, -1);
+    return V.scale(V.norm(V.cross(n, r)), Math.sqrt(this.veh.body.mu / V.len(r)));
+  }
+
+  // ---- raise periapsis out of the atmosphere / ground (rotate velocity, same speed)
+  raisePe(dt) {
+    const veh = this.veh, b = veh.body;
+    this.msg = 'ap_circ';
+    if (!this.ensureEngine()) { this.stop('ap_no_fuel'); return; }
+    const rpT = b.R + lowOrbitAlt(b);
+    const el = veh.orbit();
+    if (el.rp >= rpT * 0.98) { veh.throttle = 0; this.done(); return; }
+    const vt = fixPeriapsis(veh.r, veh.v, b.mu, rpT);
+    const dv = V.sub(vt, veh.v);
+    const dvn = V.len(dv);
+    this.point(dv);
+    if (dvn < 0.5) { veh.throttle = 0; this.done(); return; }
+    if (!this.aligned(0.12)) { veh.throttle = 0; return; }
+    const { F } = veh.thrustInfo();
+    veh.throttle = Math.max(0.05, Math.min(1, dvn / ((F / veh.mass() || 1) * 0.6)));
+  }
+
+  // ---- rendezvous & docking with the space station
+  rdv(dt) {
+    const veh = this.veh, b = veh.body, t = this.t;
+    if (b !== STATION.body) { this.stop('ap_fail'); return; }
+    if (veh.docked) { this.done('ap_docked'); return; }
+    const pRel = V.sub(veh.r, stationPos(t));
+    const dist = V.len(pRel);
+    this.msg = 'ap_rdv';
+    if (this.phase === 'plan') {
+      const el = veh.orbit();
+      if (el.e >= 1) { this.stop('ap_need_orbit'); return; }
+      if (dist < 3000) { this.phase = 'approach'; return; }
+      const per = el.period;
+      const mu = b.mu;
+      let best = null;
+      const holdOff = (tt) => V.add(portPos(tt), V.scale(V.norm(stationVel(tt)), 160));
+      for (let i = 0; i <= 80; i++) {
+        const td = t + 120 + per * 1.6 * i / 80;
+        const s0 = kepler(veh.r, veh.v, td - t, mu);
+        for (let j = 0; j <= 16; j++) {
+          const tof = per * (0.35 + 0.5 * j / 16);
+          const L = lambert(s0.r, holdOff(td + tof), tof, mu);
+          if (!L) continue;
+          const c = V.len(V.sub(L.v1, s0.v)) + V.len(V.sub(stationVel(td + tof), L.v2));
+          if (!best || c < best.c) best = { c, td, tArr: td + tof };
+        }
+      }
+      if (!best) { this.stop('ap_fail'); return; }
+      this.plan = best; this.holdOff = holdOff;
+      this.game.notify('ap_planned', { to: 'station', dv: Math.round(best.c) });
+      this.phase = 'wait1';
+      return;
+    }
+    const p = this.plan;
+    if (this.phase === 'wait1') {
+      const s0 = kepler(veh.r, veh.v, Math.max(0, p.td - t), b.mu);
+      const L = lambert(s0.r, this.holdOff(p.tArr), p.tArr - p.td, b.mu);
+      if (L) this.point(V.sub(L.v1, s0.v));
+      const bt = L ? this.burnTime(V.len(V.sub(L.v1, s0.v))) : 0;
+      this.eta = p.td - t - bt / 2;
+      this.desiredWarp = this.aligned(0.2) ? warpFor(this.eta - 5) : 1;
+      if (this.eta <= 0.5) this.phase = 'burn1';
+      return;
+    }
+    if (this.phase === 'burn1') {
+      if (!this.ensureEngine()) { this.stop('ap_no_fuel'); return; }
+      const tof = p.tArr - t;
+      const L = tof > 20 ? lambert(veh.r, this.holdOff(p.tArr), tof, b.mu) : null;
+      if (!L) { veh.throttle = 0; this.phase = 'coast'; return; }
+      const dv = V.sub(L.v1, veh.v), dvn = V.len(dv);
+      this.point(dv);
+      if (dvn < 0.3) { veh.throttle = 0; this.phase = 'coast'; return; }
+      if (!this.aligned(0.12)) { veh.throttle = 0; return; }
+      const { F } = veh.thrustInfo();
+      veh.throttle = Math.max(0.02, Math.min(1, dvn / ((F / veh.mass() || 1) * 0.6)));
+      return;
+    }
+    if (this.phase === 'coast') {
+      const dvm = V.sub(stationVel(p.tArr), kepler(veh.r, veh.v, Math.max(0, p.tArr - t), b.mu).v);
+      const bt = this.burnTime(V.len(dvm));
+      this.point(dvm);
+      this.eta = p.tArr - t - bt / 2;
+      this.desiredWarp = this.aligned(0.25) ? warpFor(this.eta - 5) : 1;
+      if (this.eta <= 0.5 || dist < 2500) this.phase = 'match';
+      return;
+    }
+    const vRel = V.sub(veh.v, stationVel(t));
+    if (this.phase === 'match') {
+      if (!this.ensureEngine()) { this.stop('ap_no_fuel'); return; }
+      const dvn = V.len(vRel);
+      this.point(V.scale(vRel, -1));
+      if (dvn < 1.0) { veh.throttle = 0; this.phase = 'approach'; return; }
+      if (!this.aligned(0.15)) { veh.throttle = 0; return; }
+      const { F } = veh.thrustInfo();
+      veh.throttle = Math.max(0.02, Math.min(1, dvn / ((F / veh.mass() || 1) * 0.6)));
+      return;
+    }
+    if (this.phase === 'approach') {
+      veh.throttle = 0;
+      // nose toward the station (docking probe first), translate with RCS in the station's rotating frame
+      const fwdS = V.norm(stationVel(t));
+      this.point(V.scale(fwdS, -1));
+      const tip = V.add(veh.r, V.scale(veh.forward(), veh.stackHeight()));
+      const sp0 = stationPos(t);
+      const omega = { x: 0, y: STATION.n, z: 0 };
+      const frameV = (pt) => V.add(stationVel(t), V.cross(omega, V.sub(pt, sp0)));
+      const port = portPos(t);
+      const rel = V.sub(tip, port);
+      const d = V.len(rel);
+      const vRot = V.sub(veh.v, frameV(tip));
+      const axisOff = V.sub(rel, V.scale(fwdS, V.dot(rel, fwdS)));
+      const along = V.dot(rel, fwdS);
+      const onAxis = V.len(axisOff) < Math.max(1.5, along * 0.08) && along > -0.5;
+      const target = onAxis ? port : V.add(port, V.scale(fwdS, Math.max(25, along)));
+      const toT = V.sub(target, tip);
+      const dt2 = V.len(toT);
+      const sp = Math.min(8, 0.06 * dt2 + 0.15) * (this.aligned(0.2) ? 1 : 0.4);
+      const vDes = dt2 > 0.05 ? V.scale(toT, sp / dt2) : V.v();
+      const acc = V.scale(V.sub(vDes, vRot), 0.7);
+      const al = V.len(acc), amax = 1.0;
+      veh.rcs = al > amax ? V.scale(acc, amax / al) : acc;
+      this.eta = d / Math.max(sp, 0.1);
+      this.desiredWarp = d > 80 ? 4 : d > 20 ? 2 : 1;
+      if (d < 2.2 && V.len(vRot) < 0.9) { veh.rcs = null; this.game.dock(); this.done('ap_docked'); }
+      return;
+    }
+  }
+
   maxAccel() {
     const veh = this.veh;
     const k = veh.activeStageKey();

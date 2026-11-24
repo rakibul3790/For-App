@@ -8,12 +8,12 @@ export const PHYS_DT = 1 / 50;
 export function maxWarp(veh) {
   if (veh.crashed) return 1;
   if (veh.landed) return veh.onPad ? 1 : 1000;
+  if (veh.docked) return 100000;
   if (veh.canRails()) return WARP_LEVELS[WARP_LEVELS.length - 1];
   const b = veh.body;
-  if (veh.throttle > 0 && veh.engineLit()) return 4;
+  if (veh.throttle > 0 && veh.engineLit()) return 30;
   if (veh.chutesOn() && veh.chuteOpen >= 1) return veh.terrainAlt() > 400 ? 100 : 10;
-  if (b.atmo && b.atmo.rho0 >= 0.5 && veh.altitude() < b.atmo.h) return 4;
-  return 10;
+  return 30;
 }
 
 // advance game by realDt seconds of wall time
@@ -28,7 +28,7 @@ export function stepSim(game, realDt) {
       const b = veh.body, alt = veh.altitude();
       let auto = (!b.atmo || b.atmo.rho0 < 0.5 || alt > b.atmo.h * 0.25) ? 2 : 1;
       if (ap.mode === 'land' && veh.terrainAlt() < 2500) auto = 1;
-      warp = Math.min(4, Math.max(auto, game.warp));
+      warp = Math.min(30, Math.max(auto, game.warp));
     }
   }
   warp = Math.min(warp, maxWarp(veh));
@@ -36,6 +36,7 @@ export function stepSim(game, realDt) {
   game.warpEff = warp;
   let simDt = realDt * warp;
   if (veh.landed && !veh.onPad && warp > 4) { game.t += simDt; return; }
+  if (veh.docked) { game.t += simDt; game.syncDocked && game.syncDocked(); ap.update(simDt); game.afterStep(); return; }
   if (warp > 4 && veh.canRails()) {
     // autopilot attitude snap at high warp
     if (ap.dir) veh.rotateToward(ap.dir, 1, 10);

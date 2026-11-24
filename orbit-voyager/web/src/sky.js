@@ -72,6 +72,32 @@ export class Sky {
     this.mw.frustumCulled = false;
     this.group.add(this.mw);
     this.stars.renderOrder = -9; this.mw.renderOrder = -10;
+    // distant galaxies
+    const galTex = (seed, tilt) => {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const x = c.getContext('2d'); x.translate(128, 128); x.scale(1, tilt);
+      const core = x.createRadialGradient(0, 0, 0, 0, 0, 40); core.addColorStop(0, 'rgba(255,240,215,1)'); core.addColorStop(1, 'rgba(255,220,180,0)');
+      x.fillStyle = core; x.beginPath(); x.arc(0, 0, 40, 0, 7); x.fill();
+      let s2 = seed;
+      const r2 = () => { s2 = (s2 * 16807) % 2147483647; return s2 / 2147483647; };
+      for (let arm = 0; arm < 2; arm++) for (let i = 0; i < 700; i++) {
+        const tt = r2(); const a = arm * Math.PI + tt * 4.2; const rr = 10 + tt * 105;
+        const px = Math.cos(a) * rr + (r2() - 0.5) * 16 * (1 - tt * 0.5), py = Math.sin(a) * rr + (r2() - 0.5) * 16;
+        x.fillStyle = r2() < 0.25 ? `rgba(160,190,255,${0.5 * (1 - tt)})` : `rgba(255,230,200,${0.35 * (1 - tt)})`;
+        x.fillRect(px, py, 2, 2);
+      }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    };
+    const gals = [[new THREE.Vector3(-0.5, 0.42, -0.75), 0.035, 0.38, 3], [new THREE.Vector3(0.6, -0.55, 0.58), 0.02, 0.8, 11], [new THREE.Vector3(-0.2, -0.8, 0.55), 0.014, 0.5, 23], [new THREE.Vector3(0.75, 0.6, -0.2), 0.012, 0.9, 37]];
+    this.galMats = [];
+    for (const [dir, size, tilt, seed] of gals) {
+      const m = new THREE.SpriteMaterial({ map: galTex(seed, tilt), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.85, rotation: seed });
+      const sp = new THREE.Sprite(m);
+      const R = 1e12; dir.normalize();
+      sp.position.copy(dir.multiplyScalar(R)); sp.scale.set(R * size, R * size, 1);
+      sp.renderOrder = -9; this.group.add(sp); this.galMats.push(m);
+    }
   }
   setPixelRatio(pr) { this.starMat.uniforms.uPR.value = pr; }
+  update() { for (const m of this.galMats || []) m.opacity = 0.85 * this.fade.value; }
 }

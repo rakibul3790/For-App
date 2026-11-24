@@ -29,6 +29,18 @@ const EN = {
   km: 'km', m: 'm', ms: 'm/s', Mm: 'Mm', Gm: 'Gm', t: 't',
   orbitAround: 'Orbiting {body}', landedAt: 'On {body}', flyingAt: 'Flying over {body}',
   record: 'Recording length', secs: 'sec',
+  controlCenter: 'Control Center', quickLaunch: 'Quick Launch', ssMap: 'SOLAR SYSTEM', missionStatus: 'MISSION STATUS', destination: 'Destination', landing: 'Landing', vehicle: 'Vehicle', weather: 'Weather', range: 'Range', readyForLaunch: 'READY FOR LAUNCH',
+  station: 'Space Station', siteChosen: 'site selected', auto: 'automatic',
+  hs_plan: 'Mission planning', hs_pad: 'Go to launch pad', hs_sleep: 'Rest (8 hours)', hs_cook: 'Make coffee', hs_eat: 'Eat a meal', hs_ship: 'Return to ship',
+  rested: 'You feel rested. 8 hours passed.', ateMeal: 'Delicious! Crew morale +1', coffee: 'Fresh coffee ready ☕',
+  whereBase: 'MISSION CONTROL CENTER', whereStation: 'ORBITAL STATION',
+  plan: 'Mission plan', planLand: 'Land on the surface', pickSite: 'Choose landing site on map', siteSet: 'Landing site: chosen ✔', siteAuto: 'Landing site: automatic',
+  launchAuto: 'Launch with autopilot', goPad: 'Go to pad (manual)', startMission: 'Start autopilot mission', earthOrbit: 'Earth orbit',
+  tapSite: 'Tap the surface to choose a landing site', confirm: 'Confirm', ap_mission: 'Mission…', ap_missionD: 'Choose a destination and land anywhere — autopilot does the rest',
+  ap_station: 'Dock with Space Station', ap_stationD: 'Rendezvous and dock with the orbital station', ap_rdv: 'Rendezvous', ap_docked: 'Docked with the station!',
+  ap_landSite: 'Land at chosen site', ap_landSiteD: 'Pick a spot on the map, autopilot lands there',
+  enterStation: 'Enter station', undock: 'Undock', undocked: 'Undocked',
+  speedLimit: 'Speed',
 };
 
 const BN = {
@@ -61,6 +73,18 @@ const BN = {
   km: 'কিমি', m: 'মি', ms: 'মি/সে', Mm: 'মেগামি', Gm: 'গিগামি', t: 'টন',
   orbitAround: '{body}-এর কক্ষপথে', landedAt: '{body}-এর মাটিতে', flyingAt: '{body}-এর উপর দিয়ে',
   record: 'রেকর্ড দৈর্ঘ্য', secs: 'সেকেন্ড',
+  controlCenter: 'কন্ট্রোল সেন্টার', quickLaunch: 'দ্রুত উৎক্ষেপণ', ssMap: 'সৌরজগৎ', missionStatus: 'অভিযানের অবস্থা', destination: 'গন্তব্য', landing: 'অবতরণ', vehicle: 'যান', weather: 'আবহাওয়া', range: 'রেঞ্জ', readyForLaunch: 'উৎক্ষেপণের জন্য প্রস্তুত',
+  station: 'মহাকাশ স্টেশন', siteChosen: 'জায়গা বাছাই করা', auto: 'স্বয়ংক্রিয়',
+  hs_plan: 'অভিযান পরিকল্পনা', hs_pad: 'লঞ্চপ্যাডে যাও', hs_sleep: 'বিশ্রাম (৮ ঘণ্টা)', hs_cook: 'কফি বানাও', hs_eat: 'খাবার খাও', hs_ship: 'যানে ফেরো',
+  rested: 'বিশ্রাম হলো। ৮ ঘণ্টা পার হয়েছে।', ateMeal: 'মজার খাবার! দলের মনোবল +১', coffee: 'গরম কফি তৈরি ☕',
+  whereBase: 'মিশন কন্ট্রোল সেন্টার', whereStation: 'কক্ষপথের স্টেশন',
+  plan: 'অভিযান পরিকল্পনা', planLand: 'মাটিতে নামবে', pickSite: 'ম্যাপে নামার জায়গা বেছে নাও', siteSet: 'নামার জায়গা: বাছাই করা ✔', siteAuto: 'নামার জায়গা: স্বয়ংক্রিয়',
+  launchAuto: 'অটোপাইলটে উৎক্ষেপণ', goPad: 'লঞ্চপ্যাডে যাও (নিজে চালাও)', startMission: 'অটোপাইলট অভিযান শুরু', earthOrbit: 'পৃথিবীর কক্ষপথ',
+  tapSite: 'গ্রহের গায়ে ট্যাপ করে নামার জায়গা বেছে নাও', confirm: 'নিশ্চিত করো', ap_mission: 'অভিযান…', ap_missionD: 'গন্তব্য ও নামার জায়গা বেছে নাও — বাকিটা অটোপাইলট করবে',
+  ap_station: 'স্টেশনে ডক করো', ap_stationD: 'কক্ষপথের স্টেশনের কাছে গিয়ে যুক্ত হও', ap_rdv: 'স্টেশনের দিকে যাচ্ছে', ap_docked: 'স্টেশনের সাথে যুক্ত হয়েছে!',
+  ap_landSite: 'বাছাই করা জায়গায় নামো', ap_landSiteD: 'ম্যাপে জায়গা বেছে দাও, অটোপাইলট সেখানে নামাবে',
+  enterStation: 'স্টেশনে ঢোকো', undock: 'আলাদা হও', undocked: 'স্টেশন থেকে আলাদা হয়েছে',
+  speedLimit: 'গতি',
 };
 
 const DICT = { en: EN, bn: BN };

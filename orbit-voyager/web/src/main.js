@@ -5,7 +5,8 @@ import { bodies, bodyList, absPos, relPos, relVel, LAUNCH_SITE_DIR, lowOrbitAlt,
 import { Vehicle, surfaceHeight, STAGE_ACTIONS } from './vehicle.js';
 import { Autopilot, WARP_LEVELS, route, predictSOIEvent, arrivalRp } from './autopilot.js';
 import { stepSim, maxWarp } from './sim.js';
-import { PlanetView, terrainPoolSize } from './planet.js';
+import { PlanetView, terrainPoolSize, setTerrainTime } from './planet.js';
+import { TreeField } from './flora.js';
 import { Sky } from './sky.js';
 import { RocketModel, BOTTOM_Y } from './rocket.js';
 import { LaunchPad } from './launchpad.js';
@@ -15,6 +16,14 @@ import { Navball } from './navball.js';
 import { Audio } from './audio.js';
 import { t, setLang, getLang, onLang, applyI18n, digits } from './i18n.js';
 import { sample } from './terrain.js';
+import { Interior } from './interior.js';
+import { STATION, stationPos, stationVel, portPos, stationQuat, buildStationModel } from './station.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 const $ = (id) => document.getElementById(id);
 const AU = 1.36e10;
@@ -39,6 +48,22 @@ scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.25, 3e13);
 scene.add(camera);
 
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+// sanitize HDR buffer (kills NaN/Inf from extreme values so bloom can't smear them)
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); if (!(c.r == c.r) || !(c.g == c.g) || !(c.b == c.b)) c = vec4(0.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 60.0), 1.0); }',
+}));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(512, 256), 0.5, 0.6, 1.5);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+function renderMain(sc, cm) {
+  renderPass.scene = sc; renderPass.camera = cm;
+  composer.render();
+}
 const sunLight = new THREE.DirectionalLight(0xffffff, 3);
 sunLight.castShadow = true;
 sunLight.shadow.bias = -0.0004; sunLight.shadow.normalBias = 0.05;
@@ -54,6 +79,7 @@ function applyGfx() {
   sunLight.shadow.mapSize.set(ms, ms);
   if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
   sunLight.castShadow = q !== 'low';
+  bloomPass.enabled = q !== 'low';
   sky && sky.setPixelRatio(renderer.getPixelRatio());
   for (const p of planets || []) if (p.sky) p.sky.material.uniforms.uSamples.value = q === 'low' ? 6 : q === 'medium' ? 9 : 12;
   resize();
@@ -61,6 +87,7 @@ function applyGfx() {
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
+  if (typeof composer !== 'undefined') { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -92,12 +119,30 @@ astro.root.visible = false;
 scene.add(astro.root);
 const rocks = new RockField();
 scene.add(rocks.group);
+const trees = new TreeField();
+scene.add(trees.group);
 const navball = new Navball();
 const audio = new Audio();
 audio.enabled = settings.sound; audio.musicOn = settings.music;
 const flagMeshes = [];
 const debris = [];
 const orbitLines = new THREE.Group(); scene.add(orbitLines);
+const stationModel = buildStationModel();
+scene.add(stationModel);
+const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const viewRT = new THREE.WebGLRenderTarget(768, 432, { type: THREE.HalfFloatType });
+viewRT.texture.colorSpace = THREE.SRGBColorSpace;
+// landing site beacon
+const beacon = new THREE.Group();
+{
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 600, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  m.position.y = 300; beacon.add(m);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(6, 9, 48), new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 1; beacon.add(ring);
+  beacon.visible = false; scene.add(beacon);
+}
+const siteMarker = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.strokeStyle = '#ffd54f'; x.lineWidth = 6; x.beginPath(); x.arc(32, 32, 20, 0, 7); x.stroke(); x.fillStyle = '#ffd54f'; x.beginPath(); x.arc(32, 32, 7, 0, 7); x.fill(); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; return tx; })(), depthTest: false, transparent: true }));
+siteMarker.visible = false; siteMarker.renderOrder = 50; scene.add(siteMarker);
 applyGfx();
 
 // ---------------- game state ----------------
@@ -108,7 +153,28 @@ const game = {
   startCountdown() { if (this.countdown === null && this.veh.onPad && !this.veh.parts.core.lit) { this.countdown = 10; this.lastBeep = 11; } },
   visit(id, kind) { markLog(id, kind); },
   manualControl(dt) { manualControl(dt); },
-  afterStep() { processEvents(); },
+  afterStep() {
+    const v = this.veh;
+    v.nearStation = v.body === STATION.body && !v.docked && V.dist(v.r, stationPos(this.t)) < 5000;
+    processEvents();
+  },
+  plan: null, interior: null,
+  dock() {
+    const v = this.veh; v.docked = true; v.rcs = null; v.throttle = 0;
+    this.syncDocked(); audio.clunk(); markLog('station', 'visited'); autosave();
+  },
+  syncDocked() {
+    const v = this.veh, tt = this.t;
+    const f = V.norm(stationVel(tt));
+    v.q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-f.x, -f.y, -f.z));
+    v.r = V.add(portPos(tt), V.scale(f, v.stackHeight() + 0.3));
+    v.v = stationVel(tt); v.gforce = 0;
+  },
+  undock() {
+    const v = this.veh; if (!v.docked) return;
+    v.docked = false; v.v = V.add(stationVel(this.t), V.scale(V.norm(stationVel(this.t)), 0.6));
+    toast(t('undocked')); audio.clunk();
+  },
 };
 game.ap = new Autopilot(game);
 game.veh.unlimitedFuel = settings.fuel === 'unlimited';
@@ -148,13 +214,14 @@ function vehicleCenterAbs() {
 const touchEl = $('touch');
 const pointers = new Map();
 let pinch0 = null;
-touchEl.addEventListener('pointerdown', (e) => { audio.init(); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); touchEl.setPointerCapture(e.pointerId); if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: game.view === 'map' ? cam.mapDist : cam.dist }; } });
+touchEl.addEventListener('pointerdown', (e) => { audio.init(); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() }); touchEl.setPointerCapture(e.pointerId); if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: game.view === 'map' ? cam.mapDist : cam.dist }; } });
 touchEl.addEventListener('pointermove', (e) => {
   const p = pointers.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   if (pointers.size === 1) {
     const k = 0.006;
+    if (game.mode === 'interior' && game.view !== 'map' && game.interior) { const I = game.interior; I.yaw -= dx * 0.005; I.pitch = Math.max(-1.45, Math.min(1.45, I.pitch - dy * 0.005)); return; }
     if (game.view === 'map') { cam.mapYaw -= dx * k; cam.mapPitch = Math.max(-1.45, Math.min(1.45, cam.mapPitch + dy * k)); }
     else { cam.yaw -= dx * k; cam.pitch = Math.max(-1.4, Math.min(1.45, cam.pitch + dy * k)); }
   } else if (pointers.size === 2 && pinch0) {
@@ -165,7 +232,29 @@ touchEl.addEventListener('pointermove', (e) => {
     else cam.dist = Math.max(minCamDist(), Math.min(2e7, pinch0.dist * f));
   }
 });
-const pend = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch0 = null; };
+const pend = (e) => {
+  const p = pointers.get(e.pointerId);
+  if (p && game.view === 'map' && game.sitePick && Math.hypot(p.x - p.x0, p.y - p.y0) < 10 && performance.now() - p.t0 < 500) pickSite(e.clientX, e.clientY);
+  pointers.delete(e.pointerId); if (pointers.size < 2) pinch0 = null;
+};
+// raycast the focused body in map view to choose a landing site
+function pickSite(px, py) {
+  const b = game.sitePick.body;
+  const ndc = new THREE.Vector2(px / window.innerWidth * 2 - 1, -(py / window.innerHeight) * 2 + 1);
+  const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
+  const c = V.sub(absPos(b, game.t), camAbs);
+  const d = ray.ray.direction;
+  const tc = c.x * d.x + c.y * d.y + c.z * d.z;
+  const pc = V.sub({ x: d.x * tc, y: d.y * tc, z: d.z * tc }, c);
+  const d2 = V.len2(pc);
+  if (tc < 0 || d2 > b.R * b.R) return;
+  const th = Math.sqrt(b.R * b.R - d2);
+  const hit = { x: d.x * (tc - th), y: d.y * (tc - th), z: d.z * (tc - th) };
+  const dir = V.norm(V.sub(hit, c));
+  if (Math.abs(dir.y) > 0.87) { toast('± 60°'); return; }
+  game.sitePick.site = dir; audio.click();
+  showSiteInfo();
+}
 touchEl.addEventListener('pointerup', pend); touchEl.addEventListener('pointercancel', pend);
 touchEl.addEventListener('wheel', (e) => { const f = Math.exp(e.deltaY * 0.0015); if (game.view === 'map') cam.mapDist = Math.max(minMapDist(), Math.min(4e12, cam.mapDist * f)); else cam.dist = Math.max(minCamDist(), Math.min(2e7, cam.dist * f)); }, { passive: true });
 function minCamDist() { return game.mode === 'eva' ? 3 : 8; }
@@ -225,6 +314,7 @@ $('wUp').onclick = () => { audio.click(); const i = WARP_LEVELS.indexOf(game.war
 $('wDown').onclick = () => { audio.click(); const i = WARP_LEVELS.indexOf(game.warp); game.warp = WARP_LEVELS[Math.max(0, i - 1)]; };
 $('bCam').onclick = () => { audio.click(); const m = ['free', 'chase', 'onboard']; cam.mode = m[(m.indexOf(cam.mode) + 1) % 3]; toast(t('cam_' + cam.mode)); if (cam.mode === 'free') cam.dist = Math.max(cam.dist, 60); };
 $('bMap').onclick = () => { audio.click(); toggleMap(); };
+$('mapClose').onclick = () => { audio.click(); if (game.sitePick) endSitePick(); else toggleMap(false); };
 $('bPause').onclick = () => { audio.click(); openPause(); };
 $('bPause2').onclick = () => { audio.click(); openPause(); };
 $('bAP').onclick = () => { audio.click(); openAutopilot(); };
@@ -233,10 +323,12 @@ const SAS_MODES = ['hold', 'pro', 'retro', 'up', 'down', 'off'];
 function buildSAS() {
   const box = $('sas'); box.innerHTML = '';
   for (const m of SAS_MODES) {
-    const b = document.createElement('button'); b.className = 'btn' + (game.sas === m ? ' on' : ''); b.textContent = t('sas_' + m);
+    const ic = { hold: '◉', pro: '⊕', retro: '⊗', up: '⇡', down: '⇣', off: '○' }[m];
+    const b = document.createElement('button'); b.className = 'btn' + (game.sas === m ? ' on' : ''); b.innerHTML = `<b>${ic}</b>`; b.title = t('sas_' + m);
     b.onclick = () => { audio.click(); game.sas = m; if (game.ap.active() && m !== 'hold') game.ap.stop(); buildSAS(); };
     box.appendChild(b);
   }
+  const lab = document.createElement('span'); lab.className = 'saslab'; lab.textContent = t('sas_' + game.sas); box.appendChild(lab);
 }
 
 // ---------------- toasts ----------------
@@ -521,6 +613,7 @@ function toggleMap(force) {
     cam.mapDist = Math.max(game.veh.body.R * 3.2, Math.min(isFinite(el.ra) ? el.ra * 2.6 : game.veh.body.soi, game.veh.body.soi * 1.2));
     buildMapLabels();
   } else { $('mapInfo').classList.add('hide'); }
+  if (game.mode === 'interior') $('intUI').classList.toggle('hide', on);
 }
 const lineCache = new Map();
 function orbitLine(key, color, opacity = 0.6) {
@@ -662,29 +755,30 @@ function openFail() {
 }
 function openAutopilot() {
   const veh = game.veh, b = veh.body;
-  const el = veh.orbit();
-  const orbiting = !veh.landed && el.e < 1 && el.rp > b.R + (b.atmo ? b.atmo.h : 0);
   const items = [];
   if (game.ap.active()) items.push(['cancel', 'ap_cancel', '']);
+  items.push(['mission', 'ap_mission', 'ap_missionD']);
   if (veh.onPad) items.push(['ascent', 'ap_launchOrbit', 'ap_launchOrbitD']);
   else if (veh.landed) items.push(['ascent', 'ap_takeoff', 'ap_takeoffD']);
-  if (!veh.landed && !veh.onPad) items.push(['circ', 'ap_circ', 'ap_circD']);
-  if (!veh.landed && b.type === 'rocky') items.push(['land', 'ap_land', 'ap_landD']);
+  if (!veh.landed && !veh.docked) items.push(['circ', 'ap_circ', 'ap_circD']);
+  if (!veh.landed && !veh.docked && b.type === 'rocky') { items.push(['land', 'ap_land', 'ap_landD']); items.push(['landSite', 'ap_landSite', 'ap_landSiteD']); }
+  if (b.id === 'earth' && !veh.docked) items.push(['station', 'ap_station', 'ap_stationD']);
   items.push(['goto', 'ap_goto', 'ap_gotoD']);
   if (b.id !== 'earth') items.push(['home', 'ap_home', 'ap_homeD']);
-  const html = `<h2>${t('autopilot')}</h2>` + items.map(([id, k, d]) => {
-    const disabled = (id === 'circ' && el.e >= 1 && !isFinite(el.ra) && el.rp > b.soi) || (id === 'land' && !orbiting && !(veh.altitude() < (b.atmo ? b.atmo.h : 30000))) ? 'disabled' : '';
-    return `<button class="btn apItem" data-ap="${id}" ${disabled}><span>${t(k)}</span>${d ? `<small>${t(d)}</small>` : ''}</button>`;
-  }).join('');
+  const html = `<h2>${t('autopilot')}</h2>` + items.map(([id, k, d]) => `<button class="btn apItem" data-ap="${id}"><span>${t(k)}</span>${d ? `<small>${t(d)}</small>` : ''}</button>`).join('');
   openModal(html, (p) => {
     p.querySelectorAll('[data-ap]').forEach((bt) => bt.onclick = () => {
       audio.click();
       const id = bt.dataset.ap;
       closeModal();
+      if (veh.docked && id !== 'cancel') game.undock();
       if (id === 'cancel') game.ap.stop('ap_off');
+      else if (id === 'mission') openPlan(true);
       else if (id === 'ascent') game.ap.startAscent();
       else if (id === 'circ') game.ap.startCirc();
-      else if (id === 'land') game.ap.startLand();
+      else if (id === 'land') game.ap.startLand(null);
+      else if (id === 'landSite') startSitePick(b, (site) => { if (site) game.ap.startLand(site); });
+      else if (id === 'station') game.ap.startStation();
       else if (id === 'goto') openTargets();
       else if (id === 'home') startTravel(bodies.earth, true);
     });
@@ -772,6 +866,7 @@ function resetRocketVisual() {
   rocket.root.visible = true;
 }
 function enterFlight() {
+  $('intUI').classList.add('hide'); game.interior = null;
   game.mode = 'flight'; game.view = 'flight'; game.paused = false; game.failed = false; game.countdown = null;
   game.warp = 1; game.sas = 'hold';
   clearDebris(); particles.clear();
@@ -798,6 +893,7 @@ function newLaunch() {
   enterFlight();
 }
 function showMenu() {
+  $('intUI').classList.add('hide'); game.interior = null; game.sitePick = null;
   game.mode = 'menu'; game.view = 'flight';
   game.veh = new Vehicle(); game.ap = new Autopilot(game); game.countdown = null; game.failed = false;
   resetRocketVisual(); clearDebris();
@@ -807,7 +903,8 @@ function showMenu() {
   astro.root.visible = false;
   orbitLines.visible = false;
 }
-$('mNew').onclick = () => { audio.init(); audio.click(); newLaunch(); };
+$('mNew').onclick = () => { audio.init(); audio.click(); enterBase(); };
+$('mQuick').onclick = () => { audio.init(); audio.click(); newLaunch(); };
 $('mCont').onclick = () => { audio.init(); audio.click(); if (loadGame()) enterFlight(); };
 $('mLog').onclick = () => { audio.init(); audio.click(); openLog(); };
 $('mSet').onclick = () => { audio.init(); audio.click(); openSettings(); };
@@ -821,6 +918,7 @@ window.onAndroidBack = () => {
   if (!$('modal').classList.contains('hide')) { closeModal(); return true; }
   if (game.view === 'map') { toggleMap(false); return true; }
   if (game.mode === 'eva') { endEVA(); return true; }
+  if (game.mode === 'interior') { openPause(); return true; }
   if (game.mode === 'flight') { openPause(); return true; }
   return false;
 };
@@ -841,14 +939,14 @@ function updateHUD() {
   let html = `<div class="hd">${state}</div>`;
   html += row(t('altitude'), fmtDist(veh.altitude() > 5e4 ? veh.altitude() : alt));
   html += row(t('speed'), fmtSpd(spd));
-  html += row(t('vspeed'), fmtSpd(vs));
+  html += `<div class="row"><span class="k">${t('vspeed')}</span><span class="v ${vs > 0.5 ? 'up' : vs < -0.5 ? 'dn' : ''}">${vs > 0.5 ? '▲' : vs < -0.5 ? '▼' : ''} ${fmtSpd(Math.abs(vs))}</span></div>`;
   if (!veh.landed) { html += row(t('apoapsis'), el.e < 1 ? fmtDist(el.ra - b.R) : '∞'); html += row(t('periapsis'), fmtDist(el.rp - b.R)); }
   html += row(t('time'), fmtTime(game.t));
   if (veh.gforce > 0.05 && !veh.landed) html += row(t('gforce'), digits(veh.gforce.toFixed(1)));
   $('data').innerHTML = html;
   // warp
   const w = game.warpEff || 1;
-  $('wVal').textContent = digits(w >= 1000 ? (w >= 1e6 ? `${w / 1e6}M×` : `${w / 1e3}k×`) : `${w}×`);
+  $('wVal').innerHTML = digits(w >= 1000 ? (w >= 1e6 ? `${w / 1e6}M×` : `${w / 1e3}k×`) : `${w}×`) + `<small>${t('speedLimit')}</small>`;
   // AP message
   const am = $('apmsg');
   if (game.ap.active()) {
@@ -865,7 +963,10 @@ function updateHUD() {
   if (P.core.attached) bars.push(fb('act_core', P.core.fuel / P.core.maxFuel));
   if (P.upper.attached) bars.push(fb('act_upper', P.upper.fuel / P.upper.maxFuel));
   if (P.lander.attached) bars.push(fb('act_lander', P.lander.fuel / P.lander.maxFuel));
-  $('fuel').innerHTML = bars.join('') + `<div id="dv">${t('deltaV')} ${veh.unlimitedFuel ? '∞' : digits(Math.round(veh.deltaV()))} ${t('ms')}</div>`;
+  const ak = veh.activeStageKey();
+  const sf = ak ? (ak === 'core' && P.boosters.attached ? (P.boosters.fuel + P.core.fuel) / (P.boosters.maxFuel + P.core.maxFuel) : P[ak].fuel / P[ak].maxFuel) : 0;
+  $('stageWrap').style.setProperty('--sf', `${Math.max(0, Math.min(1, veh.unlimitedFuel ? 1 : sf)) * 100}%`);
+  $('fuel').innerHTML = `<div class="hd2">⛽ ${t('fuel')}</div>` + bars.join('') + `<div id="dv">${t('deltaV')} ${veh.unlimitedFuel ? '∞' : digits(Math.round(veh.deltaV()))} ${t('ms')}</div>`;
   const next = veh.nextAction();
   $('stageNext').textContent = next ? t('act_' + next) : '—';
   $('stageBtn').style.opacity = next ? 1 : 0.4;
@@ -881,10 +982,20 @@ function updateHUD() {
   if (can && !evaBtn) {
     evaBtn = document.createElement('button'); evaBtn.className = 'btn'; evaBtn.id = 'bEVA'; evaBtn.textContent = t('eva');
     evaBtn.onclick = () => { audio.click(); startEVA(); };
-    $('topr').insertBefore(evaBtn, $('topr').firstChild);
+    evaBtn.classList.add('go'); $('ctx').appendChild(evaBtn);
   } else if (!can && evaBtn) { evaBtn.remove(); evaBtn = null; }
   if (evaBtn) evaBtn.textContent = t('eva');
+  // docked: enter station / undock
+  const dk = veh.docked && game.mode === 'flight';
+  if (dk && !dockBtns) {
+    dockBtns = [['enterStation', () => enterInterior('station')], ['undock', () => game.undock()]].map(([k, f]) => {
+      const b = document.createElement('button'); b.className = 'btn go'; b.dataset.k = k; b.onclick = () => { audio.click(); f(); };
+      $('ctx').appendChild(b); return b;
+    });
+  } else if (!dk && dockBtns) { dockBtns.forEach((b) => b.remove()); dockBtns = null; }
+  if (dockBtns) dockBtns.forEach((b) => { b.textContent = t(b.dataset.k); });
 }
+let dockBtns = null;
 
 // ---------------- per-frame world update ----------------
 const tmpS = { h: 0, r: 0, g: 0, b: 0, water: 0 };
@@ -922,6 +1033,29 @@ function updateWorld(dt) {
     V.set(camAbs, V.add(target, off));
     camera.up.set(0, 1, 0);
     camera.lookAt(-off.x, -off.y, -off.z);
+  } else if (game.mode === 'interior') {
+    // live view for windows / video wall
+    let look, camUp;
+    if (game.interior.kind === 'base') {
+      const eAbs = absPos(bodies.earth, tt);
+      const sh = surfaceHeight(bodies.earth, LAUNCH_SITE_DIR, 1);
+      const padA = V.add(eAbs, V.scale(LAUNCH_SITE_DIR, bodies.earth.R + sh));
+      const { U, N, E } = horizonBasis(LAUNCH_SITE_DIR);
+      target = V.add(padA, V.scale(U, 38));
+      V.set(camAbs, V.add(V.add(padA, V.scale(U, 22)), V.add(V.scale(E, -260), V.scale(N, -140))));
+      look = target; camUp = U;
+    } else {
+      const sA = V.add(absPos(bodies.earth, tt), stationPos(tt));
+      const upS = V.norm(stationPos(tt)), fw = V.norm(stationVel(tt));
+      V.set(camAbs, V.add(sA, V.scale(upS, -6)));
+      target = sA;
+      look = V.add(camAbs, V.add(V.scale(upS, -1000), V.scale(fw, 700)));
+      camUp = fw;
+    }
+    camera.up.set(camUp.x, camUp.y, camUp.z);
+    const lt = V.sub(look, camAbs);
+    camera.lookAt(lt.x, lt.y, lt.z);
+    camera.aspect = viewRT.width / viewRT.height;
   } else {
     if (game.mode === 'eva') target = V.add(absPos(veh.body, tt), V.addScaled(eva.r, V.norm(eva.r), 1.2));
     else target = vehicleCenterAbs();
@@ -962,6 +1096,7 @@ function updateWorld(dt) {
     camera.lookAt(lt.x, lt.y, lt.z);
   }
   camera.position.set(0, 0, 0);
+  if (!(game.mode === 'interior' && game.view !== 'map')) camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateMatrixWorld();
   // camera near plane adaptivity
   const camBody = game.view === 'map' ? (cam.mapFocus || veh.body) : veh.body;
@@ -1024,6 +1159,7 @@ function updateWorld(dt) {
   // stars fade in daylight sky
   const skyBright = inBody.atmo && camAltB < inBody.atmo.h ? day * Math.min(1, Math.exp(-camAltB / inBody.atmo.H) * (inBody.atmo.rho0 > 0.5 ? 6 : 30)) : 0;
   sky.fade.value = THREE.MathUtils.clamp(1 - skyBright * 1.3, 0, 1) * (game.view === 'map' ? 0.7 : 1);
+  sky.update();
   renderer.toneMappingExposure = 1.0 + (1 - day) * (inBody.atmo && camAltB < inBody.atmo.h ? 0.6 : 0.0);
   for (const p of planets) {
     const ref = p.body;
@@ -1039,6 +1175,46 @@ function updateWorld(dt) {
     p.update(rel, sd, pI, tt, budget, V.scale(rel, -1), q);
   }
 
+  // ----- space station
+  {
+    const sA = V.add(absPos(bodies.earth, tt), stationPos(tt));
+    const rel = V.sub(sA, camAbs);
+    const dist = V.len(rel);
+    stationModel.visible = dist < 4e5 && game.view !== 'map';
+    if (stationModel.visible) {
+      stationModel.position.set(rel.x, rel.y, rel.z);
+      stationModel.quaternion.copy(stationQuat(tt));
+      // solar wings track the sun (rotate about the truss axis)
+      const sd = V.norm(V.scale(sA, -1));
+      const qi = stationModel.quaternion.clone().invert();
+      const sl = new THREE.Vector3(sd.x, sd.y, sd.z).applyQuaternion(qi);
+      const ang = Math.atan2(sl.x, sl.y);
+      for (const w of stationModel.userData.wings) w.rotation.z = -ang;
+    }
+  }
+  // ----- landing site beacon
+  {
+    const site = game.ap.site || (game.plan && game.plan.site && game.plan.target === veh.body.id ? game.plan.site : null);
+    beacon.visible = false;
+    if (site && game.view !== 'map' && veh.body.type === 'rocky') {
+      const bAbs = absPos(veh.body, tt);
+      const gp = V.add(bAbs, V.scale(site, veh.body.R + surfaceHeight(veh.body, site, 2)));
+      const rel = V.sub(gp, camAbs);
+      if (V.len(rel) < 2.5e5) {
+        beacon.visible = true; beacon.position.set(rel.x, rel.y, rel.z);
+        beacon.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(site.x, site.y, site.z));
+        const sc = Math.max(1, V.len(rel) / 2500); beacon.scale.set(sc, Math.max(1, sc * 0.5), sc);
+      }
+    }
+    // map marker
+    const ms = game.sitePick && game.sitePick.site ? { b: game.sitePick.body, s: game.sitePick.site } : site ? { b: veh.body, s: site } : null;
+    siteMarker.visible = !!ms && game.view === 'map';
+    if (siteMarker.visible) {
+      const p = V.sub(V.add(absPos(ms.b, tt), V.scale(ms.s, ms.b.R * 1.01)), camAbs);
+      siteMarker.position.set(p.x, p.y, p.z);
+      const k = V.len(p) * 0.025; siteMarker.scale.set(k, k, 1);
+    }
+  }
   // ----- vehicle
   const vehAbs = V.add(absPos(veh.body, tt), veh.r);
   const vrel = V.sub(vehAbs, camAbs);
@@ -1064,7 +1240,7 @@ function updateWorld(dt) {
   // ----- particles
   emitParticles(dt, pr);
   const camRelVehBody = V.sub(camAbs, absPos(particles.body || veh.body, tt));
-  particles.update(Math.min(dt, 0.1) * Math.min(game.warpEff || 1, 4), camRelVehBody, new THREE.Color(sc.r * sunI * 0.35, sc.g * sunI * 0.35, sc.b * sunI * 0.35), new THREE.Color(skyCol.r * 0.8 + 0.03, skyCol.g * 0.8 + 0.03, skyCol.b * 0.8 + 0.03), sunDirCam, window.innerHeight * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360)));
+  particles.update(Math.min(dt, 0.1) * Math.min(game.warpEff || 1, 4), camRelVehBody, new THREE.Color(sc.r * sunI * 0.35, sc.g * sunI * 0.35, sc.b * sunI * 0.35), new THREE.Color(skyCol.r * 2.0 + 0.1, skyCol.g * 2.0 + 0.1, skyCol.b * 2.0 + 0.12), sunDirCam, window.innerHeight * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360)));
   particles.points.visible = game.view !== 'map';
   // ----- debris
   updateDebris(Math.min(dt, 0.1) * Math.min(game.warpEff || 1, 4));
@@ -1089,6 +1265,20 @@ function updateWorld(dt) {
     }
     rocks.place(camRelBody);
   }
+  // trees on Earth near the camera
+  {
+    const E = bodies.earth;
+    const cr = V.sub(camAbs, absPos(E, tt));
+    const ca = V.len(cr) - E.R;
+    const on = ca < 4000 && game.view !== 'map';
+    trees.group.visible = on;
+    if (on) {
+      const cd = V.norm(cr);
+      if (!trees.center || trees.center.distanceTo(new THREE.Vector3(cd.x, cd.y, cd.z)) * E.R > 260) trees.rebuild(E, cd, (d) => surfaceHeight(E, d, 2));
+      trees.place(cr);
+    }
+  }
+  setTerrainTime(performance.now() / 1000);
   // flags
   for (const f of flagMeshes) {
     const vis = f.body === veh.body && game.view !== 'map';
@@ -1130,6 +1320,15 @@ function emitParticles(dt, pr) {
       const vj = V.add(V.scale(fwd, -(40 + Math.random() * 40)), { x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 });
       particles.emit(b, p, V.add(veh.v, vj), 6 + Math.random() * 6, 2 + nz.r * 2, 18 + Math.random() * 14, alt < 3000 ? 0 : 0, 1.4, 0.4);
     }
+  }
+  // pre-launch LOX venting
+  if (veh.onPad && !veh.parts.core.lit && b.id === 'earth' && Math.random() < dt * 9) {
+    const ys = [36, 42.5, 54.5, 23];
+    const y = ys[Math.floor(Math.random() * ys.length)] - rocket.bottom;
+    const a = Math.random() * Math.PI * 2;
+    const lp = new THREE.Vector3(Math.cos(a) * 2.4, y, Math.sin(a) * 2.4).applyQuaternion(qv);
+    const out = new THREE.Vector3(Math.cos(a), -0.4, Math.sin(a)).applyQuaternion(qv);
+    particles.emit(b, V.add(veh.r, { x: lp.x, y: lp.y, z: lp.z }), { x: out.x * 2.5, y: out.y * 2.5, z: out.z * 2.5 }, 3.5 + Math.random() * 2, 1.2, 7, 0, 0.6, -0.5);
   }
   // launch pad billows
   if (lit && veh.parts.core.attached && alt < 160 && b.id === 'earth') {
@@ -1196,6 +1395,18 @@ function frame(now) {
     cam.yaw = 2.9 + Math.sin(menuSpin * 0.05) * 0.6;
     cam.pitch = 0.04 + Math.sin(menuSpin * 0.07) * 0.03;
     game.t += dt * 20;
+  } else if (game.mode === 'interior') {
+    if (!game.paused) {
+      if (game.veh.docked) stepSim(game, dt); else game.t += dt;
+      const hs = game.interior.update(dt, intInput);
+      if (hs !== curHotspot) {
+        curHotspot = hs;
+        $('intAct').classList.toggle('hide', !hs);
+        if (hs) $('intAct').textContent = t(hs.key);
+      }
+      intScreenT -= dt;
+      if (intScreenT <= 0) { intScreenT = 0.5; game.interior.drawScreens(game); }
+    }
   } else if (!game.paused && loadingFrames < 0) {
     updateCountdown(dt);
     if (game.mode === 'eva') { updateEVA(dt); game.t += dt; }
@@ -1203,6 +1414,19 @@ function frame(now) {
     if (game.veh.parts.core.lit && game.veh.onPad === false) { /* flying */ }
     saveTimer += dt;
     if (saveTimer > 20) { saveTimer = 0; autosave(); }
+  }
+  if (game.mode === 'interior' && game.view !== 'map') {
+    // world only feeds the window/video-wall render target (every 3rd frame)
+    if (frameCount % 3 === 0) {
+      updateWorld(game.paused ? 0 : dt * 3);
+      renderer.setRenderTarget(viewRT); renderer.clear(); renderer.render(scene, camera); renderer.setRenderTarget(null);
+      game.interior.viewMat.map = viewRT.texture; game.interior.viewMat.needsUpdate = !game.interior.viewMat.userData.set; game.interior.viewMat.userData.set = true;
+    }
+    const I = game.interior;
+    I.camera.aspect = window.innerWidth / window.innerHeight; I.camera.updateProjectionMatrix();
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    renderMain(I.scene, I.camera);
+    return;
   }
   updateWorld(game.paused ? 0 : dt);
   if (game.view === 'map') updateMap(dt);
@@ -1216,14 +1440,118 @@ function frame(now) {
     if ((el > 0.8 && busy === 0) || el > 7) { loadingFrames = -1; $('loading').classList.add('hide'); }
   }
   hudTimer -= dt;
-  if (hudTimer <= 0 && game.mode !== 'menu') { hudTimer = 0.1; updateHUD(); }
+  if (hudTimer <= 0 && (game.mode === 'flight' || game.mode === 'eva')) { hudTimer = 0.1; updateHUD(); }
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-  renderer.clear();
-  renderer.render(scene, camera);
+  renderMain(scene, camera);
   if (game.mode === 'flight' && game.view !== 'map' && !$('hud').classList.contains('hide')) {
     const r = $('navWrap').getBoundingClientRect();
     navball.render(renderer, { x: r.left, y: window.innerHeight - r.bottom, w: r.width, h: r.height });
   }
+}
+
+// ---------------- interiors ----------------
+const intInput = { x: 0, y: 0, up: 0, down: 0 };
+let curHotspot = null, intScreenT = 0;
+joystick($('intJoy'), (x, y) => { intInput.x = x; intInput.y = y; });
+holdBtn($('intUp'), () => { intInput.up = 1; }, () => { intInput.up = 0; });
+holdBtn($('intDown'), () => { intInput.down = 1; }, () => { intInput.down = 0; });
+$('intPause').onclick = () => { audio.click(); openPause(); };
+$('intMap').onclick = () => { audio.click(); toggleMap(); };
+$('intAct').onclick = () => { audio.click(); if (curHotspot) hotspotAction(curHotspot.action); };
+const interiors = {};
+function enterInterior(kind) {
+  if (!interiors[kind]) interiors[kind] = new Interior(kind, roomEnv);
+  const I = interiors[kind];
+  if (kind === 'station') { I.pos.set(17.4, 0, 0); I.yaw = Math.PI / 2; I.pitch = 0; I.vel.set(0, 0, 0); }
+  game.interior = I; game.mode = 'interior'; game.view = 'flight'; curHotspot = null;
+  $('menu').classList.add('hide'); $('langSw').classList.add('hide'); $('loading').classList.add('hide');
+  $('hud').classList.remove('hide'); $('flightUI').classList.add('hide'); $('evaUI').classList.add('hide'); $('mapUI').classList.add('hide');
+  $('intUI').classList.remove('hide'); $('intAct').classList.add('hide');
+  $('intUD').classList.toggle('hide', kind !== 'station');
+  $('intWhere').textContent = t(kind === 'base' ? 'whereBase' : 'whereStation');
+  I.drawScreens(game);
+}
+function leaveInterior() {
+  $('intUI').classList.add('hide');
+  game.interior = null;
+}
+function enterBase() {
+  game.veh = new Vehicle(); game.veh.unlimitedFuel = settings.fuel === 'unlimited';
+  game.ap = new Autopilot(game); game.launched = false; game.failed = false; game.countdown = null;
+  resetRocketVisual(); clearDebris(); particles.clear();
+  enterInterior('base');
+}
+function hotspotAction(a) {
+  if (a === 'plan') openPlan(false);
+  else if (a === 'pad') { leaveInterior(); newLaunch(); }
+  else if (a === 'sleep') { if (!game.veh.docked || true) game.t += 8 * 3600; if (game.veh.docked) game.syncDocked(); toast(t('rested')); }
+  else if (a === 'eat') { toast(t('ateMeal')); audio.success(); }
+  else if (a === 'cook') { toast(t('coffee')); audio.step(); }
+  else if (a === 'ship') { leaveInterior(); game.mode = 'flight'; $('flightUI').classList.remove('hide'); cam.dist = 60; buildSAS(); applyI18n(); }
+}
+
+// ---------------- mission planning ----------------
+const LANDABLE = (b) => b.type === 'rocky';
+function openPlan(inFlight) {
+  const p = game.plan || (game.plan = { target: 'moon', land: true, site: null, station: false });
+  const veh = game.veh;
+  const opts = [['station', t('station')], ['earthOrbit', t('earthOrbit')], ...bodyList.filter((b) => b.id !== 'sun').map((b) => [b.id, t(b.id)])];
+  const cur = p.station ? 'station' : p.orbitOnly ? 'earthOrbit' : p.target;
+  const tb = bodies[p.target];
+  const html = `<h2>${t('plan')}</h2><div class="grid">` + opts.map(([id, name]) => {
+    const col = id === 'station' ? '#bfe3ff' : id === 'earthOrbit' ? '#5fa8ff' : BODY_COL[id];
+    return `<button class="btn tgt ${cur === id ? 'on' : ''}" data-d="${id}"><i style="background:${col}"></i><div><span>${name}</span></div></button>`;
+  }).join('') + `</div>` +
+    (!p.station && !p.orbitOnly && LANDABLE(tb) ? `<div class="planRow"><button class="btn ${p.land ? 'on' : ''}" id="pLand">${p.land ? '☑' : '☐'} ${t('planLand')}</button>` +
+      (p.land ? `<button class="btn" id="pSite">📍 ${t('pickSite')}</button><span style="color:#9fc0e0;font-size:calc(var(--fs)*.85)">${p.site ? t('siteSet') : t('siteAuto')}</span>` : '') + `</div>` : '') +
+    `<div class="planRow">` + (inFlight ? `<button class="btn primary" id="pStart">🤖 ${t('startMission')}</button>` : `<button class="btn go" id="pLaunch">🚀 ${t('launchAuto')}</button><button class="btn" id="pPad">${t('goPad')}</button>`) +
+    `<button class="btn" id="pClose">${t('close')}</button></div>`;
+  openModal(html, (panel) => {
+    panel.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => {
+      audio.click(); const d = b.dataset.d;
+      p.station = d === 'station'; p.orbitOnly = d === 'earthOrbit';
+      if (!p.station && !p.orbitOnly) { if (p.target !== d) p.site = null; p.target = d; p.land = LANDABLE(bodies[d]); }
+      else p.target = 'earth';
+      openPlan(inFlight);
+    });
+    if ($('pLand')) $('pLand').onclick = () => { audio.click(); p.land = !p.land; openPlan(inFlight); };
+    if ($('pSite')) $('pSite').onclick = () => { audio.click(); closeModal(); startSitePick(bodies[p.target], (site) => { p.site = site; openPlan(inFlight); }); };
+    if ($('pLaunch')) $('pLaunch').onclick = () => { audio.click(); closeModal(); leaveInterior(); newLaunch(); launchPlanned(); };
+    if ($('pPad')) $('pPad').onclick = () => { audio.click(); closeModal(); leaveInterior(); newLaunch(); };
+    if ($('pStart')) $('pStart').onclick = () => { audio.click(); closeModal(); launchPlanned(); };
+    $('pClose').onclick = () => { audio.click(); closeModal(); };
+  });
+  void veh;
+}
+function launchPlanned() {
+  const p = game.plan; if (!p) return;
+  const target = p.station || p.orbitOnly ? bodies.earth : bodies[p.target];
+  const ok = game.ap.startMission(target, { land: !p.station && !p.orbitOnly && p.land, site: p.land ? p.site : null, station: p.station });
+  if (!ok && !game.ap.active()) toast(t('ap_fail'));
+}
+let sitePickReturn = null;
+function startSitePick(body, cb) {
+  const wasInterior = game.mode === 'interior';
+  game.sitePick = { body, site: null, cb };
+  sitePickReturn = { wasInterior };
+  if (wasInterior) $('intUI').classList.add('hide');
+  toggleMap(true);
+  cam.mapFocus = body; cam.selected = null; cam.mapDist = body.R * 3.2;
+  const sd = V.norm(V.scale(absPos(body, game.t), -1));
+  cam.mapYaw = Math.atan2(sd.z, sd.x) + 0.35; cam.mapPitch = 0.25;
+  showSiteInfo();
+}
+function showSiteInfo() {
+  const info = $('mapInfo'); info.classList.remove('hide');
+  const sp = game.sitePick;
+  info.innerHTML = `<span>📍 ${t('tapSite')}</span>` + (sp.site ? `<button class="btn go" id="siteOk">${t('confirm')}</button>` : '') + `<button class="btn" id="siteX">${t('close')}</button>`;
+  if ($('siteOk')) $('siteOk').onclick = () => { audio.click(); const s0 = game.sitePick; endSitePick(); s0.cb(s0.site); };
+  $('siteX').onclick = () => { audio.click(); endSitePick(); };
+}
+function endSitePick() {
+  game.sitePick = null;
+  toggleMap(false);
+  if (sitePickReturn && sitePickReturn.wasInterior) { $('intUI').classList.remove('hide'); $('flightUI').classList.add('hide'); }
 }
 
 // ---------------- boot ----------------
@@ -1251,4 +1579,4 @@ function teleport(id, mode, dirv) {
   veh.q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d.x, d.y, d.z));
   return b.id;
 }
-window.__ov = { teleport, startEVA, sim: (sec) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { updateCountdown(1 / 60); stepSim(game, 1 / 60); } return game.veh.altitude(); }, terrainPoolSize, frames: () => frameCount, game, cam, settings, toast, newLaunch, toggleMap, pv, renderer, scene, camera };
+window.__ov = { particles, composer, bloomPass, renderPass, teleport, startEVA, enterInterior, interiors, enterBase, sim: (sec) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { updateCountdown(1 / 60); stepSim(game, 1 / 60); } return game.veh.altitude(); }, terrainPoolSize, frames: () => frameCount, game, cam, settings, toast, newLaunch, toggleMap, pv, renderer, scene, camera };

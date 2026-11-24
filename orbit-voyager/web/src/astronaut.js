@@ -47,6 +47,29 @@ export class Astronaut {
       add(kn, new THREE.BoxGeometry(0.17, 0.12, 0.3), dark, 0, -0.43, 0.05); // boot
       this.legs.push({ hip, kn });
     }
+    // --- extra suit detail
+    const ring = (parent, r, y) => { const t = add(parent, new THREE.TorusGeometry(r, 0.022, 6, 20), grey, 0, y, 0); t.rotation.x = Math.PI / 2; return t; };
+    ring(body, 0.29, 0.98); // waist bearing
+    add(body, new THREE.CylinderGeometry(0.3, 0.29, 0.1, 20), grey, 0, 0.98, 0);
+    for (const a of this.arms) { ring(a.el, 0.085, 0.02); ring(a.el, 0.07, -0.32); ring(a.sh, 0.095, -0.02); }
+    for (const l of this.legs) { ring(l.kn, 0.105, 0.02); }
+    // gloves with thumbs
+    for (const a of this.arms) { add(a.el, new THREE.CapsuleGeometry(0.025, 0.06, 3, 6), grey, 0.06, -0.38, 0.03).rotation.z = -0.6; }
+    // backpack tubes + antenna
+    for (const s of [-1, 1]) { const tb = add(body, new THREE.TorusGeometry(0.16, 0.02, 6, 12, Math.PI), grey, s * 0.22, 1.2, -0.12); tb.rotation.y = Math.PI / 2; }
+    add(body, new THREE.CylinderGeometry(0.008, 0.008, 0.45, 4), grey, 0.2, 1.85, -0.38);
+    // helmet lights + camera
+    for (const s of [-1, 1]) {
+      add(head, new THREE.BoxGeometry(0.06, 0.05, 0.08), grey, s * 0.19, 0.18, 0.05);
+      add(head, new THREE.CircleGeometry(0.018, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d6, emissiveIntensity: 3 }), s * 0.19, 0.18, 0.091);
+    }
+    // mission patch (chest left)
+    const pc = document.createElement('canvas'); pc.width = pc.height = 128;
+    const px = pc.getContext('2d'); px.fillStyle = '#16243f'; px.beginPath(); px.arc(64, 64, 62, 0, 7); px.fill(); px.strokeStyle = '#f0b429'; px.lineWidth = 8; px.beginPath(); px.ellipse(64, 64, 48, 18, -0.5, 0, 7); px.stroke(); px.fillStyle = '#fff'; px.beginPath(); px.arc(64, 64, 14, 0, 7); px.fill();
+    const ptex = new THREE.CanvasTexture(pc); ptex.colorSpace = THREE.SRGBColorSpace;
+    add(body, new THREE.CircleGeometry(0.055, 20), new THREE.MeshStandardMaterial({ map: ptex }), 0.15, 1.45, 0.275);
+    // thicker boot soles
+    for (const l of this.legs) add(l.kn, new THREE.BoxGeometry(0.19, 0.05, 0.33), dark, 0, -0.5, 0.05);
     this.phase = 0;
   }
   animate(dt, speed, airborne, lowG) {

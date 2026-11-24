@@ -187,6 +187,18 @@ export class RocketModel {
       fin.rotation.y = -a + Math.PI / 2;
       core.add(fin);
     }
+    // LOX frost (pre-launch ice on the cold tank walls)
+    const frostTex = canvasTex(256, 512, (x, w, h) => {
+      x.clearRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) { const a = Math.random() * 0.5; x.fillStyle = `rgba(255,255,255,${a})`; const px = Math.random() * w, py = Math.random() * h; x.fillRect(px, py, 2 + Math.random() * 3, 6 + Math.random() * 40); }
+      const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(0.5, 'rgba(240,248,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,.15)');
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+    });
+    frostTex.wrapS = THREE.RepeatWrapping; frostTex.repeat.set(4, 1);
+    this.frostMat = new THREE.MeshStandardMaterial({ map: frostTex, transparent: true, opacity: 0.9, roughness: 0.9, depthWrite: false });
+    this.add(core, new THREE.CylinderGeometry(R * 1.006, R * 1.006, 15, 64, 1, true), this.frostMat, 23.5 + 7.5);
+    this.add(core, new THREE.CylinderGeometry(R * 1.006, R * 1.006, 9, 64, 1, true), this.frostMat, 6 + 4.5);
+    this.frost = 1;
     this.stack.add(core); this.parts.core = core;
 
     // ---------- side boosters
@@ -481,6 +493,12 @@ export class RocketModel {
     set(this.plumeGroups.upper, lit('upper'), 26);
     set(this.plumeGroups.lander, lit('lander'), 9);
     const anyLit = lit('core') || lit('upper') || lit('lander');
+    // nozzle heat glow
+    const hot = (m, on) => { m.emissive.setRGB(1.0, 0.36, 0.1); m.emissiveIntensity += ((on ? 0.9 * thr : 0) - m.emissiveIntensity) * Math.min(1, dt * 0.8); };
+    hot(this.M.nozzle, lit('core')); hot(this.M.nozzleVac, lit('upper') || lit('lander'));
+    // frost sublimates after ignition
+    if (P.core.lit) this.frost = Math.max(0, this.frost - dt * 0.03);
+    this.frostMat.opacity = 0.9 * this.frost;
     this.engineLight.intensity = anyLit ? (lit('core') ? 9000 : 1500) * thr * (0.85 + Math.random() * 0.3) : 0;
     this.engineLight.position.set(0, -4, 0);
     // plasma
