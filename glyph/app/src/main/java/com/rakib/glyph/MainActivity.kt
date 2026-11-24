@@ -7,12 +7,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -26,9 +29,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -42,12 +47,14 @@ class MainActivity : Activity() {
         private const val MAX_BYTES = 12 * 1024 * 1024
         private const val REQ_PICK = 41
         private const val REQ_SAVE = 42
+        private const val REQ_TREE = 43
         private const val HOST = "appassets.androidplatform.net"
     }
 
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
     private lateinit var store: RecentStore
+    private lateinit var folderStore: FolderStore
 
     @Volatile private var pageReady = false
     @Volatile private var pending: String? = null
@@ -57,6 +64,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = RecentStore(this)
+        folderStore = FolderStore(this)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= 29) {
@@ -233,6 +241,8 @@ class MainActivity : Activity() {
             .put("truncated", truncated)
             .put("binary", binary)
             .put("source", uri.authority ?: uri.scheme ?: "")
+            .put("uri", uri.toString())
+            .put("writable", canWrite(uri))
         val entry = if (binary) meta.put("id", "") else store.add(meta, text)
         return JSONObject().put("ok", true).put("external", external).put("entry", entry).put("text", text).toString()
     }
@@ -267,6 +277,31 @@ class MainActivity : Activity() {
         return zeros > 0 || (lim > 0 && ctrl * 10 > lim)
     }
 
+    private fun canWrite(uri: Uri): Boolean {
+        if (uri.scheme == "file") return File(uri.path ?: return false).canWrite()
+        return try {
+            checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+    }
+
+    private fun writeTo(uri: Uri, text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val os = try { contentResolver.openOutputStream(uri, "wt") } catch (_: Exception) { null }
+            ?: contentResolver.openOutputStream(uri, "rwt")
+            ?: throw IOException("the file can't be written")
+        os.use { it.write(bytes) }
+    }
+
+    private fun displayName(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+        }
+    } catch (_: Exception) { null }
+
+    private fun callJs(fn: String, json: String) {
+        runOnUiThread { web.evaluateJavascript("window.App && App.$fn(${JSONObject.quote(json)})", null) }
+    }
+
     private fun errorJson(msg: String) = JSONObject().put("ok", false).put("error", msg).toString()
 
     private fun deliver(json: String) {
@@ -291,18 +326,52 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) { pendingSaveText = null; return }
         val uri = data?.data ?: return
         when (requestCode) {
-            REQ_PICK -> loadUri(uri, false)
+            REQ_PICK -> {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                } catch (_: Exception) {
+                    try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                }
+                loadUri(uri, false)
+            }
+            REQ_TREE -> {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                } catch (_: Exception) { }
+                Thread {
+                    val fromProvider: String? = try {
+                        displayName(DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)))
+                    } catch (_: Exception) { null }
+                    val name = fromProvider ?: (uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: "Folder")
+                    val entry = folderStore.add(uri.toString(), name)
+                    callJs("onFolderPicked", entry.toString())
+                }.start()
+            }
             REQ_SAVE -> {
                 val text = pendingSaveText ?: return
                 pendingSaveText = null
                 Thread {
-                    val ok = try {
-                        contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) }
-                        true
-                    } catch (_: Exception) { false }
-                    runOnUiThread {
-                        Toast.makeText(this, if (ok) "Saved" else "Couldn't save the file", Toast.LENGTH_SHORT).show()
+                    val res = try {
+                        writeTo(uri, text)
+                        try {
+                            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        } catch (_: Exception) { }
+                        val name = displayName(uri) ?: "untitled.txt"
+                        val meta = JSONObject()
+                            .put("name", name)
+                            .put("size", text.toByteArray().size)
+                            .put("mime", contentResolver.getType(uri) ?: "")
+                            .put("encoding", "UTF-8")
+                            .put("truncated", false)
+                            .put("binary", false)
+                            .put("source", uri.authority ?: "")
+                            .put("uri", uri.toString())
+                            .put("writable", true)
+                        JSONObject().put("ok", true).put("entry", store.add(meta, text))
+                    } catch (e: Exception) {
+                        JSONObject().put("ok", false).put("error", "Couldn't save: ${e.message ?: "unknown error"}")
                     }
+                    callJs("onSavedAs", res.toString())
                 }.start()
             }
         }
@@ -327,7 +396,17 @@ class MainActivity : Activity() {
         fun recents(): String = store.list().toString()
 
         @JavascriptInterface
-        fun openRecent(id: String): String =
+        fun openRecent(id: String): String {
+            // Prefer the real file (it may have changed); fall back to our stored copy.
+            val meta = store.get(id)
+            val u = meta?.optString("uri").orEmpty()
+            if (u.isNotEmpty()) {
+                try { return readUri(Uri.parse(u), false) } catch (_: Exception) { }
+            }
+            return openStored(id)
+        }
+
+        private fun openStored(id: String): String =
             store.open(id)?.let { JSONObject().put("ok", true).put("entry", JSONObject(it.toString()).apply { remove("text") }).put("text", it.getString("text")).toString() }
                 ?: errorJson("That file is no longer stored. Open it again from its original place.")
 
@@ -356,6 +435,7 @@ class MainActivity : Activity() {
                 val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                 try {
                     @Suppress("DEPRECATION")
                     startActivityForResult(i, REQ_PICK)
@@ -452,6 +532,132 @@ class MainActivity : Activity() {
                     ctl.isAppearanceLightNavigationBars = lightIcons
                 } catch (_: Exception) { }
             }
+        }
+
+        // ------------------------------------------------ editing / saving
+
+        /** Writes back to the original file. Returns "" on success or an error message. */
+        @JavascriptInterface
+        fun writeUri(uriStr: String, text: String, recentId: String): String = try {
+            writeTo(Uri.parse(uriStr), text)
+            store.updateText(recentId, text)
+            ""
+        } catch (e: SecurityException) {
+            "no-permission"
+        } catch (e: Exception) {
+            e.message ?: "write failed"
+        }
+
+        @JavascriptInterface
+        fun updateCopy(recentId: String, text: String) = store.updateText(recentId, text)
+
+        @JavascriptInterface
+        fun openUri(uriStr: String): String = try {
+            readUri(Uri.parse(uriStr), false)
+        } catch (e: SecurityException) {
+            errorJson("No permission to read this file any more.")
+        } catch (e: Exception) {
+            errorJson("Couldn't open: ${e.message ?: e.javaClass.simpleName}")
+        }
+
+        // ------------------------------------------------ project folders
+
+        @JavascriptInterface
+        fun pickFolder() {
+            runOnUiThread {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(i, REQ_TREE)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(this@MainActivity, "No folder picker found", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun folders(): String = folderStore.list().toString()
+
+        @JavascriptInterface
+        fun touchFolder(uri: String) = folderStore.touch(uri)
+
+        @JavascriptInterface
+        fun removeFolder(uri: String) {
+            folderStore.remove(uri)
+            try {
+                contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            } catch (_: Exception) { }
+        }
+
+        /** Lists one folder. docId "" means the folder the user picked. */
+        @JavascriptInterface
+        fun listDir(treeStr: String, docIdIn: String): String = try {
+            val tree = Uri.parse(treeStr)
+            val docId = docIdIn.ifEmpty { DocumentsContract.getTreeDocumentId(tree) }
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            val out = JSONArray()
+            contentResolver.query(
+                children,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                ),
+                null, null, null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val mime = if (c.isNull(2)) "" else c.getString(2)
+                    out.put(
+                        JSONObject()
+                            .put("id", id)
+                            .put("uri", DocumentsContract.buildDocumentUriUsingTree(tree, id).toString())
+                            .put("name", if (c.isNull(1)) id else c.getString(1))
+                            .put("mime", mime)
+                            .put("size", if (c.isNull(3)) 0L else c.getLong(3))
+                            .put("mtime", if (c.isNull(4)) 0L else c.getLong(4))
+                            .put("dir", mime == DocumentsContract.Document.MIME_TYPE_DIR)
+                    )
+                }
+            }
+            JSONObject().put("ok", true).put("docId", docId).put("items", out).toString()
+        } catch (e: SecurityException) {
+            errorJson("Glyph lost access to this folder. Remove it and open it again.")
+        } catch (e: Exception) {
+            errorJson("Couldn't read the folder: ${e.message ?: e.javaClass.simpleName}")
+        }
+
+        @JavascriptInterface
+        fun createDoc(treeStr: String, parentDocId: String, name: String, isDir: Boolean): String = try {
+            val tree = Uri.parse(treeStr)
+            val parentId = parentDocId.ifEmpty { DocumentsContract.getTreeDocumentId(tree) }
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
+            val mime = if (isDir) DocumentsContract.Document.MIME_TYPE_DIR
+            else MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+            val created = DocumentsContract.createDocument(contentResolver, parent, mime, name)
+                ?: throw IOException("the folder refused the new item")
+            JSONObject().put("ok", true).put("uri", created.toString()).put("name", displayName(created) ?: name).toString()
+        } catch (e: Exception) {
+            errorJson("Couldn't create it: ${e.message ?: e.javaClass.simpleName}")
+        }
+
+        @JavascriptInterface
+        fun renameDoc(uriStr: String, name: String): String = try {
+            val res = DocumentsContract.renameDocument(contentResolver, Uri.parse(uriStr), name)
+            JSONObject().put("ok", true).put("uri", (res ?: Uri.parse(uriStr)).toString()).toString()
+        } catch (e: Exception) {
+            errorJson("Couldn't rename: ${e.message ?: e.javaClass.simpleName}")
+        }
+
+        @JavascriptInterface
+        fun deleteDoc(uriStr: String): String = try {
+            if (DocumentsContract.deleteDocument(contentResolver, Uri.parse(uriStr))) JSONObject().put("ok", true).toString()
+            else errorJson("Couldn't delete it")
+        } catch (e: Exception) {
+            errorJson("Couldn't delete: ${e.message ?: e.javaClass.simpleName}")
         }
 
         @JavascriptInterface

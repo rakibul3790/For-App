@@ -31,12 +31,14 @@ class RecentStore(context: Context) {
     @Synchronized
     fun add(meta: JSONObject, text: String): JSONObject {
         val sig = "${text.length}:${text.hashCode()}:${meta.optString("name")}"
+        val uri = meta.optString("uri")
         val arr = list()
         val kept = JSONArray()
         var id: String? = null
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            if (o.optString("sig") == sig && id == null) {
+            val sameUri = uri.isNotEmpty() && o.optString("uri") == uri
+            if ((sameUri || o.optString("sig") == sig) && id == null) {
                 id = o.getString("id")
             } else {
                 kept.put(o)
@@ -80,6 +82,34 @@ class RecentStore(context: Context) {
                 res.put("text", f.readText())
                 return res
             }
+        }
+        return null
+    }
+
+    /** Replaces the stored copy after the user saved edits. */
+    @Synchronized
+    fun updateText(id: String, text: String) {
+        if (id.isEmpty()) return
+        val arr = list()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("id") == id) {
+                File(dir, "$id.txt").writeText(text)
+                o.put("size", text.toByteArray().size)
+                o.put("sig", "${text.length}:${text.hashCode()}:${o.optString("name")}")
+                o.put("time", System.currentTimeMillis())
+                save(arr)
+                return
+            }
+        }
+    }
+
+    @Synchronized
+    fun get(id: String): JSONObject? {
+        val arr = list()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("id") == id) return o
         }
         return null
     }

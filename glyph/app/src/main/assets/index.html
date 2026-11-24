@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Glyph</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -18,6 +18,14 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5v4h-4"/></symbol>
+    <symbol id="i-replace" viewBox="0 0 24 24"><path d="M4 8h12l-3-3M20 16H8l3 3"/></symbol>
   </defs>
 </svg>
 
@@ -30,17 +38,32 @@
     </header>
 
     <div class="hero">
-      <p class="kicker">// source viewer &middot; offline &middot; read-only</p>
-      <h1>Every file,<br>easy to read.</h1>
+      <p class="kicker">// mobile code editor &middot; offline</p>
+      <h1>Read it.<br>Write it.</h1>
     </div>
+
+    <button id="resumeBar" class="resume hidden">
+      <span class="resume-k">Open</span>
+      <span id="resumeText" class="resume-t"></span>
+      <svg><use href="#i-arrow"/></svg>
+    </button>
 
     <div class="actions">
       <button id="btnOpen" class="primary">
         <span>Open a file</span>
         <svg><use href="#i-arrow"/></svg>
       </button>
-      <button id="btnPaste" class="secondary">Paste code from clipboard</button>
+      <div class="act-row">
+        <button id="btnNew" class="tile"><svg><use href="#i-plus"/></svg><span>New file</span></button>
+        <button id="btnFolder" class="tile"><svg><use href="#i-folder"/></svg><span>Open folder</span></button>
+        <button id="btnPaste" class="tile"><svg><use href="#i-file"/></svg><span>Paste code</span></button>
+      </div>
     </div>
+
+    <section id="folderSec" class="recent hidden">
+      <div class="sec-head"><span class="sec-title">Projects</span><span id="folderCount" class="sec-count"></span></div>
+      <ol id="folderList"></ol>
+    </section>
 
     <section class="recent">
       <div class="sec-head">
@@ -60,42 +83,73 @@
 
     <aside class="tip">
       <span class="tip-k">From Chrome</span>
-      <p>Downloads &rarr; tap a code file &rarr; pick <b>Glyph</b> &rarr; <b>Always</b>. Next time it opens here in one tap. Works the same from Files, My Files, Drive and Gmail.</p>
+      <p>Downloads &rarr; tap a code file &rarr; pick <b>Glyph</b> &rarr; <b>Always</b>. Files open read-only; tap <b>Edit</b> at the top to start writing.</p>
     </aside>
   </div>
 </section>
 
-<!-- ============================== VIEWER ============================== -->
+<!-- ============================== EXPLORER ============================== -->
+<section id="explorer" class="screen hidden">
+  <header class="v-top">
+    <button id="exBack" class="icon-btn" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+    <div class="v-title">
+      <div id="exName" class="v-name"></div>
+      <div id="exPath" class="v-meta"></div>
+    </div>
+    <button id="exRefresh" class="icon-btn" aria-label="Refresh"><svg><use href="#i-refresh"/></svg></button>
+    <button id="exAdd" class="icon-btn" aria-label="New"><svg><use href="#i-plus"/></svg></button>
+    <div id="exProgress" class="progress"></div>
+  </header>
+  <main id="exList" class="ex-list"></main>
+</section>
+
+<!-- ============================== EDITOR ============================== -->
 <section id="viewer" class="screen hidden">
   <header class="v-top">
     <button id="btnBack" class="icon-btn" aria-label="Back"><svg><use href="#i-back"/></svg></button>
     <div class="v-title">
-      <div id="vName" class="v-name"></div>
+      <div class="v-name"><span id="vName"></span><span id="vDirty" class="dirty hidden"></span></div>
       <div id="vMeta" class="v-meta"></div>
     </div>
+    <button id="btnSave" class="icon-btn hidden" aria-label="Save"><svg><use href="#i-save"/></svg></button>
     <button id="btnFind" class="icon-btn" aria-label="Find"><svg><use href="#i-find"/></svg></button>
+    <button id="btnEdit" class="pill" aria-label="Edit"><svg><use href="#i-pen"/></svg><span>Edit</span></button>
     <button id="btnMore" class="icon-btn" aria-label="More"><svg><use href="#i-more"/></svg></button>
     <div id="progress" class="progress"></div>
   </header>
 
+  <nav id="tabs" class="tabs hidden"></nav>
+
   <div id="findBar" class="find hidden">
-    <input id="findInput" type="search" placeholder="Find in file" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-    <span id="findCount" class="find-count"></span>
-    <button id="findCase" class="find-btn txt" aria-label="Match case">Aa</button>
-    <button id="findPrev" class="find-btn" aria-label="Previous"><svg><use href="#i-up"/></svg></button>
-    <button id="findNext" class="find-btn" aria-label="Next"><svg><use href="#i-down"/></svg></button>
-    <button id="findClose" class="find-btn" aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    <div class="find-row">
+      <input id="findInput" type="search" placeholder="Find" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <span id="findCount" class="find-count"></span>
+      <button id="findPrev" class="find-btn" aria-label="Previous"><svg><use href="#i-up"/></svg></button>
+      <button id="findNext" class="find-btn" aria-label="Next"><svg><use href="#i-down"/></svg></button>
+      <button id="findRepl" class="find-btn" aria-label="Replace"><svg><use href="#i-replace"/></svg></button>
+      <button id="findClose" class="find-btn" aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="find-opts">
+      <button id="optCase" class="opt">Aa</button>
+      <button id="optWord" class="opt">Word</button>
+      <button id="optRegex" class="opt">.*</button>
+    </div>
+    <div id="replRow" class="find-row hidden">
+      <input id="replInput" type="text" placeholder="Replace with" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="replOne" class="txt-btn">Replace</button>
+      <button id="replAll" class="txt-btn">All</button>
+    </div>
   </div>
 
   <div id="notice" class="notice hidden"></div>
 
   <div class="code-area">
-    <main id="codeWrap"><div id="code"></div></main>
+    <div id="cm"></div>
     <div id="thumb" class="thumb hidden"><span id="thumbLabel" class="thumb-label"></span></div>
     <iframe id="preview" class="hidden" title="Preview"></iframe>
   </div>
 
-  <footer class="v-bar">
+  <footer id="readBar" class="v-bar">
     <div id="modeSwitch" class="seg hidden">
       <button data-mode="code" class="on">Code</button>
       <button data-mode="preview">Preview</button>
@@ -107,6 +161,7 @@
       <button id="btnCopy" class="bar-btn">Copy</button>
     </div>
   </footer>
+  <footer id="keyBar" class="keybar hidden"></footer>
 </section>
 
 <!-- ============================== SHEET / TOAST ============================== -->
@@ -116,7 +171,7 @@
 </div>
 <div id="toast" class="toast"></div>
 
-<script src="lib/hljs.js"></script>
+<script src="lib/cm.js"></script>
 <script src="lib/marked.js"></script>
 <script src="app.js"></script>
 </body>
