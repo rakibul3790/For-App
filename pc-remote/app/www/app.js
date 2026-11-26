@@ -734,7 +734,7 @@ function showHint(text, ms = 3600) {
 }
 function setMode(mode, announce) {
   S.mode = mode; store.set('mode', mode);
-  $('modeBtn').innerHTML = icon(mode === 'touch' ? 'touch' : 'pad');
+  $('modeBtn').innerHTML = icon(mode === 'touch' ? 'touch' : 'pad') + `<small>${mode === 'touch' ? 'Touch' : 'Trackpad'}</small>`;
   if (announce) showHint(mode === 'touch' ? 'Touch: tap where you want to click. Hold for right-click, hold then drag to drag.' : 'Trackpad: slide to move the pointer, tap to click. Two fingers scroll.', 4200);
 }
 enterHooks.screen = () => {
