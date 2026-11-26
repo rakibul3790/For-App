@@ -170,6 +170,8 @@ func (s *session) close() {
 		}
 		penRelease(s)
 		releaseHeld(s)
+		s.audio(false)
+		s.recordAbort()
 		s.upMu.Lock()
 		for _, u := range s.uploads {
 			u.abort()
@@ -290,6 +292,60 @@ func (s *session) dispatch(m M, payload []byte) {
 		s.reply(m, M{"text": txt}, err)
 	case "clip.set":
 		s.reply(m, nil, clipSet(str(m, "text")))
+	case "clip.list":
+		go func() { s.reply(m, M{"items": histList()}, nil) }()
+	case "clip.img":
+		go func() {
+			b, err := histImage(str(m, "id"))
+			if err != nil {
+				s.reply(m, nil, errors.New("not found"))
+				return
+			}
+			s.sendBlob(m, "Clipboard "+time.Now().Format("2006-01-02 15-04-05")+".png", b)
+		}()
+	case "clip.use":
+		s.reply(m, nil, histUse(str(m, "id")))
+	case "clip.paste":
+		err := histUse(str(m, "id"))
+		if err == nil {
+			time.Sleep(150 * time.Millisecond)
+			inputMu.Lock()
+			tapKey("v", []string{"ctrl"})
+			inputMu.Unlock()
+		}
+		s.reply(m, nil, err)
+	case "clip.del":
+		histDelete(str(m, "id"))
+		s.reply(m, nil, nil)
+	case "clip.clear":
+		histClear()
+		s.reply(m, nil, nil)
+	case "shot":
+		go s.screenshot(m)
+	case "snip":
+		go s.snip(m)
+	case "sel.list":
+		go func() {
+			paths := strs(m, "paths")
+			var err error
+			if len(paths) == 0 {
+				paths, err = explorerSelection()
+			}
+			if err != nil {
+				s.reply(m, nil, err)
+				return
+			}
+			res, err := bundle(paths)
+			s.reply(m, res, err)
+		}()
+	case "recent":
+		go func() { items, err := recentMedia(); s.reply(m, M{"items": items}, err) }()
+	case "aud":
+		s.reply(m, nil, s.audio(boolv(m, "on")))
+	case "rec.start":
+		go func() { s.reply(m, nil, s.recordStart(m)) }()
+	case "rec.stop":
+		go s.recordStop(m)
 	case "ps":
 		go func() { p, err := listProcs(); s.reply(m, M{"procs": p}, err) }()
 	case "kill":

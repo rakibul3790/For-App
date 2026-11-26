@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"log"
@@ -42,9 +44,10 @@ func deviceKind() string {
 }
 func deviceCaps() []string {
 	if fakePhone {
-		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay"}
+		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record"}
 	}
-	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink"}
+	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink",
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record"}
 }
 
 // The stand-in "draws" pen strokes onto its test picture.
@@ -202,7 +205,13 @@ func power(a string) error {
 	return nil
 }
 func clipGet() (string, error) { fake.Lock(); defer fake.Unlock(); return fake.clip, nil }
-func clipSet(t string) error   { fake.Lock(); fake.clip = t; fake.Unlock(); return nil }
+func clipSet(t string) error {
+	fake.Lock()
+	fake.clip, fakeClipPNG = t, nil
+	fakeClipSeq++
+	fake.Unlock()
+	return nil
+}
 
 func listProcs() ([]procInfo, error) {
 	return []procInfo{{Name: "chrome.exe", PID: 4321, MemKB: 912000, Count: 14}, {Name: "Photoshop.exe", PID: 987, MemKB: 640000, Count: 1},
@@ -254,3 +263,67 @@ func openBrowser(url string)            { log.Printf("open %s", url) }
 func killOrphans()                      {}
 func childAttrs(cmd *exec.Cmd)          {}
 func runTray(onOpen, onQuit func())     { select {} }
+
+/* ── stand-ins for screenshots, clipboard history and Explorer selection ── */
+
+var fakeClipSeq uint32
+var fakeClipPNG []byte
+
+func captureArea(r image.Rectangle) (*image.RGBA, error) {
+	img, err := capture(0)
+	if err != nil {
+		return nil, err
+	}
+	return cropRGBA(img, r), nil
+}
+func clipSeq() uint32 { fake.Lock(); defer fake.Unlock(); return fakeClipSeq }
+func clipRead() clipContent {
+	fake.Lock()
+	defer fake.Unlock()
+	if len(fakeClipPNG) > 0 {
+		return clipContent{kind: "image", png: fakeClipPNG}
+	}
+	if fake.clip != "" {
+		return clipContent{kind: "text", text: fake.clip}
+	}
+	return clipContent{kind: "other"}
+}
+func clipSetImage(p []byte) error {
+	fake.Lock()
+	fakeClipPNG, fake.clip = p, ""
+	fakeClipSeq++
+	fake.Unlock()
+	return nil
+}
+
+// The stand-in pretends a folder and a picture are selected in Explorer.
+func explorerSelection() ([]string, error) {
+	dir := filepath.Join(dataDir(), "selected-demo")
+	os.MkdirAll(filepath.Join(dir, "Project", "assets"), 0o755)
+	os.WriteFile(filepath.Join(dir, "Project", "brief.txt"), []byte("demo brief\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "Project", "assets", "logo.svg"), []byte("<svg xmlns='http://www.w3.org/2000/svg'/>"), 0o644)
+	os.WriteFile(filepath.Join(dir, "poster.png"), bytes.Repeat([]byte{7}, 300000), 0o644)
+	return []string{filepath.Join(dir, "Project"), filepath.Join(dir, "poster.png")}, nil
+}
+
+/* ── recorder (needs ffmpeg on this system; for tests only) ── */
+
+const ffmpegBinaryName = "ffmpeg"
+
+func grabArgs(x, y, w, h int) []string {
+	return []string{"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=30", w, h)}
+}
+func ffmpegPrepare(string) {}
+
+// recentMedia (stand-in phone): a few files, like a phone's newest photos.
+func recentMedia() ([]M, error) {
+	paths, _ := explorerSelection()
+	var out []M
+	filepath.Walk(filepath.Dir(paths[0]), func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			out = append(out, M{"path": p, "name": fi.Name(), "size": fi.Size(), "mtime": fi.ModTime().UnixMilli(), "kind": "image"})
+		}
+		return nil
+	})
+	return out, nil
+}

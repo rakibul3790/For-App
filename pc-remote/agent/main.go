@@ -157,6 +157,7 @@ func main() {
 			go relayHostLoop(u, key)
 		}
 	}
+	go clipWatch()
 	killOrphans()
 	if c.Tunnel && !*noTunnel {
 		go runTunnel(c.Port)
@@ -169,6 +170,7 @@ func main() {
 	}
 	go func() {
 		<-quitCh
+		audioRestoreAll()
 		stopTunnel()
 		log.Printf("bye")
 		os.Exit(0)

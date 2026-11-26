@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -83,24 +84,54 @@ func (s *session) download(m M) {
 		s.reply(m, nil, friendlyFsErr(err))
 		return
 	}
-	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || fi.IsDir() {
+		f.Close()
 		s.reply(m, nil, errors.New("not a file"))
 		return
 	}
+	var after func(ok bool)
+	if boolv(m, "temp") && strings.HasPrefix(path, tempDir()+string(filepath.Separator)) {
+		after = func(ok bool) {
+			if ok {
+				os.Remove(path)
+			}
+		}
+	}
+	s.sendStream(m, fi.Name(), f, fi.Size(), func(ok bool) {
+		f.Close()
+		if after != nil {
+			after(ok)
+		}
+	})
+}
+
+// sendBlob sends bytes made on the spot (a screenshot, a clipboard picture) the same way as a file.
+func (s *session) sendBlob(m M, name string, data []byte) {
+	s.sendStream(m, name, bytes.NewReader(data), int64(len(data)), nil)
+}
+
+// sendStream answers request m with {dl, size, name} and then sends the data as
+// dl.chunk messages; after each chunk it waits for the phone to confirm it.
+func (s *session) sendStream(m M, name string, r io.Reader, size int64, done func(ok bool)) {
+	ok := false
+	defer func() {
+		if done != nil {
+			done(ok)
+		}
+	}()
 	id := randHex(6)
 	ackc := make(chan bool, 4)
 	s.dlMu.Lock()
 	s.dls[id] = ackc
 	s.dlMu.Unlock()
 	defer func() { s.dlMu.Lock(); delete(s.dls, id); s.dlMu.Unlock() }()
-	s.reply(m, M{"dl": id, "size": fi.Size(), "name": fi.Name()}, nil)
+	s.reply(m, M{"dl": id, "size": size, "name": name}, nil)
 
 	buf := make([]byte, chunkSize)
 	var off int64
 	for {
-		n, rerr := io.ReadFull(f, buf)
+		n, rerr := io.ReadFull(r, buf)
 		last := rerr != nil
 		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
 			s.send(M{"t": "dl.chunk", "dl": id, "err": rerr.Error()}, nil)
@@ -111,17 +142,73 @@ func (s *session) download(m M) {
 		}
 		off += int64(n)
 		if last {
+			ok = true
 			return
 		}
 		select {
-		case ok := <-ackc:
-			if !ok {
+		case good := <-ackc:
+			if !good {
 				return
 			}
 		case <-s.done:
 			return
 		}
 	}
+}
+
+// tempDir holds files made for the phone (recordings) until they have been sent.
+func tempDir() string {
+	d := filepath.Join(dataDir(), "temp")
+	os.MkdirAll(d, 0o755)
+	return d
+}
+
+// bundle lists every file inside the given paths (folders are walked), with the
+// path each should get on the phone, so the phone can fetch them one by one.
+func bundle(paths []string) (M, error) {
+	type item struct {
+		Path string `json:"path"`
+		Rel  string `json:"rel"`
+		Size int64  `json:"size"`
+	}
+	var items []item
+	var total int64
+	dirs := 0
+	for _, p := range paths {
+		p = filepath.Clean(p)
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if !fi.IsDir() {
+			items = append(items, item{p, fi.Name(), fi.Size()})
+			total += fi.Size()
+			continue
+		}
+		dirs++
+		base := filepath.Dir(p)
+		filepath.WalkDir(p, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || len(items) >= 20000 {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil || !info.Mode().IsRegular() || isHidden(d.Name(), info) {
+				return nil
+			}
+			rel, _ := filepath.Rel(base, path)
+			items = append(items, item{path, filepath.ToSlash(rel), info.Size()})
+			total += info.Size()
+			return nil
+		})
+	}
+	if len(items) == 0 {
+		return nil, errors.New("nothing to send")
+	}
+	names := make([]string, 0, len(paths))
+	for _, p := range paths {
+		names = append(names, filepath.Base(p))
+	}
+	return M{"items": items, "total": total, "folders": dirs, "names": names}, nil
 }
 
 type upload struct {

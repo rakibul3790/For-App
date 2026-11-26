@@ -63,15 +63,17 @@ const tunnelBinaryName = "pcr-cloudflared.exe"
 
 func deviceKind() string { return "pc" }
 func deviceCaps() []string {
-	caps := []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet"}
+	caps := []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet",
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record"}
 	if penAvailable() {
 		caps = append(caps, "ink")
 	}
 	return caps
 }
-func gesture(m M)         {} // touch gestures are only meaningful on a phone
-func gestureLive(m M)     {}
-func tapLabel(m M) string { return "" }
+func gesture(m M)               {} // touch gestures are only meaningful on a phone
+func gestureLive(m M)           {}
+func recentMedia() ([]M, error) { return nil, errors.New("not on a PC") }
+func tapLabel(m M) string       { return "" }
 
 func platformInit() {
 	// Without this, Windows gives scaled ("virtual") coordinates on high-DPI screens
@@ -734,3 +736,23 @@ func killOrphans() {
 }
 
 func childAttrs(cmd *exec.Cmd) { hidden(cmd) }
+
+/* ── recorder ── */
+
+const ffmpegBinaryName = "pcr-ffmpeg.exe"
+
+func grabArgs(x, y, w, h int) []string {
+	return []string{"-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1",
+		"-offset_x", strconv.Itoa(x), "-offset_y", strconv.Itoa(y), "-video_size", fmt.Sprintf("%dx%d", w, h), "-i", "desktop"}
+}
+
+// ffmpegPrepare marks the recorder as DPI-aware, so on scaled screens it records
+// real pixels at the same positions PC Remote uses.
+func ffmpegPrepare(path string) {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	k.SetStringValue(path, "~ HIGHDPIAWARE")
+}
