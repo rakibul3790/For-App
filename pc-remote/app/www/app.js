@@ -3492,6 +3492,9 @@ async function pairWith(text) {
   const cand = { id: 'd' + Date.now().toString(36), kind: p.kind, code: p.code, name: p.name, lan: p.lan, tunnel: '', rendezvous: p.rendezvous, lastSeen: Date.now() };
   try {
     const c = await connect(cand);
+    c.on('approval', () => { $('pairBtn').textContent = 'Choose Yes on the PC…'; toast('PC Remote is asking on the PC — choose Yes there', 5000); });
+    const hi = await sayHi(c, false);                // the PC asks now, while you are next to it
+    if (hi.denied) { c.close(); return fail(hi.why === 'not allowed' ? 'The PC did not allow this phone. Try again and choose Yes on the PC.' : "Couldn't finish connecting. Try again."); }
     try { const r = await c.request({ t: 'info' }, null, 6000); if (r.kind) cand.kind = r.kind; } catch (_) {}
     if (c.pcName) cand.name = c.pcName;
     c.close();

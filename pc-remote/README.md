@@ -43,6 +43,12 @@ Android stops screen sharing when the phone restarts, so sharing has to be start
 - **Home-screen shortcuts (3.3):** hold a quick-action tile → *Add to home screen*; tapping the icon connects and runs it.
 - **Files page (3.3):** picture/video/PDF/design-file thumbnails, filter and *Search inside* (sub-folders), sort by name/date/size, hold to select several, download, rename, delete (PC: Recycle Bin), new folder, picture and video viewer, *Open it on the PC*.
 - **Screenshot editor (3.3):** crop, draw, arrow, box, text, blur and undo before saving (Settings → Edit screenshots before saving).
+- **Smooth video (3.4):** the screen comes as H.264 video (like a video call) instead of separate pictures — smoother and lighter on data. The PC uses ffmpeg (fetched once); a controlled phone uses its own video encoder. Falls back to pictures automatically. Settings → Smooth video.
+- **New phones must be allowed (3.4):** the first time a phone connects, the PC asks Yes/No on its screen (also while pairing). The PC's PC Remote page lists allowed phones — set any of them to *View only* or remove it — and shows recent connections. *Ask before a new phone connects* can be turned off there.
+- **View only (3.4):** watch without controlling — set by the PC for a phone, or chosen on the phone (live screen → More → View only).
+- **Connection history (3.4):** device page → Connection history: which phones connected, when, how long, and denied attempts.
+- **Presentation remote (3.4):** big Next / Back buttons, Start / From here / Black / End, a live picture of the slide; hold and move on it for a red laser pointer on the PC; a count-up or count-down timer that vibrates at 2 minutes left; the phone's volume buttons change slides.
+- **All devices (3.4):** the grid button on the home screen shows every device at once with a live picture, battery and CPU, plus Open / Lock / Sleep buttons.
 - **Both:** a strip above the remote screen shows what you type and which buttons you press; connection quality with automatic picture quality; full-screen mode; save a screenshot to the gallery.
 - **App:** light and dark themes, accent colours, optional fingerprint / screen-lock protection, first-run introduction. The phone's Back button goes one page back and never closes the app.
 
