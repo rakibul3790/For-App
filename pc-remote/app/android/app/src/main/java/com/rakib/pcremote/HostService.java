@@ -834,6 +834,7 @@ public class HostService extends Service {
                         if (!videoSkipping) { videoSkipping = true; HostExtras.VideoSender cur = video; if (cur != null) cur.keyFrame(); }
                     }
                     if (videoSkipping) {
+                        if (SystemClock.elapsedRealtime() - lastAck > 4000) { inflight.set(0); lastAck = SystemClock.elapsedRealtime(); }
                         if (!key || inflight.get() >= 4) return;
                         videoSkipping = false;
                     }

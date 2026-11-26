@@ -167,6 +167,10 @@ func (v *videoStream) pump(r io.Reader, w, h, sw, sh, ox, oy int) {
 			skipping = true
 		}
 		if skipping {
+			if time.Now().UnixMilli()-v.lastAck.Load() > 4000 { // acks lost while waiting: start over at this key frame
+				v.inflight.Store(0)
+				v.lastAck.Store(time.Now().UnixMilli())
+			}
 			if !key || v.inflight.Load() >= 4 {
 				return true
 			}

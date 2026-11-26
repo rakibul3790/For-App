@@ -85,6 +85,7 @@ func TestHost(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 	key("notifications") // start from something that is not the home screen
+	time.Sleep(1500 * time.Millisecond)
 	frame("1-start")
 
 	key("home")
@@ -263,7 +264,7 @@ func TestHost(t *testing.T) {
 	t.Logf("smooth video: %v", vr)
 	if vr["codec"] == "h264" {
 		frames, keys, size := 0, 0, 0
-		key("recents") // something moving on the screen
+		c.send(M{"t": "key", "k": "recents"}, nil) // something moving on the screen (not waiting for the answer: frames keep coming)
 		end := time.Now().Add(4 * time.Second)
 		for time.Now().Before(end) {
 			m, p := c.until(func(m M) bool { return m["t"] == "vf" })
@@ -280,7 +281,7 @@ func TestHost(t *testing.T) {
 			size += len(p)
 			c.send(M{"t": "ack"}, nil)
 			if frames == 3 {
-				key("home")
+				c.send(M{"t": "key", "k": "home"}, nil)
 			}
 		}
 		t.Logf("smooth video: %d frames (%d key), %d KB", frames, keys, size/1024)
