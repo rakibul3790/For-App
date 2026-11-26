@@ -84,6 +84,7 @@ func TestHost(t *testing.T) {
 		c.request(M{"t": "ping"}, nil)
 		time.Sleep(2 * time.Second)
 	}
+	key("notifications") // start from something that is not the home screen
 	frame("1-start")
 
 	key("home")
