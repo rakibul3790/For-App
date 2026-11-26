@@ -87,6 +87,9 @@ function nonceBytes(dir, ctr) {
   return n;
 }
 
+// Messages that control the other device (dropped while in view-only mode).
+const INPUT_TYPES = new Set(['m', 'key', 'g', 'gs', 'pen', 'kd', 'text', 'laser', 'power', 'refresh', 'clip.set', 'clip.use', 'clip.paste', 'qa.run']);
+
 export class Conn {
   constructor(ws, key, via, url, pcName) {
     this.ws = ws; this.key = key; this.via = via; this.url = url; this.pcName = pcName;
@@ -122,6 +125,7 @@ export class Conn {
 
   send(meta, payload) {
     if (this.closed) return;
+    if (this.blockInput && INPUT_TYPES.has(meta.t)) return;        // view only: nothing that controls the device
     const mj = enc.encode(JSON.stringify(meta));
     const body = new Uint8Array(4 + mj.length + (payload ? payload.byteLength : 0));
     new DataView(body.buffer).setUint32(0, mj.length);
@@ -135,6 +139,7 @@ export class Conn {
 
   request(meta, payload, timeoutMs = 20000) {
     if (this.closed) return Promise.reject(new Error('disconnected'));
+    if (this.blockInput && INPUT_TYPES.has(meta.t)) return Promise.reject(new Error('view only'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('timeout')); }, timeoutMs);

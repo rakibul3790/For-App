@@ -24,6 +24,7 @@
   <header class="bar">
     <div class="wordmark"><span class="mark" data-i="logo"></span>Remote</div>
     <span class="grow"></span>
+    <button id="dashBtn" class="ib" type="button" aria-label="All devices at a glance" hidden><span data-i="grid"></span></button>
     <button id="themeBtn" class="ib" type="button" aria-label="Switch theme"><span data-i="sun"></span></button>
     <button id="settingsBtn" class="ib" type="button" aria-label="Settings"><span data-i="gear"></span></button>
   </header>
@@ -102,6 +103,7 @@
     </div>
 
     <div id="connecting" class="connecting" hidden>
+      <div id="approval" class="approval" hidden><span class="ap-ic" data-i="shield"></span><div><b>Allow this phone on the PC</b><small>PC Remote is asking on the PC's screen. Choose <b>Yes</b> there — it is only asked once.</small></div></div>
       <div class="sk hero-sk"></div>
       <div class="sk-row"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
       <div class="sk line-sk"></div><div class="sk line-sk short"></div>
@@ -154,12 +156,15 @@
         <h4>Tools</h4>
         <div class="list">
           <button id="tabletBtn" data-cap="tablet" type="button"><span class="li-ic hi" data-i="brush"></span><span><b>Drawing tablet</b><small>Draw on the PC with your finger or a stylus</small></span><span class="chev" data-i="chev"></span></button>
+          <button data-go="present" data-cap="present" type="button"><span class="li-ic" data-i="present"></span><span><b>Presentation remote</b><small>Slides, laser pointer and a timer</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="files" data-cap="files" type="button"><span class="li-ic" data-i="folder"></span><span><b>Files</b><small>Browse, download and send files</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="clip" data-cap="clipboard" type="button"><span class="li-ic" data-i="clip"></span><span><b>Clipboard</b><small>Copy text between devices</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="procs" data-cap="procs" type="button"><span class="li-ic" data-i="apps"></span><span><b>Running apps</b><small>See what is open and close it</small></span><span class="chev" data-i="chev"></span></button>
+          <button data-go="hist" data-cap="hist" type="button"><span class="li-ic" data-i="history"></span><span><b>Connection history</b><small>Which phones connected, and when</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="term" data-cap="run" type="button"><span class="li-ic" data-i="term"></span><span><b>Command line</b><small>Run a command on the PC</small></span><span class="chev" data-i="chev"></span></button>
         </div>
       </div>
+      <p id="viewLine" class="view-line" hidden><span data-i="eye"></span>View only — this PC lets this phone watch, not control</p>
       <p id="osLine" class="fine"></p>
       <p id="relayLine" class="fine tight" hidden></p>
     </div>
@@ -179,6 +184,7 @@
     <canvas id="ink"></canvas>
     <div id="cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 3l14 8-6 1.5 3.5 6.5-2.6 1.4L10.5 14 6 18z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
     <div id="ripples"></div>
+    <div id="viewPill" class="view-pill" hidden><span data-i="eye"></span>View only</div>
     <div id="scrLoading" class="scr-loading"><div class="spin"></div><p>Getting the screen…</p></div>
     <div id="hint" class="hint" hidden></div>
     <div id="areaSel" class="area" hidden>
@@ -290,6 +296,41 @@ Each command may run for up to 30 seconds.</span>
 </section>
 
 <!-- ═════════ Settings ═════════ -->
+<section id="v-present" class="view page" hidden>
+  <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Presentation</h2>
+    <button id="prOpts" class="ib" type="button" aria-label="Timer and options"><span data-i="sliders"></span></button></header>
+  <div class="present">
+    <button id="prTimer" class="pr-timer" type="button"><b id="prTime">00:00</b><small id="prTimeNote">Tap to start the timer</small></button>
+    <div id="prPad" class="pr-pad">
+      <img id="prSlide" alt="">
+      <div id="prPadHint" class="pr-hint"><span data-i="laser"></span>Hold and move here for the laser pointer</div>
+      <i id="prDot" class="pr-dot" hidden></i>
+    </div>
+    <div class="pr-row">
+      <button data-pk="f5" type="button"><span data-i="play"></span>Start</button>
+      <button data-pk="shift+f5" type="button"><span data-i="present"></span>From here</button>
+      <button data-pk="b" type="button"><span data-i="displayoff"></span>Black</button>
+      <button data-pk="escape" type="button"><span data-i="x"></span>End</button>
+    </div>
+    <div class="pr-nav">
+      <button id="prPrev" class="pr-prev" type="button" aria-label="Previous slide"><span data-i="back"></span></button>
+      <button id="prNext" class="pr-next" type="button"><span>Next</span><span data-i="chev"></span></button>
+    </div>
+    <p id="prVolNote" class="fine tight">The volume buttons change slides too</p>
+  </div>
+</section>
+
+<section id="v-hist" class="view page" hidden>
+  <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Connection history</h2><span class="ib-sp"></span></header>
+  <div class="scroll pad"><p id="histNote" class="fine tight hist-note"></p><div id="histList" class="hist-list"></div></div>
+</section>
+
+<section id="v-dash" class="view page" hidden>
+  <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>All devices</h2>
+    <button id="dashRefresh" class="ib" type="button" aria-label="Refresh"><span data-i="restart"></span></button></header>
+  <div class="scroll pad"><div id="dashGrid" class="dash-grid"></div><p class="fine">Pictures refresh every few seconds while this page is open.</p></div>
+</section>
+
 <section id="v-settings" class="view page" hidden>
   <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Settings</h2><span class="ib-sp"></span></header>
   <div class="scroll pad">
@@ -319,6 +360,7 @@ Each command may run for up to 30 seconds.</span>
     <div class="group">
       <div class="g-row"><span><b>Picture quality</b><small>Lower is faster and uses less data</small></span>
         <select id="setQuality"><option value="auto">Automatic</option><option value="low">Data saver</option><option value="mid">Balanced</option><option value="high">Sharp</option></select></div>
+      <label id="smoothRow" class="g-row"><span><b>Smooth video</b><small>H.264, like a video call — smoother and uses less data</small></span><span class="switch"><input id="setSmooth" type="checkbox"><i></i></span></label>
       <label class="g-row"><span><b>Edit screenshots before saving</b><small>Crop, draw, add text or blur first</small></span><span class="switch"><input id="setEditShots" type="checkbox"><i></i></span></label>
       <label class="g-row"><span><b>Vibrate on actions</b><small>A short buzz when you tap or press a key</small></span><span class="switch"><input id="setHaptics" type="checkbox"><i></i></span></label>
     </div>

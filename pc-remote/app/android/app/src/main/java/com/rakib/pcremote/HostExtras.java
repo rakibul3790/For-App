@@ -298,7 +298,7 @@ final class HostExtras {
 
     /* ───────────────────────────── connection history ───────────────────────────── */
 
-    static synchronized void historyAdd(Context ctx, String name, String via, long at) {
+    static synchronized void connHistoryAdd(Context ctx, String name, String via, long at) {
         try {
             SharedPreferences p = ctx.getSharedPreferences("pcremote_host", Context.MODE_PRIVATE);
             JSONArray a = new JSONArray(p.getString("history", "[]"));
@@ -309,7 +309,7 @@ final class HostExtras {
         } catch (Exception ignored) {}
     }
 
-    static synchronized void historyEnd(Context ctx, long at, long secs) {
+    static synchronized void connHistoryEnd(Context ctx, long at, long secs) {
         try {
             SharedPreferences p = ctx.getSharedPreferences("pcremote_host", Context.MODE_PRIVATE);
             JSONArray a = new JSONArray(p.getString("history", "[]"));
@@ -321,7 +321,7 @@ final class HostExtras {
         } catch (Exception ignored) {}
     }
 
-    static synchronized JSONArray history(Context ctx) {
+    static synchronized JSONArray connHistory(Context ctx) {
         try {
             JSONArray a = new JSONArray(ctx.getSharedPreferences("pcremote_host", Context.MODE_PRIVATE).getString("history", "[]"));
             JSONArray out = new JSONArray();

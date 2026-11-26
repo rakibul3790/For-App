@@ -69,6 +69,12 @@ const ICONS = {
   arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   arrowdown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   crop: '<path d="M6 2.5V18h15.5M2.5 6H18v15.5"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  shield: '<path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z"/><path d="M9 12l2 2 4-4"/>',
+  history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3 2"/>',
+  present: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8.5 20h7M10 8.5l4 1.5-4 1.5z"/>',
+  laser: '<circle cx="12" cy="12" r="2.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
   sort: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M14 6h6.5M14 11h4.5M14 16h2.5"/>',
   newfolder: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5"/>',
   checkall: '<path d="M3 12.5l4 4L17 6.5M11 16.5l1 1 9-10"/>',
@@ -216,7 +222,7 @@ applyTheme(false);
 
 /* ═══════════════════════════ navigation ═══════════════════════════ */
 
-const VIEWS = ['home', 'add', 'scan', 'device', 'screen', 'files', 'clip', 'procs', 'term', 'settings', 'host'];
+const VIEWS = ['home', 'add', 'scan', 'device', 'screen', 'files', 'clip', 'procs', 'term', 'present', 'hist', 'settings', 'host', 'dash'];
 let currentView = '';
 let navDepth = 0;
 const enterHooks = {}, leaveHooks = {};
@@ -269,6 +275,7 @@ const KIND = { pc: ['Windows PC', 'pc'], android: ['Android phone', 'phone'] };
 const presence = new Map();                       // id -> 'on' | 'off' | 'wait'
 
 function renderHome() {
+  $('dashBtn').hidden = !(devices && devices.length);
   $('homeEmpty').hidden = devices.length > 0;
   $('homeList').hidden = devices.length === 0;
   $$('[data-go=host]').forEach((b) => { b.hidden = !native() && !MOCK_HOST; });
@@ -337,13 +344,17 @@ function setStatus(s) {
   status = s;
   const el = $('status');
   const online = s === 'lan' || s === 'remote' || s === 'relay';
-  el.className = 'status ' + (online ? 'on' : s === 'connecting' ? 'busy' : '');
-  el.lastElementChild.textContent = { connecting: 'Connecting…', lan: 'Connected · Wi-Fi', remote: 'Connected · Internet', relay: 'Connected · via your PC', offline: 'Offline', badcode: 'Code changed', idle: '' }[s];
+  el.className = 'status ' + (online ? 'on' : s === 'connecting' || s === 'approval' ? 'busy' : '');
+  el.lastElementChild.textContent = { approval: 'Waiting for the PC…', denied: 'Not allowed', connecting: 'Connecting…', lan: 'Connected · Wi-Fi', remote: 'Connected · Internet', relay: 'Connected · via your PC', offline: 'Offline', badcode: 'Code changed', idle: '' }[s];
   $('online').hidden = !online;
-  $('connecting').hidden = s !== 'connecting';
-  $('offline').hidden = !(s === 'offline' || s === 'badcode');
+  $('connecting').hidden = s !== 'connecting' && s !== 'approval';
+  $('approval').hidden = s !== 'approval';
+  $('offline').hidden = !(s === 'offline' || s === 'badcode' || s === 'denied');
   $('wakeBtn').hidden = !(s === 'offline' && cur && cur.kind === 'pc' && (cur.wol || []).length && plugin('Host'));
-  if (s === 'badcode') {
+  if (s === 'denied') {
+    $('offTitle').textContent = 'This phone was not allowed';
+    $('offText').textContent = 'When you connect, PC Remote asks on the PC whether this phone may control it. Choose Yes there, then try again.';
+  } else if (s === 'badcode') {
     $('offTitle').textContent = 'The pairing code changed';
     $('offText').textContent = 'A new code was generated on that device. Remove it here and add it again.';
   } else if (s === 'offline' && cur) {
@@ -397,21 +408,35 @@ function showRelayLine() {
 }
 
 async function connectNow() {
-  if (!cur || status === 'connecting' || conn) return;
+  if (!cur || status === 'connecting' || status === 'approval' || conn) return;
   clearTimeout(retryTimer);
   const dev = cur;
   setStatus('connecting');
   try {
     const c = await connect(dev, () => saveDevices(), relayUrlFor(dev));
     if (cur !== dev || !['device'].includes(currentView)) { c.close(); status = 'idle'; return; }
+    c.on('approval', () => { if (cur === dev) setStatus('approval'); });
+    const hi = await sayHi(c, false);
+    if (hi.denied) {
+      c.close();
+      if (cur !== dev) { status = 'idle'; return; }
+      if (hi.why === 'not allowed') { setStatus('denied'); return; }
+      throw new Error('offline');
+    }
+    if (cur !== dev || !['device'].includes(currentView)) { c.close(); status = 'idle'; return; }
     conn = c;
+    remoteView = !!hi.view; localView = false; VID.pcFailed = false;
+    applyViewOnly();
+    c.on('view', (m) => { remoteView = !!m.on; applyViewOnly(); toast(m.on ? 'The PC set this phone to view only' : 'You can control the PC again', 3500); });
+    c.on('codec', onCodecNote);
+    c.on('denied', () => {});
     if (c.pcName && !dev.renamed && c.pcName !== dev.name) { dev.name = c.pcName; saveDevices(); $('devName').textContent = dev.name; }
     presence.set(dev.id, 'on'); dev.lastSeen = Date.now(); saveDevices();
     c.onclose = () => {
       if (conn !== c) return;
       conn = null; info = null;
       soundReset(); recReset();
-      if (currentView !== 'device' && VIEWS.indexOf(currentView) > 2 && currentView !== 'settings' && currentView !== 'host') {
+      if (currentView !== 'device' && VIEWS.indexOf(currentView) > 2 && !['settings', 'host', 'dash'].includes(currentView)) {
         toast('Connection lost');
         history.back();
       }
@@ -587,7 +612,10 @@ function qualityNow() {
 function requestStream() {
   if (!conn) return;
   const [maxW, q] = qualityNow();
-  conn.send({ t: 'screen', on: true, maxW, q, display: S.display });
+  const c = conn, m = { t: 'screen', on: true, maxW, q, display: S.display };
+  if (wantH264()) m.codec = 'h264';
+  vidReset();
+  c.request(m, null, 15000).then((r) => { if (c === conn) VID.codec = r.codec || 'jpeg'; }).catch(() => {});
 }
 function layout() {
   if (!S.fw) return;
@@ -645,7 +673,7 @@ async function measureNet() {
   try { await rq({ t: 'ping' }, null, 5000); } catch (_) { return; }
   const ms = Math.round(performance.now() - t0);
   $('net').dataset.level = ms < 120 ? 3 : ms < 350 ? 2 : 1;
-  $('netText').textContent = `${ms} ms · ${VIA_LABEL[conn.via] || ''}`;
+  $('netText').textContent = `${ms} ms · ${VIA_LABEL[conn.via] || ''}${VID.codec === 'h264' ? ' · HD video' : ''}`;
   if (store.get('quality', 'auto') !== 'auto') return;
   // Automatic quality: step down when the link is slow, back up when it has been fast for a while.
   if (ms > 450) { slow++; fast = 0; } else if (ms < 140) { fast++; slow = 0; } else { slow = 0; fast = 0; }
@@ -762,6 +790,9 @@ enterHooks.screen = () => {
   applyToolbar(); showSoundButton(); recShow(REC.on ? 'recording' : null, REC.on ? $('recNote').textContent : '');
   setMode(S.mode, false);
   conn.on('frame', onFrame);
+  conn.on('vf', onVideoFrame);
+  VID.codec = 'jpeg'; VID.hintPct = -10;
+  applyViewOnly();
   conn.on('cur', (m) => { if (penOwnsCursor()) return; S.cx = m.cx; S.cy = m.cy; placeCursor(); followCursor(); });
   conn.on('tap', (m) => echoTap(m.label));
   tabletEnter();
@@ -777,7 +808,8 @@ leaveHooks.screen = () => {
   if (S.rot && !T.on) setRotation(null);
   $('areaSel').hidden = true;
   tabletLeave();
-  if (conn) { conn.send({ t: 'screen', on: false }); conn.on('frame', null); conn.on('cur', null); conn.on('tap', null); }
+  if (conn) { conn.send({ t: 'screen', on: false }); conn.on('frame', null); conn.on('vf', null); conn.on('cur', null); conn.on('tap', null); }
+  vidReset();
   kb.blur();
   clearInterval(netTimer);
   if ($('v-screen').classList.contains('immersive')) setImmersive(false);
@@ -1328,6 +1360,7 @@ $('moreBtn').onclick = async () => {
   opts.unshift({ label: 'Full screen', value: 'full', icon: 'expand' }, { label: 'Screenshot', value: 'shot', icon: 'camera' });
   if (caps.includes('refresh')) opts.unshift({ label: 'Refresh', value: 'refresh', icon: 'restart' });
   if (isAndroid()) opts.splice(2, 0, { label: 'Send text…', value: 'sendtext', icon: 'type' });
+  opts.push({ label: localView ? 'View only: on (tap to control again)' : 'View only (touches are not sent)', value: 'viewonly', icon: 'eye', selected: localView });
   opts.push({ label: 'Customize toolbar', value: 'tools', icon: 'sliders' });
   opts.push({ label: 'Quality: Automatic', value: 'auto', icon: 'bolt', selected: q === 'auto' }, { label: 'Quality: Data saver', value: 'low', icon: 'bolt', selected: q === 'low' }, { label: 'Quality: Balanced', value: 'mid', icon: 'bolt', selected: q === 'mid' }, { label: 'Quality: Sharp', value: 'high', icon: 'bolt', selected: q === 'high' });
   const v = await sheet({ title: 'More', options: opts });
@@ -1339,6 +1372,10 @@ $('moreBtn').onclick = async () => {
   else if (v === 'shot') shotMenu();
   else if (v === 'refresh') refreshFront();
   else if (v === 'tools') customizeToolbar();
+  else if (v === 'viewonly') {
+    if (remoteView) { toast('The PC allows this phone to watch only'); return; }
+    localView = !localView; applyViewOnly(); showHint(localView ? 'View only — your touches are not sent' : 'You can control again', 2200);
+  }
   else if (v === 'sendtext') {
     const text = await sheet({ title: 'Send text', text: 'It is typed into the field that is selected on the other phone.', input: '', ok: 'Send' });
     if (text) sendText(text);
@@ -2234,6 +2271,323 @@ $('clipMenu').onclick = async () => {
   }
 };
 
+/* ═══════════════════════════ 3.4 ═══════════════════════════ */
+
+/* ── who this phone is (a PC asks before a phone it does not know may connect) ── */
+
+const clientId = (() => { let id = store.get('clientId', ''); if (!id) { id = toHex(crypto.getRandomValues(new Uint8Array(12))); store.set('clientId', id); } return id; })();
+let clientName = store.get('clientName', '') || (native() ? 'Android phone' : 'Web browser');
+(async () => { try { const H = plugin('Host'); if (H) { const st = await H.status(); if (st && st.name) { clientName = st.name; store.set('clientName', st.name); } } } catch (_) {} })();
+
+// The first message on every connection: says who is connecting. Returns { view } or { denied }.
+async function sayHi(c, quiet) {
+  try {
+    const r = await c.request({ t: 'hi', client: clientId, name: clientName, quiet: !!quiet }, null, quiet ? 8000 : 75000);
+    return { view: !!r.view };
+  } catch (e) {
+    if (e.message === 'unknown request') return { view: false };          // an older PC Remote: nothing to ask
+    return { denied: true, why: e.message };
+  }
+}
+
+/* ── view only: watching without controlling ── */
+
+let remoteView = false, localView = false;
+function applyViewOnly() {
+  const on = remoteView || localView;
+  if (conn) conn.blockInput = on;
+  $('viewPill').hidden = !on;
+  $('viewLine').hidden = !remoteView;
+  $('viewLine').lastChild.textContent = isAndroid() ? 'View only on this phone' : 'View only — this PC lets this phone watch, not control';
+}
+
+/* ── smooth video (H.264, decoded by the phone's video hardware) ── */
+
+const VID = { dec: null, w: 0, h: 0, ok: null, failed: false, codec: 'jpeg', pcFailed: false, hintPct: -10 };
+const H264 = 'avc1.42E02A';
+(async () => {
+  try { VID.ok = typeof VideoDecoder !== 'undefined' && !!(await VideoDecoder.isConfigSupported({ codec: H264, codedWidth: 1280, codedHeight: 720 })).supported; } catch (_) { VID.ok = false; }
+  if (!VID.ok) $('smoothRow').hidden = true;
+})();
+const wantH264 = () => store.get('smooth', true) && VID.ok && !VID.failed && !VID.pcFailed && caps.includes('h264');
+function vidReset() {
+  if (VID.dec && VID.dec.state !== 'closed') { try { VID.dec.close(); } catch (_) {} }
+  VID.dec = null; VID.w = VID.h = 0;
+}
+function vidFail(e) {
+  console.warn('video decoder', e);
+  vidReset();
+  VID.failed = true;
+  if (currentView === 'screen') { showHint('Smooth video does not work on this phone — using pictures instead', 3500); requestStream(); }
+}
+function drawVideo(frame) {
+  try {
+    const w = frame.displayWidth, h = frame.displayHeight;
+    if (scr.width !== w || scr.height !== h) {
+      scr.width = w; scr.height = h;
+      scr.style.width = w + 'px'; scr.style.height = h + 'px';
+      S.fw = w; S.fh = h;
+      $('scrLoading').hidden = true;
+      layout();
+    }
+    sctx.drawImage(frame, 0, 0, w, h);
+    S.frames++;
+  } finally { frame.close(); }
+}
+function onVideoFrame(meta, payload) {
+  const c = conn;
+  if (c) c.send({ t: 'ack' });
+  S.sw = meta.sw;
+  if (!penOwnsCursor()) { S.cx = meta.cx; S.cy = meta.cy; }
+  if (!VID.dec || VID.dec.state === 'closed' || VID.w !== meta.w || VID.h !== meta.h) {
+    if (!meta.key) return;                              // a decoder starts at a key frame
+    vidReset();
+    try {
+      VID.dec = new VideoDecoder({ output: drawVideo, error: vidFail });
+      VID.dec.configure({ codec: H264, codedWidth: meta.w, codedHeight: meta.h, optimizeForLatency: true });
+      VID.w = meta.w; VID.h = meta.h;
+    } catch (e) { vidFail(e); return; }
+  }
+  if (VID.dec.decodeQueueSize > 30 && !meta.key) { vidReset(); return; }   // far behind: wait for the next key frame
+  try { VID.dec.decode(new EncodedVideoChunk({ type: meta.key ? 'key' : 'delta', timestamp: meta.seq * 33333, data: payload })); } catch (e) { vidFail(e); return; }
+  placeCursor(); followCursor();
+}
+function onCodecNote(m) {
+  if (m.state === 'fetching') {
+    if (currentView === 'screen' && m.pct >= VID.hintPct + 10) { VID.hintPct = m.pct; showHint(`Getting smooth video ready on the PC (only once) · ${m.pct}%`, 2500); }
+  } else if (m.state === 'ready') {
+    VID.hintPct = -10;
+    if (currentView === 'screen' && VID.codec !== 'h264' && wantH264()) { showHint('Smooth video is on', 1800); requestStream(); }
+  } else if (m.state === 'stopped' || m.state === 'failed') {
+    VID.pcFailed = true;
+    if (currentView === 'screen' && VID.codec === 'h264') requestStream();
+  }
+}
+
+/* ═══════════════════════════ presentation remote ═══════════════════════════ */
+
+const PR = { t0: 0, acc: 0, running: false, goal: store.get('prGoal', 0), timer: 0, snapTimer: 0, warned: false, laser: false, raf: 0, last: null };
+function prFmt(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
+function prElapsed() { return PR.acc + (PR.running ? Date.now() - PR.t0 : 0); }
+function prTick() {
+  const el = prElapsed(), goal = PR.goal * 60000, b = $('prTimer');
+  const left = goal ? goal - el : 0;
+  $('prTime').textContent = goal ? (left < 0 ? '+' + prFmt(-left) : prFmt(left)) : prFmt(el);
+  $('prTimeNote').textContent = PR.running ? (goal ? (left < 0 ? 'Over time' : 'left') : 'Tap to pause') : el ? 'Paused · tap to go on' : goal ? `${PR.goal} min talk · tap to start` : 'Tap to start the timer';
+  b.classList.toggle('run', PR.running && (!goal || left > 120000));
+  b.classList.toggle('warn', PR.running && goal > 0 && left <= 120000 && left > 0);
+  b.classList.toggle('over', goal > 0 && left <= 0 && el > 0);
+  if (goal && PR.running) {
+    if (left <= 120000 && left > 0 && !PR.warned) { PR.warned = true; try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (_) {} toast('2 minutes left'); }
+    if (left <= 0 && PR.warned !== 'end') { PR.warned = 'end'; try { navigator.vibrate && navigator.vibrate([300, 120, 300, 120, 300]); } catch (_) {} toast('Time is up'); }
+  }
+}
+$('prTimer').onclick = () => {
+  if (PR.running) { PR.acc += Date.now() - PR.t0; PR.running = false; }
+  else { PR.t0 = Date.now(); PR.running = true; }
+  buzz(15); prTick();
+};
+$('prOpts').onclick = async () => {
+  const v = await sheet({ title: 'Presentation', options: [
+    { label: 'Count up', value: 'g0', icon: 'restart', selected: !PR.goal },
+    ...[5, 10, 15, 20, 30, 45].map((n) => ({ label: `${n}-minute talk (count down)`, value: 'g' + n, icon: 'restart', selected: PR.goal === n })),
+    { label: 'Reset the timer', value: 'reset', icon: 'undo' },
+    ...(HostP() ? [{ label: store.get('prVolKeys', true) ? 'Volume buttons change slides: on' : 'Volume buttons change slides: off', value: 'vol', icon: 'volplus' }] : []),
+  ] });
+  if (!v) return;
+  if (v === 'reset') { PR.acc = 0; PR.running = false; PR.warned = false; }
+  else if (v === 'vol') { store.set('prVolKeys', !store.get('prVolKeys', true)); prVolKeys(true); }
+  else { PR.goal = +v.slice(1); store.set('prGoal', PR.goal); PR.warned = false; }
+  prTick();
+};
+function prKey(k) {
+  if (!conn) return;
+  const parts = k.split('+');
+  conn.send({ t: 'key', k: parts.pop(), mods: parts });
+  buzz(12);
+}
+$('prNext').onclick = () => prKey('right');
+$('prPrev').onclick = () => prKey('left');
+for (const b of $$('#v-present [data-pk]')) b.onclick = () => prKey(b.dataset.pk);
+function prVolKeys(on) { const H = HostP(); if (H && H.volumeKeys) H.volumeKeys({ on: on && store.get('prVolKeys', true) }).catch(() => {}); $('prVolNote').hidden = !(HostP() && store.get('prVolKeys', true)); }
+window.addEventListener('pcrVolDown', () => { if (currentView === 'present') prKey('right'); });
+window.addEventListener('pcrVolUp', () => { if (currentView === 'present') prKey('left'); });
+async function prSnap() {
+  if (!conn || currentView !== 'present' || !caps.includes('snap')) return;
+  try {
+    const r = await rq({ t: 'snap', w: 640, display: S.display }, null, 8000);
+    if (r.jpg && currentView === 'present') $('prSlide').src = 'data:image/jpeg;base64,' + r.jpg;
+  } catch (_) {}
+}
+// Laser pointer: hold and move on the picture; the dot follows on the PC.
+(() => {
+  const pad = $('prPad'), dot = $('prDot');
+  const pos = (e) => {
+    const r = pad.getBoundingClientRect(), img = $('prSlide');
+    let x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    if (img.naturalWidth) {                        // map to the picture inside the box (letterboxing)
+      const k = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
+      const w = img.naturalWidth * k, h = img.naturalHeight * k, ox = (r.width - w) / 2, oy = (r.height - h) / 2;
+      x = (e.clientX - r.left - ox) / w; y = (e.clientY - r.top - oy) / h;
+    }
+    dot.style.left = (e.clientX - r.left) + 'px'; dot.style.top = (e.clientY - r.top) + 'px';
+    return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+  };
+  const flush = () => { PR.raf = 0; if (PR.last && conn) conn.send({ t: 'laser', a: 'move', x: +PR.last[0].toFixed(4), y: +PR.last[1].toFixed(4), display: S.display }); };
+  pad.addEventListener('pointerdown', (e) => {
+    if (!caps.includes('laser')) { toast('Update PC Remote on the PC for the laser pointer'); return; }
+    pad.setPointerCapture(e.pointerId); PR.laser = true; pad.classList.add('lasing'); dot.hidden = false;
+    PR.last = pos(e); flush(); buzz(10);
+  });
+  pad.addEventListener('pointermove', (e) => { if (!PR.laser) return; PR.last = pos(e); if (!PR.raf) PR.raf = requestAnimationFrame(flush); });
+  const up = () => { if (!PR.laser) return; PR.laser = false; pad.classList.remove('lasing'); dot.hidden = true; conn && conn.send({ t: 'laser', a: 'off' }); };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+})();
+enterHooks.present = () => {
+  if (!conn) { history.back(); return; }
+  prTick(); clearInterval(PR.timer); PR.timer = setInterval(prTick, 500);
+  prSnap(); clearInterval(PR.snapTimer); PR.snapTimer = setInterval(prSnap, 1500);
+  $('prPadHint').hidden = !caps.includes('laser');
+  prVolKeys(true);
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => { PR.wake = w; }).catch(() => {});
+};
+leaveHooks.present = () => {
+  clearInterval(PR.timer); clearInterval(PR.snapTimer);
+  prVolKeys(false);
+  if (conn) conn.send({ t: 'laser', a: 'off' });
+  if (PR.wake) { PR.wake.release().catch(() => {}); PR.wake = null; }
+};
+
+/* ═══════════════════════════ connection history ═══════════════════════════ */
+
+function fmtWhen(ms) {
+  const d = new Date(ms), now = new Date();
+  const t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return 'Today ' + t;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'Yesterday ' + t;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + t;
+}
+const fmtDur = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+enterHooks.hist = async () => {
+  const box = $('histList');
+  box.innerHTML = '<div class="empty">Loading…</div>';
+  $('histNote').textContent = isAndroid() ? 'Phones that controlled this phone.' : 'Phones that connected to this PC. Manage which phones are allowed in PC Remote on the PC.';
+  let items;
+  try { items = (await rq({ t: 'hist' })).items || []; } catch (_) { box.innerHTML = '<div class="empty">Could not load the history</div>'; return; }
+  if (!items.length) { box.innerHTML = '<div class="empty">No connections yet</div>'; return; }
+  box.textContent = '';
+  items.forEach((h, n) => {
+    const row = document.createElement('div');
+    row.className = 'hrow' + (n < 14 ? ' rise' : '');
+    row.style.setProperty('--n', Math.min(n, 14) * 0.5);
+    const me = h.id && h.id === clientId;
+    const bad = h.result === 'denied' || h.result === 'no answer';
+    const tag = h.live ? '<span class="htag live">Now</span>' : bad ? `<span class="htag bad">${h.result === 'denied' ? 'Denied' : 'Not answered'}</span>` : `<span class="htag">${h.result === 'view only' ? 'Viewed · ' : ''}${fmtDur(h.secs || 0)}</span>`;
+    row.innerHTML = `<span class="h-ic">${icon(bad ? 'shield' : 'phone')}</span><span><b></b><small></small></span>${tag}`;
+    row.querySelector('b').textContent = (h.name || 'A phone') + (me ? ' (this phone)' : '');
+    row.querySelector('small').textContent = `${fmtWhen(h.at)} · over ${h.via || 'Wi-Fi'}`;
+    box.append(row);
+  });
+};
+
+/* ═══════════════════════════ all devices at a glance ═══════════════════════════ */
+
+const DASH = { conns: new Map(), timer: 0, gen: 0 };
+function dashCard(dev, n) {
+  let card = $('dashGrid').querySelector(`[data-dev="${dev.id}"]`);
+  if (card) return card;
+  card = document.createElement('div');
+  card.className = 'dcard'; card.dataset.dev = dev.id; card.style.setProperty('--n', n);
+  const pc = dev.kind === 'pc';
+  card.innerHTML = `<button class="dshot" type="button"><span class="dico">${icon(pc ? 'pc' : 'phone')}</span><img alt="" hidden><span class="dbat" hidden></span></button>
+    <div class="dmeta"><b></b><small><i></i><span>Connecting…</span></small></div>
+    <div class="dbtns"><button class="open" type="button">Open</button>${pc ? `<button data-a="lock" type="button" aria-label="Lock">${icon('lock')}</button><button data-a="sleep" type="button" aria-label="Sleep">${icon('sleep')}</button>` : `<button data-a="k:lock" type="button" aria-label="Lock screen">${icon('lock')}</button><button data-a="k:home" type="button" aria-label="Home">${icon('nav-home')}</button>`}</div>`;
+  card.querySelector('b').textContent = dev.name || KIND[dev.kind][0];
+  if (dev.thumb) { const im = card.querySelector('img'); im.src = dev.thumb; im.hidden = false; }
+  const open = () => { dashStop(); cur = dev; history.replaceState({ view: 'home', depth: navDepth - 1 }, ''); navDepth--; render('home'); go('device'); };
+  card.querySelector('.open').onclick = open;
+  card.querySelector('.dshot').onclick = open;
+  for (const b of card.querySelectorAll('[data-a]')) b.onclick = async () => {
+    const c = DASH.conns.get(dev.id);
+    if (!c || c.closed) { toast(`${dev.name || 'It'} is not connected`); return; }
+    const a = b.dataset.a;
+    if (a.startsWith('k:')) { c.send({ t: 'key', k: a.slice(2) }); buzz(10); toast(a === 'k:lock' ? 'Screen locked' : 'Home'); return; }
+    const [title, text, ok] = POWER[a];
+    if (!(await sheet({ title: title.replace('the PC', dev.name || 'the PC').replace('this PC', dev.name || 'this PC'), text, ok }))) return;
+    try { await c.request({ t: 'power', a }); toast('Done'); } catch (e) { toast(e.message === 'view only' ? 'This phone may only watch that PC' : 'Could not send'); }
+  };
+  $('dashGrid').append(card);
+  return card;
+}
+function dashState(dev, state, text) {
+  const card = dashCard(dev, 0);
+  const dot = card.querySelector('.dmeta i');
+  dot.className = state === 'on' ? 'on' : state === 'busy' ? 'busy' : '';
+  card.querySelector('.dmeta small span').textContent = text;
+  for (const b of card.querySelectorAll('[data-a]')) b.disabled = state !== 'on';
+}
+async function dashPoll(dev, gen) {
+  if (gen !== DASH.gen) return;
+  let c = DASH.conns.get(dev.id);
+  if (!c || c.closed) {
+    dashState(dev, 'busy', 'Connecting…');
+    try {
+      c = await connect(dev, () => saveDevices(), relayUrlFor(dev));
+      if (gen !== DASH.gen) { c.close(); return; }
+      const hi = await sayHi(c, true);
+      if (hi.denied) { c.close(); dashState(dev, 'off', hi.why === 'not allowed' ? 'Open it once to allow this phone' : 'Not reachable'); return; }
+      if (hi.view) c.blockInput = true;
+      DASH.conns.set(dev.id, c);
+      presence.set(dev.id, 'on'); dev.lastSeen = Date.now();
+    } catch (e) {
+      dashState(dev, 'off', e.badCode ? 'Pairing code changed' : dev.lastSeen ? 'Offline · seen ' + fmtAgo(dev.lastSeen) : 'Offline');
+      presence.set(dev.id, 'off');
+      return;
+    }
+  }
+  const card = dashCard(dev, 0);
+  try {
+    const r = await c.request({ t: 'info' }, null, 8000);
+    const i = r.info || {};
+    const bits = [VIA_LABEL[c.via] || 'Online'];
+    if (i.cpu >= 0 && dev.kind === 'pc') bits.push(`CPU ${Math.round(i.cpu)}%`);
+    dashState(dev, 'on', bits.join(' · '));
+    const bat = card.querySelector('.dbat');
+    bat.hidden = !(i.battery >= 0);
+    if (i.battery >= 0) bat.textContent = `${i.charging ? '⚡' : ''}${i.battery}%`;
+    if ((r.caps || []).includes('snap')) {
+      const s = await c.request({ t: 'snap', w: dev.kind === 'pc' ? 480 : 300 }, null, 8000);
+      if (s.jpg && gen === DASH.gen) { const im = card.querySelector('img'); im.src = 'data:image/jpeg;base64,' + s.jpg; im.hidden = false; }
+    }
+  } catch (_) { if (c.closed) DASH.conns.delete(dev.id); }
+}
+function dashRefresh() {
+  const gen = DASH.gen;
+  devices.forEach((d) => dashPoll(d, gen));
+}
+function dashStop() {
+  DASH.gen++;
+  clearInterval(DASH.timer);
+  for (const c of DASH.conns.values()) { try { c.close(); } catch (_) {} }
+  DASH.conns.clear();
+}
+enterHooks.dash = () => {
+  dashStop();
+  $('dashGrid').textContent = '';
+  devices.forEach((d, n) => dashCard(d, n));
+  dashRefresh();
+  DASH.timer = setInterval(dashRefresh, 6000);
+};
+leaveHooks.dash = dashStop;
+$('dashBtn').onclick = () => go('dash');
+$('dashRefresh').onclick = () => { buzz(10); dashRefresh(); };
+document.addEventListener('visibilitychange', () => {
+  if (currentView !== 'dash') return;
+  if (document.visibilityState === 'visible') { clearInterval(DASH.timer); dashRefresh(); DASH.timer = setInterval(dashRefresh, 6000); }
+  else clearInterval(DASH.timer);
+});
+
 /* ═══════════════════════════ 3.3 ═══════════════════════════ */
 
 /* ── "Saved" bar with Open and Share ── */
@@ -3065,6 +3419,7 @@ enterHooks.settings = () => {
   $('setQuality').value = store.get('quality', 'auto');
   $('setHaptics').checked = store.get('haptics', false);
   $('setEditShots').checked = store.get('editShots', true);
+  $('setSmooth').checked = store.get('smooth', true);
   $('setLock').checked = store.get('lock', false);
   $('lockGroup').hidden = !native();
   showFolderSetting();
@@ -3075,6 +3430,7 @@ $('setBattery').onclick = () => { const W = plugin('Watch'); W && W.batteryExemp
 $('setQuality').onchange = (e) => store.set('quality', e.target.value);
 $('setHaptics').onchange = (e) => { store.set('haptics', e.target.checked); buzz(12); };
 $('setEditShots').onchange = (e) => store.set('editShots', e.target.checked);
+$('setSmooth').onchange = (e) => { store.set('smooth', e.target.checked); VID.failed = false; };
 $('setLock').onchange = async (e) => {
   const want = e.target.checked;
   const H = plugin('Host');

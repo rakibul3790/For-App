@@ -787,7 +787,7 @@ public class HostService extends Service {
             uploads.clear();
             for (LinkedBlockingQueue<Boolean> q : downloads.values()) q.offer(false);
             stopVideo();
-            if (histAt != 0) HostExtras.historyEnd(HostService.this, histAt, (System.currentTimeMillis() - histAt) / 1000);
+            if (histAt != 0) HostExtras.connHistoryEnd(HostService.this, histAt, (System.currentTimeMillis() - histAt) / 1000);
             soundOff(this);
             if (recorderOwner == this && recorder != null) { HostExtras.Recorder r = recorder; recorder = null; r.abort(); }
             try { ws.close(); } catch (Exception ignored) {}
@@ -867,12 +867,12 @@ public class HostService extends Service {
                     if (histAt == 0) {
                         clientName = m.optString("name", "A phone");
                         histAt = System.currentTimeMillis();
-                        HostExtras.historyAdd(HostService.this, clientName, via, histAt);
+                        HostExtras.connHistoryAdd(HostService.this, clientName, via, histAt);
                     }
                     reply(m, new JSONObject().put("view", false), null);
                     break;
                 case "hist":
-                    reply(m, new JSONObject().put("items", HostExtras.history(HostService.this)), null);
+                    reply(m, new JSONObject().put("items", HostExtras.connHistory(HostService.this)), null);
                     break;
                 case "snap": {
                     Bitmap now;
