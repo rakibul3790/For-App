@@ -69,6 +69,14 @@ const ICONS = {
   arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   arrowdown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   crop: '<path d="M6 2.5V18h15.5M2.5 6H18v15.5"/>',
+  sort: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M14 6h6.5M14 11h4.5M14 16h2.5"/>',
+  newfolder: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5"/>',
+  checkall: '<path d="M3 12.5l4 4L17 6.5M11 16.5l1 1 9-10"/>',
+  diag: '<path d="M5 19L19 5M10 5h9v9"/>',
+  square: '<rect x="4" y="5" width="16" height="14" rx="2"/>',
+  blur: '<circle cx="7" cy="7" r="1.6"/><circle cx="12" cy="7" r="1.6"/><circle cx="17" cy="7" r="1.6"/><circle cx="7" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="17" cy="12" r="1.6"/><circle cx="7" cy="17" r="1.6"/><circle cx="12" cy="17" r="1.6"/><circle cx="17" cy="17" r="1.6"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/>',
+  home2: '<path d="M4 11l8-7 8 7v8.5a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19.5z"/>',
   monitors: '<rect x="2.5" y="6" width="12" height="9" rx="2"/><path d="M17.5 8.5h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-7M6 18.5h5"/>',
   camera: '<path d="M4 8.5a2 2 0 0 1 2-2h1.5l1.5-2h6l1.5 2H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.2"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>',
@@ -105,7 +113,7 @@ function toast(msg, ms = 2600) {
   const t = $('toast');
   t.hidden = true; void t.offsetWidth;
   t.textContent = msg; t.hidden = false;
-  t.classList.toggle('top', !$('modal').hidden || !$('panel').hidden);
+  t.classList.toggle('top', !$('modal').hidden || !$('panel').hidden || !$('snack').hidden);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
@@ -235,6 +243,10 @@ for (const b of $$('[data-back]')) b.onclick = () => history.back();
 window.__pcrBack = () => {
   if (!$('intro').hidden || !$('lock').hidden) return false;
   if (!$('modal').hidden) { $('modal').click(); return true; }
+  if (!$('panel').hidden) { $('pClose').click(); return true; }
+  if (!$('viewer').hidden) { viewerClose(); return true; }
+  if (!$('editor').hidden) { $('edCancel').click(); return true; }
+  if (currentView === 'files' && fSel.size) { clearSel(); return true; }
   if (currentView === 'screen' && $('v-screen').classList.contains('immersive')) { setImmersive(false); return true; }
   if (navDepth > 0) { history.back(); return true; }
   return false;
@@ -1445,7 +1457,7 @@ async function receiveTo(req, { folder, path, onBytes, timeout = 60000 } = {}) {
   const st = await openStream(c, req, timeout);
   const name = path || st.head.name;
   const H = HostP();
-  let fid = null, ok = false, written = 0;
+  let fid = null, ok = false, written = 0, uri = '';
   const parts = [];
   try {
     if (H && folder && !folder.browser) fid = (await H.fileOpen({ uri: folder.uri, path: name, mime: mimeOf(name) })).id;
@@ -1462,7 +1474,7 @@ async function receiveTo(req, { folder, path, onBytes, timeout = 60000 } = {}) {
     ok = true;
   } finally {
     st.close();
-    if (fid) await H.fileClose({ id: fid, keep: ok }).catch(() => {});
+    if (fid) uri = ((await H.fileClose({ id: fid, keep: ok }).catch(() => ({}))) || {}).uri;
   }
   if (!fid) {
     const blob = new Blob(parts, { type: mimeOf(name) });
@@ -1471,10 +1483,10 @@ async function receiveTo(req, { folder, path, onBytes, timeout = 60000 } = {}) {
     a.href = URL.createObjectURL(blob); a.download = name.split('/').pop(); a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 15000);
   }
-  return { name, size: written };
+  return { name, size: written, uri };
 }
-async function receiveBytes(req) {
-  const st = await openStream(conn, req);
+async function receiveBytes(req, timeout = 60000) {
+  const st = await openStream(conn, req, timeout);
   const parts = [];
   try {
     for (;;) {
@@ -1657,9 +1669,16 @@ async function shotMenu() {
   const folder = await saveFolder();
   if (!folder) return;
   try {
-    const r = await receiveTo(req, { folder, timeout: v === 'snip' ? 75000 : 30000 });
+    let r;
+    if (store.get('editShots', true)) {
+      const bytes = await receiveBytes(req, v === 'snip' ? 75000 : 30000);
+      const name = `Screenshot ${new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-')}.png`;
+      const edited = await editShot(bytes);
+      if (!edited) { toast('Screenshot discarded'); return; }
+      r = await saveBytesTo(folder, name, edited === 'original' ? bytes : edited);
+    } else r = await receiveTo(req, { folder, timeout: v === 'snip' ? 75000 : 30000 });
     buzz(20);
-    toast(`Screenshot saved${folder.browser ? '' : ' to ' + folder.name}`);
+    snack(`Screenshot saved${folder.browser ? '' : ' to ' + folder.name}`, r);
     echoKey('Screenshot');
     return r;
   } catch (e) { toast(e.message === 'no area was selected' ? 'No area was selected' : 'Could not take the screenshot'); }
@@ -1729,8 +1748,8 @@ async function recStop() {
     if (!folder) return;
     xferBusy = true; xferCancelled = false;
     let got = 0;
-    await receiveTo({ t: 'dl', path: res.path, temp: true }, { folder, path: res.name, timeout: 30000, onBytes: (n, total) => { got += n; xferShow(res.name, got, total); } });
-    toast(`Recording saved${folder.browser ? '' : ' to ' + folder.name}`, 3500);
+    const saved = await receiveTo({ t: 'dl', path: res.path, temp: true }, { folder, path: res.name, timeout: 30000, onBytes: (n, total) => { got += n; xferShow(res.name, got, total); } });
+    snack(`Recording saved${folder.browser ? '' : ' to ' + folder.name}`, saved);
   } catch (e) {
     toast(e.message === 'cancelled' ? 'Cancelled' : 'The recording could not be saved', 3500);
   } finally { xferBusy = false; $('xfer').hidden = true; }
@@ -1767,15 +1786,16 @@ async function saveSelection() {
   if (!folder) return;
   if (!folder.browser) store.set('lastQuickFolder', folder.uri);
   const total = items.reduce((n, f) => n + f.size, 0);
-  let got = 0, done = 0;
+  let got = 0, done = 0, last = null;
   xferBusy = true; xferCancelled = false;
   try {
     for (const f of items) {
       if (xferCancelled || !conn) break;
-      await receiveTo({ t: 'dl', path: f.path }, { folder, path: f.rel, timeout: 30000, onBytes: (n) => { got += n; xferShow(`${done + 1} of ${items.length} · ${f.rel.split('/').pop()}`, got, total); } });
+      last = await receiveTo({ t: 'dl', path: f.path }, { folder, path: f.rel, timeout: 30000, onBytes: (n) => { got += n; xferShow(`${done + 1} of ${items.length} · ${f.rel.split('/').pop()}`, got, total); } });
       done++;
     }
-    toast(xferCancelled ? `Stopped — ${done} saved` : `Saved ${label}${folder.browser ? '' : ' to ' + folder.name}`, 3500);
+    if (xferCancelled) toast(`Stopped — ${done} saved`, 3500);
+    else snack(`Saved ${label}${folder.browser ? '' : ' to ' + folder.name}`, items.length === 1 ? last : null);
   } catch (e) {
     toast(e.message === 'cancelled' ? `Stopped — ${done} saved` : `Saved ${done} of ${items.length} — the rest failed`, 4000);
   } finally { xferBusy = false; $('xfer').hidden = true; }
@@ -1905,6 +1925,10 @@ async function customizeToolbar() {
 const qaKind = (a) => a.kind || (a.type === 'url' ? 'url' : a.type === 'keys' ? 'keys' : 'cmd');
 function tileIcon(a) {
   const k = qaKind(a);
+  if (k === 'multi') {
+    const parts = (a.steps || []).slice(0, 4).map((id) => (cur.actions || []).find((x) => x.id === id)).filter(Boolean);
+    return `<span class="tico grid4">${parts.map((p) => (p.icon ? `<img src="${p.icon}" alt="">` : `<span>${esc((p.label || '?').slice(0, 1))}</span>`)).join('')}</span>`;
+  }
   if (a.icon) return `<span class="tico"><img src="${a.icon}" alt=""></span>`;
   if (k === 'keys') return icon('keys');
   if (k === 'cmd') return icon('rocket');
@@ -1914,6 +1938,9 @@ function renderActions() {
   const box = $('actionTiles');
   box.textContent = '';
   if (!cur) return;
+  let fixed = false;
+  for (const a of cur.actions || []) if (!a.id) { a.id = Math.random().toString(36).slice(2, 9); fixed = true; }
+  if (fixed) saveDevices();
   (cur.actions || []).forEach((a, i) => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'tile';
@@ -1932,16 +1959,17 @@ function renderActions() {
   add.onclick = addAction;
   box.append(add);
 }
-async function runAction(a) {
+async function runAction(a, quiet) {
   if (!conn) return;
   const k = qaKind(a);
+  if (k === 'multi') return runWorkspace(a);
   try {
     if (k === 'keys') {
       const parts = (a.keys || a.value).toLowerCase().split('+').map((x) => x.trim()).filter(Boolean);
       conn.send({ t: 'key', k: parts.pop(), mods: parts });
     } else if (k === 'cmd') await rq({ t: 'run', cmd: 'start "" "' + a.value.replace(/"/g, '') + '"' }, null, 15000);
-    else await rq({ t: 'qa.run', kind: k, url: a.url, browser: a.browser, profile: a.profile, app: a.app }, null, 15000);
-    toast(a.label);
+    else await rq({ t: 'qa.run', kind: k, url: a.url, browser: a.browser, profile: a.profile, app: a.app, path: a.path }, null, 15000);
+    if (!quiet) toast(a.label);
     buzz(10);
   } catch (_) { toast('Could not open it'); }
 }
@@ -2006,7 +2034,10 @@ async function chooseApp() {
 }
 async function addAction() {
   const type = await sheet({ title: 'New quick action', text: 'One tap here opens it there. Hold a tile to edit, move or remove it.', options: [
-    { label: 'Website', value: 'url', icon: 'globe' }, { label: 'App', value: 'app', icon: 'rocket' }, { label: 'Keyboard shortcut', value: 'keys', icon: 'keys' }].filter((o) => o.value !== 'keys' || !isAndroid()) });
+    { label: 'Website', value: 'url', icon: 'globe' }, { label: 'App', value: 'app', icon: 'rocket' },
+    ...(caps.includes('pathqa') ? [{ label: 'Folder or file', value: 'path', icon: 'folder' }] : []),
+    ...(isAndroid() ? [] : [{ label: 'Keyboard shortcut', value: 'keys', icon: 'keys' }]),
+    { label: 'Workspace (several at once)', value: 'multi', icon: 'layers' }] });
   if (!type) return;
   let a = null;
   if (type === 'url') {
@@ -2024,6 +2055,18 @@ async function addAction() {
     const label = await sheet({ title: 'Name it', input: app.name.slice(0, 40), ok: 'Save' });
     if (!label) return;
     a = { kind: 'app', app: app.app, label, icon: app.icon };
+  } else if (type === 'path') {
+    const p = await chooseFolderOnDevice();
+    if (!p) return;
+    const label = await sheet({ title: 'Name it', input: p.name.slice(0, 40), ok: 'Save' });
+    if (!label) return;
+    a = { kind: 'path', path: p.path, label, icon: await appIconFor('path:' + p.path) };
+  } else if (type === 'multi') {
+    const steps = await chooseSteps([]);
+    if (!steps) return;
+    const label = await sheet({ title: 'Name the workspace', text: 'For example "Design work" or "Morning".', input: '', ok: 'Save' });
+    if (!label) return;
+    a = { kind: 'multi', steps, label };
   } else {
     const keys = await sheet({ title: 'Keyboard shortcut', text: 'For example ctrl+shift+escape or win+d', input: '', ok: 'Next' });
     if (!keys) return;
@@ -2040,21 +2083,26 @@ async function actionMenu(i) {
   if (!a) return;
   const v = await sheet({ title: a.label, options: [
     { label: 'Edit', value: 'edit', icon: 'edit' },
+    ...(HostP() ? [{ label: 'Add to home screen', value: 'home', icon: 'home2' }] : []),
     ...(i > 0 ? [{ label: 'Move left', value: 'left', icon: 'back' }] : []),
     ...(i < list.length - 1 ? [{ label: 'Move right', value: 'right', icon: 'chev' }] : []),
     { label: 'Remove', value: 'remove', icon: 'trash', danger: true }] });
+  if (v === 'home') { addToHome(a); return; }
   if (v === 'left' || v === 'right') {
     const j = v === 'left' ? i - 1 : i + 1;
     [list[i], list[j]] = [list[j], list[i]];
   } else if (v === 'remove') {
     if (!(await sheet({ title: `Remove "${a.label}"?`, ok: 'Remove', danger: true }))) return;
     list.splice(i, 1);
+    for (const x of list) if (x.steps) x.steps = x.steps.filter((id) => id !== a.id);
   } else if (v === 'edit') {
     const k = qaKind(a);
     const opts = [{ label: 'Rename', value: 'name', icon: 'edit' }];
     if (k === 'url') opts.push({ label: 'Change the link', value: 'url', icon: 'globe' }, { label: (isAndroid() ? 'Change the browser' : 'Change the profile') + (a.profileName ? ` (${a.profileName})` : ''), value: 'prof', icon: 'apps' }, ...(isAndroid() ? [] : [{ label: 'Get the logo again', value: 'logo', icon: 'restart' }]));
     if (k === 'app') opts.push({ label: 'Choose another app', value: 'app', icon: 'rocket' });
     if (k === 'keys') opts.push({ label: 'Change the shortcut', value: 'keys', icon: 'keys' });
+    if (k === 'path') opts.push({ label: 'Choose another folder or file', value: 'path', icon: 'folder' });
+    if (k === 'multi') opts.push({ label: 'Change what it opens', value: 'steps', icon: 'layers' });
     const e = await sheet({ title: 'Edit ' + a.label, options: opts });
     if (e === 'name') { const n = await sheet({ title: 'Rename', input: a.label, ok: 'Save' }); if (n) a.label = n; }
     else if (e === 'url') {
@@ -2064,6 +2112,8 @@ async function actionMenu(i) {
     else if (e === 'logo') a.icon = await siteIcon(a.url);
     else if (e === 'app') { const app = await chooseApp(); if (app) Object.assign(a, { kind: 'app', app: app.app, icon: app.icon }); }
     else if (e === 'keys') { const kk = await sheet({ title: 'Keyboard shortcut', input: a.keys || a.value || '', ok: 'Save' }); if (kk) { a.kind = 'keys'; a.keys = kk; } }
+    else if (e === 'path') { const p = await chooseFolderOnDevice(); if (p) { a.path = p.path; a.icon = await appIconFor('path:' + p.path); } }
+    else if (e === 'steps') { const st = await chooseSteps(a.steps); if (st) a.steps = st; }
     else return;
   } else return;
   saveDevices(); renderActions();
@@ -2165,7 +2215,7 @@ $('cbSave').onclick = async () => {
   if (!it) return;
   const folder = await saveFolder();
   if (!folder) return;
-  try { await receiveTo({ t: 'clip.img', item: it.id }, { folder }); toast(`Picture saved${folder.browser ? '' : ' to ' + folder.name}`); } catch (_) { toast('Could not save it'); }
+  try { const r = await receiveTo({ t: 'clip.img', item: it.id }, { folder }); snack(`Picture saved${folder.browser ? '' : ' to ' + folder.name}`, r); } catch (_) { toast('Could not save it'); }
   clipSelect(clipSel);
 };
 $('cbDel').onclick = async () => {
@@ -2184,25 +2234,389 @@ $('clipMenu').onclick = async () => {
   }
 };
 
-/* ═══════════════════════════ files ═══════════════════════════ */
+/* ═══════════════════════════ 3.3 ═══════════════════════════ */
 
-let cwd = '';
-const FS_ERR = { 'access denied': "You don't have permission to open this folder", 'not found': 'Not found', 'no file access': 'File access is off on that phone.\nOpen PC Remote there → Make this phone controllable → Allow file access.' };
+/* ── "Saved" bar with Open and Share ── */
+
+let snackTimer = 0;
+function snack(text, file) {
+  const el = $('snack');
+  el.hidden = true; void el.offsetWidth;
+  $('snackText').textContent = text;
+  $('toast').hidden = true; clearTimeout(toastTimer);
+  const can = !!(file && file.uri && HostP());
+  $('snackOpen').hidden = !can; $('snackShare').hidden = !can;
+  $('snackOpen').onclick = () => { HostP().openFile({ uri: file.uri, mime: mimeOf(file.name) }).catch(() => toast('No app on this phone can open it')); el.hidden = true; };
+  $('snackShare').onclick = () => { HostP().shareUri({ uri: file.uri, mime: mimeOf(file.name) }).catch(() => toast('Could not share it')); el.hidden = true; };
+  el.hidden = false;
+  clearTimeout(snackTimer);
+  snackTimer = setTimeout(() => { el.hidden = true; }, can ? 7000 : 3500);
+}
+
+/* Saves bytes made on this phone (an edited screenshot) into a folder. */
+async function saveBytesTo(folder, name, bytes) {
+  const H = HostP();
+  if (!H || folder.browser) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: mimeOf(name) })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+    return { name };
+  }
+  const { id } = await H.fileOpen({ uri: folder.uri, path: name, mime: mimeOf(name) });
+  let ok = false;
+  try {
+    for (let o = 0; o < bytes.length; o += 262144) await H.fileWrite({ id, data: b64(bytes.subarray(o, o + 262144)) });
+    ok = true;
+  } finally {
+    var closed = await H.fileClose({ id, keep: ok }).catch(() => ({}));
+  }
+  return { name, uri: closed.uri };
+}
+
+/* ── things shared to PC Remote from other apps ── */
+
+let sharing = false;
+async function checkShared() {
+  const H = HostP();
+  if (!H || sharing || !H.takeShared) return;
+  let got;
+  try { got = await H.takeShared(); } catch (_) { return; }
+  const files = got.files || [];
+  if (!files.length && !got.text) return;
+  sharing = true;
+  try { await sendShared(files, got.text); } finally { sharing = false; H.doneShared().catch(() => {}); }
+}
+async function sendShared(files, text) {
+  const targets = devices.filter((d) => d.kind === 'pc' || files.length);
+  if (!targets.length) { toast('Add a PC first, then share again', 3500); return; }
+  const what = files.length ? `${files.length === 1 ? files[0].name : files.length + ' files'} · ${fmtSize(files.reduce((n, f) => n + f.size, 0))}` : (text.length > 60 ? text.slice(0, 60) + '…' : text);
+  const id = targets.length === 1 ? targets[0].id : await sheet({ title: 'Send to…', text: what, options: targets.map((d) => ({ label: d.name || KIND[d.kind][0], value: d.id, icon: KIND[d.kind][1] })) });
+  if (!id) return;
+  const dev = devices.find((d) => d.id === id);
+  let dest = null, isUrl = false;
+  if (files.length) {
+    dest = await sheet({ title: `Save on ${dev.name || 'the device'}`, options: dev.kind === 'pc'
+      ? [{ label: 'Desktop', value: '~desktop', icon: 'pc' }, { label: 'Downloads', value: '~downloads', icon: 'download' }, { label: 'Documents', value: '~documents', icon: 'file' }, { label: 'Pictures', value: '~pictures', icon: 'camera' }]
+      : [{ label: 'Downloads', value: '~downloads', icon: 'download' }, { label: 'Pictures', value: '~pictures', icon: 'camera' }, { label: 'Documents', value: '~documents', icon: 'file' }] });
+    if (!dest) return;
+  } else {
+    isUrl = /^https?:\/\/\S+$/i.test(text.trim());
+    const how = isUrl && dev.kind === 'pc' ? await sheet({ title: 'Send the link', text: what, options: [{ label: 'Open it on the PC', value: 'open', icon: 'globe' }, { label: "Copy to the PC's clipboard", value: 'copy', icon: 'clip' }] }) : 'copy';
+    if (!how) return;
+    isUrl = how === 'open';
+  }
+  const c = await connectTo(dev);
+  if (!c) { toast(`Can't reach ${dev.name || 'the device'} right now`, 3500); return; }
+  try {
+    if (!files.length) {
+      if (isUrl) await rq({ t: 'qa.run', kind: 'url', url: text.trim() });
+      else await rq({ t: 'clip.set', text });
+      toast(isUrl ? 'Opened on the PC' : 'Copied — paste it there', 3000);
+      return;
+    }
+    xferBusy = true; xferCancelled = false;
+    const total = files.reduce((n, f) => n + f.size, 0);
+    let sent = 0, done = 0;
+    for (const f of files) {
+      if (xferCancelled || !conn) break;
+      const ul = Math.random().toString(36).slice(2);
+      await rq({ t: 'ul.start', ul, dir: dest, name: f.name, size: f.size });
+      for (;;) {
+        if (xferCancelled) { conn && conn.send({ t: 'ul.cancel', ul }); throw new Error('cancelled'); }
+        const piece = await HostP().readShared({ id: f.id, max: 262144 });
+        const bytes = Uint8Array.from(atob(piece.data), (ch) => ch.charCodeAt(0));
+        await rq({ t: 'ul.chunk', ul, last: piece.done }, bytes, 60000);
+        sent += bytes.length;
+        xferShow(`${done + 1} of ${files.length} · ${f.name}`, sent, total);
+        if (piece.done) break;
+      }
+      done++;
+    }
+    const place = { '~desktop': 'Desktop', '~downloads': 'Downloads', '~documents': 'Documents', '~pictures': 'Pictures' }[dest];
+    toast(`Sent ${done === 1 ? files[0].name : done + ' files'} to ${place} on ${dev.name || 'the device'}`, 4000);
+  } catch (e) {
+    toast(e.message === 'cancelled' ? 'Cancelled' : 'Sending failed', 3500);
+  } finally { xferBusy = false; $('xfer').hidden = true; }
+}
+// Opens a device's page and waits for its connection.
+async function connectTo(dev) {
+  if (cur !== dev || currentView !== 'device') {
+    if (currentView !== 'home') { history.replaceState({ view: 'home', depth: 0 }, ''); navDepth = 0; render('home'); }
+    cur = dev; go('device');
+  }
+  for (let i = 0; i < 60; i++) {
+    if (conn && cur === dev && (status === 'lan' || status === 'remote' || status === 'relay')) return conn;
+    if (status === 'offline' || status === 'badcode') return null;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return null;
+}
+
+/* ── home-screen shortcuts ── */
+
+async function checkLaunch() {
+  const H = HostP();
+  if (!H || !H.takeLaunch) return;
+  let l;
+  try { l = await H.takeLaunch(); } catch (_) { return; }
+  if (!l || !l.device) return;
+  const dev = devices.find((d) => d.id === l.device);
+  const a = dev && (dev.actions || []).find((x) => x.id === l.action);
+  if (!a) { toast('That shortcut no longer exists'); return; }
+  toast(`Opening ${a.label}…`, 2000);
+  const c = await connectTo(dev);
+  if (!c) { toast(`Can't reach ${dev.name || 'the device'} right now`, 3500); return; }
+  runAction(a);
+}
+async function addToHome(a) {
+  const H = HostP();
+  if (!H) { toast('Shortcuts work in the installed app'); return; }
+  try { await H.pinShortcut({ device: cur.id, action: a.id, label: a.label, icon: a.icon || '' }); } catch (e) { toast(e.message || 'Could not add the shortcut'); }
+}
+window.addEventListener('pcrShare', () => setTimeout(checkShared, 300));
+window.addEventListener('pcrLaunch', () => setTimeout(checkLaunch, 300));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkShared(); checkLaunch(); } });
+setTimeout(() => { checkShared(); checkLaunch(); }, 900);
+
+/* ── folder or file actions, workspaces ── */
+
+async function chooseFolderOnDevice() {
+  let path = '';
+  return panel({ title: 'Choose a folder or file', ok: 'Choose this folder', build: (body, api) => {
+    const load = async (p) => {
+      body.innerHTML = '<div class="empty">Loading…</div>';
+      let r;
+      try { r = await rq({ t: 'ls', path: p }); } catch (_) { body.innerHTML = '<div class="empty">Could not open it</div>'; return; }
+      path = r.path;
+      $('pTitle').textContent = path ? path.split(/[\\/]/).filter(Boolean).pop() || path : 'This PC';
+      api.setOk(path ? 'Choose this folder' : 'Open a drive or folder', !!path);
+      body.textContent = '';
+      if (r.parent !== null && r.parent !== undefined) {
+        const up = document.createElement('button');
+        up.type = 'button'; up.className = 'prow';
+        up.innerHTML = `<span class="pic">${icon('back')}</span><span><b>Back</b></span>`;
+        up.onclick = () => load(r.parent);
+        body.append(up);
+      }
+      for (const f of r.entries) {
+        const row = document.createElement('button');
+        row.type = 'button'; row.className = 'prow';
+        row.innerHTML = `<span class="pic">${icon(f.kind === 'drive' ? 'drive' : f.dir ? 'folder' : 'file')}</span><span><b>${esc(f.name)}</b><small>${f.dir ? 'Folder' : fmtSize(f.size)}</small></span>`;
+        row.onclick = () => (f.dir ? load(f.path) : api.done({ path: f.path, name: f.name, dir: false }));
+        body.append(row);
+      }
+    };
+    api.onOk = () => api.done({ path, name: path.split(/[\\/]/).filter(Boolean).pop() || path, dir: true });
+    load('');
+  } });
+}
+async function chooseSteps(current) {
+  const pool = (cur.actions || []).filter((a) => qaKind(a) !== 'multi');
+  if (pool.length < 2) { toast('Add at least two quick actions first'); return null; }
+  const order = [...(current || [])].filter((id) => pool.some((a) => a.id === id));
+  return panel({ title: 'Workspace: what to open', ok: 'Next', build: (body, api) => {
+    const note = document.createElement('p');
+    note.className = 'fine tight'; note.style.cssText = 'margin:0 12px 10px;text-align:left';
+    note.textContent = 'Tap the actions in the order they should run.';
+    body.append(note);
+    const rows = pool.map((a) => {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = 'prow';
+      row.innerHTML = `${picHtml(a.icon, a.label)}<span><b>${esc(a.label)}</b><small>${esc({ url: 'Website', app: 'App', keys: 'Shortcut', path: 'Folder or file', cmd: 'App' }[qaKind(a)] || '')}</small></span><span class="order"></span>`;
+      row.onclick = () => {
+        const i = order.indexOf(a.id);
+        if (i >= 0) order.splice(i, 1); else order.push(a.id);
+        sync();
+      };
+      body.append(row);
+      return [row, a.id];
+    });
+    const sync = () => {
+      rows.forEach(([row, id]) => { const i = order.indexOf(id); row.classList.toggle('sel', i >= 0); row.querySelector('.order').textContent = i >= 0 ? i + 1 : ''; });
+      api.setOk(order.length >= 2 ? `Next (${order.length})` : 'Pick two or more', order.length >= 2);
+    };
+    sync();
+    api.onOk = () => api.done([...order]);
+  } });
+}
+async function runWorkspace(a) {
+  const steps = (a.steps || []).map((id) => (cur.actions || []).find((x) => x.id === id)).filter(Boolean);
+  for (let i = 0; i < steps.length; i++) {
+    toast(`${a.label}: ${i + 1} of ${steps.length} · ${steps[i].label}`, 1600);
+    await runAction(steps[i], true);
+    if (i < steps.length - 1) await new Promise((r) => setTimeout(r, 1500));
+  }
+  toast(`${a.label} is ready`);
+}
+
+/* ═══════════════════════════ Files page ═══════════════════════════ */
+
+let fEntries = [], fRoot = '', fSel = new Set(), fSort = store.get('fileSort', 'name');
+const PREVIEWABLE = /\.(png|jpe?g|gif|webp|bmp|heic|tiff?|mp4|mov|mkv|webm|avi|3gp|pdf|ai|psd|eps|svg)$/i;
+const VIDEO = /\.(mp4|mov|mkv|webm|avi|3gp|m4v)$/i, PICTURE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+
+function sortEntries(list) {
+  const by = { name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }), date: (a, b) => b.mtime - a.mtime, size: (a, b) => b.size - a.size }[fSort];
+  return [...list].sort((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : by(a, b)));
+}
+function whereIn(f) {
+  const parent = f.path.slice(0, f.path.length - f.name.length - 1);
+  if (cwd && parent.startsWith(cwd)) return 'in ' + (parent.slice(cwd.length).replace(/^[\\/]+/, '') || 'this folder');
+  return parent;
+}
+function renderFiles(list, { searchResults = false } = {}) {
+  const box = $('fileList');
+  box.textContent = '';
+  box.classList.toggle('selecting', fSel.size > 0);
+  const q = $('fSearch').value.trim().toLowerCase();
+  const shown = sortEntries(searchResults ? list : list.filter((f) => !q || f.name.toLowerCase().includes(q)));
+  if (!shown.length) { box.innerHTML = `<div class="empty">${searchResults ? 'Nothing found' : q ? 'No names match' : 'This folder is empty'}</div>`; return; }
+  const want = [];
+  shown.forEach((f, n) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'frow' + (f.kind === 'drive' ? ' drive' : f.dir ? ' dir' : '') + (n < 14 ? ' rise' : '') + (fSel.has(f.path) ? ' picked' : '');
+    row.style.setProperty('--n', Math.min(n, 14) * 0.5);
+    row.dataset.path = f.path;
+    const ic = document.createElement('span'); ic.className = 'fi'; ic.innerHTML = icon(f.kind === 'drive' ? 'drive' : f.dir ? 'folder' : VIDEO.test(f.name) ? 'record' : PICTURE.test(f.name) ? 'camera' : 'file');
+    const mid = document.createElement('span');
+    const name = document.createElement('b'); name.textContent = f.name;
+    const sub = document.createElement('small');
+    const when = f.mtime ? new Date(f.mtime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    sub.textContent = searchResults ? whereIn(f) : f.kind === 'drive' ? (isAndroid() ? 'Storage' : 'Drive') : f.dir ? 'Folder' : when;
+    if (searchResults) sub.className = 'where';
+    mid.append(name, sub);
+    const chk = document.createElement('span'); chk.className = 'fchk'; chk.innerHTML = icon('check');
+    row.append(chk, ic, mid);
+    if (!f.dir) { const em = document.createElement('em'); em.textContent = fmtSize(f.size); row.append(em); }
+    let held = false, timer = 0;
+    row.onpointerdown = () => { held = false; if (!f.kind) timer = setTimeout(() => { held = true; buzz(20); toggleSel(f.path, row); }, 480); };
+    row.onpointerup = row.onpointerleave = row.onpointercancel = () => clearTimeout(timer);
+    row.oncontextmenu = (e) => e.preventDefault();
+    row.onclick = () => {
+      if (held) return;
+      if (fSel.size) { if (!f.kind) toggleSel(f.path, row); return; }
+      if (f.dir) loadDir(f.path); else openFileItem(f);
+    };
+    box.append(row);
+    if (!f.dir && PREVIEWABLE.test(f.name) && caps.includes('thumbs')) want.push(f.path);
+  });
+  loadThumbs(want);
+}
+const thumbMem = new Map();
+async function loadThumbs(paths) {
+  const need = paths.filter((p) => !thumbMem.has(p));
+  const apply = () => {
+    for (const p of paths) {
+      const t = thumbMem.get(p);
+      if (!t) continue;
+      const row = $('fileList').querySelector(`[data-path="${CSS.escape(p)}"] .fi`);
+      if (row && !row.querySelector('img')) row.insertAdjacentHTML('beforeend', `<img src="${t}" alt="">`);
+    }
+  };
+  apply();
+  for (let i = 0; i < need.length; i += 24) {
+    try {
+      const r = await rq({ t: 'thumbs', paths: need.slice(i, i + 24), size: 120 }, null, 30000);
+      for (const p of need.slice(i, i + 24)) thumbMem.set(p, r.thumbs[p] || '');
+      apply();
+    } catch (_) { return; }
+  }
+}
+function toggleSel(path, row) {
+  if (fSel.has(path)) fSel.delete(path); else fSel.add(path);
+  row && row.classList.toggle('picked', fSel.has(path));
+  syncSelBar();
+}
+function syncSelBar() {
+  const on = fSel.size > 0;
+  $('filesBar').hidden = on; $('selBar').hidden = !on;
+  $('fileList').classList.toggle('selecting', on);
+  $('selCount').textContent = `${fSel.size} selected`;
+  $('selRename').hidden = fSel.size !== 1;
+  const anyDir = [...fSel].some((p) => (fEntries.find((f) => f.path === p) || {}).dir);
+  $('selDown').hidden = anyDir;
+  $('selDelete').hidden = !caps.includes('fsops');
+}
+function clearSel() { fSel.clear(); syncSelBar(); for (const r of $$('#fileList .frow.picked')) r.classList.remove('picked'); }
+$('selClose').onclick = clearSel;
+$('selAll').onclick = () => { for (const f of fEntries) if (!f.kind) fSel.add(f.path); syncSelBar(); renderFiles(fEntries); };
+$('selRename').onclick = async () => {
+  const p = [...fSel][0], f = fEntries.find((x) => x.path === p);
+  const name = await sheet({ title: 'Rename', input: f ? f.name : '', ok: 'Rename' });
+  if (!name || (f && name === f.name)) return;
+  try { await rq({ t: 'fs.rename', path: p, name }); clearSel(); loadDir(cwd); toast('Renamed'); } catch (e) { toast(e.message); }
+};
+$('selDelete').onclick = async () => {
+  const n = fSel.size;
+  const where = isAndroid() ? 'They are deleted from that phone for good.' : 'They go to the Recycle Bin on the PC.';
+  if (!(await sheet({ title: `Delete ${n} ${n === 1 ? 'item' : 'items'}?`, text: where, ok: 'Delete', danger: true }))) return;
+  try { await rq({ t: 'fs.delete', paths: [...fSel] }, null, 60000); toast(`Deleted ${n} ${n === 1 ? 'item' : 'items'}`); } catch (e) { toast(e.message); }
+  clearSel(); loadDir(cwd);
+};
+$('selDown').onclick = async () => {
+  const items = [...fSel].map((p) => fEntries.find((f) => f.path === p)).filter((f) => f && !f.dir);
+  if (!items.length || xferBusy) return;
+  const folder = await pickFolder(store.get('lastQuickFolder', '') || (store.get('saveFolder', null) || {}).uri);
+  if (!folder) return;
+  if (!folder.browser) store.set('lastQuickFolder', folder.uri);
+  clearSel();
+  const total = items.reduce((n, f) => n + f.size, 0);
+  let got = 0, done = 0, last = null;
+  xferBusy = true; xferCancelled = false;
+  try {
+    for (const f of items) {
+      if (xferCancelled) break;
+      last = await receiveTo({ t: 'dl', path: f.path }, { folder, path: f.name, onBytes: (n) => { got += n; xferShow(`${done + 1} of ${items.length} · ${f.name}`, got, total); } });
+      done++;
+    }
+    snack(done === 1 ? `Saved ${items[0].name}` : `Saved ${done} files${folder.browser ? '' : ' to ' + folder.name}`, done === 1 ? last : null);
+  } catch (e) { toast(e.message === 'cancelled' ? 'Cancelled' : 'Download failed'); } finally { xferBusy = false; $('xfer').hidden = true; }
+};
+$('fSearchBtn').onclick = () => {
+  const w = $('fSearchWrap');
+  w.hidden = !w.hidden;
+  if (!w.hidden) setTimeout(() => $('fSearch').focus(), 50); else { $('fSearch').value = ''; renderFiles(fEntries); }
+};
+$('fSearch').oninput = () => renderFiles(fEntries);
+$('fDeep').onclick = async () => {
+  const q = $('fSearch').value.trim();
+  if (!q) { toast('Type part of a name first'); return; }
+  if (!cwd) { toast('Open a drive or folder first'); return; }
+  $('fileList').innerHTML = '<div class="empty">Searching…</div>';
+  try { const r = await rq({ t: 'fs.find', dir: cwd, q }, null, 20000); renderFiles(r.entries, { searchResults: true }); } catch (_) { $('fileList').innerHTML = '<div class="empty">Search failed</div>'; }
+};
+$('fSortBtn').onclick = async () => {
+  const v = await sheet({ title: 'Sort by', options: [{ label: 'Name', value: 'name', icon: 'type', selected: fSort === 'name' }, { label: 'Newest first', value: 'date', icon: 'restart', selected: fSort === 'date' }, { label: 'Largest first', value: 'size', icon: 'arrowdown', selected: fSort === 'size' }] });
+  if (!v) return;
+  fSort = v; store.set('fileSort', v); renderFiles(fEntries);
+};
+$('fNewBtn').onclick = async () => {
+  const name = await sheet({ title: 'New folder', input: 'New folder', ok: 'Create' });
+  if (!name) return;
+  try { await rq({ t: 'fs.mkdir', dir: cwd, name }); loadDir(cwd); } catch (e) { toast(e.message); }
+};
+
 async function loadDir(path) {
   const list = $('fileList');
   list.innerHTML = '<div class="empty">Loading…</div>';
   let r;
   try { r = await rq({ t: 'ls', path }); } catch (e) { list.innerHTML = `<div class="empty">${FS_ERR[e.message] || 'Could not open this folder'}</div>`; return; }
-  cwd = r.path;
+  cwd = r.path; fRoot = r.root || '';
+  fEntries = r.entries;
+  fSel.clear(); syncSelBar();
   $('upBtn').disabled = !cwd;
+  $('fNewBtn').disabled = !cwd || !caps.includes('fsops');
+  $('fNewBtn').hidden = !caps.includes('fsops');
+  $('fSortBtn').hidden = false;
   const crumbs = $('crumbs');
   crumbs.textContent = '';
   const addCrumb = (label, p) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => loadDir(p); crumbs.append(b); };
   addCrumb(isAndroid() ? 'This phone' : 'This PC', '');
-  if (cwd && r.root && (cwd + '/').startsWith(r.root + '/')) {           // a phone: hide the technical part of the path
-    addCrumb('Internal storage', r.root);
-    let acc = r.root;
-    cwd.slice(r.root.length).split('/').filter(Boolean).forEach((part) => { acc += '/' + part; addCrumb(part, acc); });
+  if (cwd && fRoot && (cwd + '/').startsWith(fRoot + '/')) {           // a phone: hide the technical part of the path
+    addCrumb('Internal storage', fRoot);
+    let acc = fRoot;
+    cwd.slice(fRoot.length).split('/').filter(Boolean).forEach((part) => { acc += '/' + part; addCrumb(part, acc); });
   } else if (cwd) {
     const win = cwd.includes('\\');
     let acc = '';
@@ -2212,26 +2626,247 @@ async function loadDir(path) {
     });
   }
   crumbs.scrollLeft = 1e6;
-  list.textContent = '';
-  if (!r.entries.length) { list.innerHTML = '<div class="empty">This folder is empty</div>'; return; }
-  r.entries.forEach((f, n) => {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'frow' + (f.kind === 'drive' ? ' drive' : f.dir ? ' dir' : '') + (n < 14 ? ' rise' : '');
-    row.style.setProperty('--n', Math.min(n, 14) * 0.5);
-    const ic = document.createElement('span'); ic.className = 'fi'; ic.innerHTML = icon(f.kind === 'drive' ? 'drive' : f.dir ? 'folder' : 'file');
-    const mid = document.createElement('span');
-    const name = document.createElement('b'); name.textContent = f.name;
-    const sub = document.createElement('small');
-    sub.textContent = f.kind === 'drive' ? (isAndroid() ? 'Storage' : 'Drive') : f.dir ? 'Folder' : new Date(f.mtime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    mid.append(name, sub);
-    row.append(ic, mid);
-    if (!f.dir) { const em = document.createElement('em'); em.textContent = fmtSize(f.size); row.append(em); }
-    row.onclick = () => (f.dir ? loadDir(f.path) : askDownload(f));
-    list.append(row);
-  });
+  renderFiles(fEntries);
   list.scrollTop = 0;
 }
+
+/* tapping a file: pictures and videos open in a viewer, everything else offers Download / Open on PC */
+async function openFileItem(f) {
+  if (PICTURE.test(f.name) || (caps.includes('thumbs') && /\.(heic|tiff?|pdf|ai|psd|eps)$/i.test(f.name))) return viewPicture(f);
+  if (VIDEO.test(f.name)) return viewVideo(f);
+  const opts = [{ label: 'Download to this phone', value: 'dl', icon: 'download' }];
+  if (caps.includes('pathqa')) opts.push({ label: 'Open it on the PC', value: 'open', icon: 'pc' });
+  const v = await sheet({ title: f.name, text: fmtSize(f.size), options: opts });
+  if (v === 'dl') askDownload(f);
+  if (v === 'open') { try { await rq({ t: 'qa.run', kind: 'path', path: f.path }); toast('Opened on the PC'); } catch (e) { toast(e.message); } }
+}
+function viewerOpen(f) {
+  $('vwName').textContent = f.name;
+  $('vwBody').innerHTML = '<div style="text-align:center"><div class="spin" style="margin:0 auto 12px"></div><p id="vwNote">Loading…</p></div>';
+  $('viewer').hidden = false;
+  $('vwDown').onclick = () => { viewerClose(); askDownload(f); };
+}
+let vwUrl = '';
+function viewerClose() {
+  $('viewer').hidden = true;
+  $('vwBody').textContent = '';
+  if (vwUrl) { URL.revokeObjectURL(vwUrl); vwUrl = ''; }
+  xferCancelled = true;
+}
+$('vwClose').onclick = viewerClose;
+async function viewPicture(f) {
+  viewerOpen(f);
+  try {
+    let src = '';
+    if (PICTURE.test(f.name) && f.size < 25 * 1048576) {
+      xferCancelled = false;
+      const bytes = await receiveBytes({ t: 'dl', path: f.path });
+      vwUrl = URL.createObjectURL(new Blob([bytes], { type: mimeOf(f.name) }));
+      src = vwUrl;
+    } else {
+      src = ((await rq({ t: 'thumbs', paths: [f.path], size: 1600 }, null, 30000)).thumbs || {})[f.path] || '';
+    }
+    if ($('viewer').hidden) return;
+    $('vwBody').innerHTML = src ? `<img src="${src}" alt="">` : '<p>No preview for this file</p>';
+  } catch (_) { if (!$('viewer').hidden) $('vwBody').innerHTML = '<p>Could not load it</p>'; }
+}
+async function viewVideo(f) {
+  viewerOpen(f);
+  if (f.size > 600 * 1048576) { $('vwBody').innerHTML = '<p style="padding:0 24px;text-align:center">This video is large — download it to watch</p>'; return; }
+  xferCancelled = false;
+  let got = 0;
+  try {
+    const st = await openStream(conn, { t: 'dl', path: f.path });
+    const parts = [];
+    try {
+      for (;;) {
+        if (xferCancelled) { st.cancel(); return; }
+        const { last, data } = await st.next();
+        parts.push(data); got += data.length;
+        const n = $('vwNote'); if (n) n.textContent = `Loading ${Math.round((got / st.head.size) * 100)}% · ${fmtSize(got)} of ${fmtSize(st.head.size)}`;
+        if (last) break;
+        st.ack();
+      }
+    } finally { st.close(); }
+    if ($('viewer').hidden) return;
+    vwUrl = URL.createObjectURL(new Blob(parts, { type: mimeOf(f.name) === 'application/octet-stream' ? 'video/mp4' : mimeOf(f.name) }));
+    $('vwBody').innerHTML = `<video src="${vwUrl}" controls autoplay playsinline></video>`;
+  } catch (_) { if (!$('viewer').hidden) $('vwBody').innerHTML = '<p>Could not load the video</p>'; }
+}
+
+/* ═══════════════════════════ screenshot editor ═══════════════════════════ */
+
+const ED = { img: null, ops: [], crop: null, tool: 'pen', color: '#ff3b30', view: null, draft: null, resolve: null };
+function editShot(bytes) {
+  return new Promise(async (resolve) => {
+    let img;
+    try { img = await createImageBitmap(new Blob([bytes], { type: 'image/png' })); } catch (_) { resolve(bytes); return; }
+    Object.assign(ED, { img, ops: [], crop: null, draft: null, resolve });
+    setEdTool('pen');
+    $('editor').hidden = false;
+    requestAnimationFrame(edLayout);
+  });
+}
+function edArea() { const c = ED.crop; return c ? c : { x: 0, y: 0, w: ED.img.width, h: ED.img.height }; }
+function edLayout() {
+  if ($('editor').hidden) return;
+  const st = $('edStage'), cv = $('edCanvas'), a = edArea();
+  const sw = st.clientWidth - 24, sh = st.clientHeight - 24;
+  const k = Math.min(sw / a.w, sh / a.h);
+  const w = Math.round(a.w * k), h = Math.round(a.h * k);
+  const r = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(w * r); cv.height = Math.round(h * r);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  cv.style.left = Math.round((st.clientWidth - w) / 2) + 'px'; cv.style.top = Math.round((st.clientHeight - h) / 2) + 'px';
+  ED.view = { k, r, left: (st.clientWidth - w) / 2, top: (st.clientHeight - h) / 2, w, h };
+  edDraw();
+  if (ED.tool === 'crop') edShowCrop();
+}
+function edPaint(ctx, scale, ox, oy, ops) {
+  ctx.drawImage(ED.img, -ox * scale, -oy * scale, ED.img.width * scale, ED.img.height * scale);
+  for (const o of ops) {
+    ctx.save();
+    ctx.translate(-ox * scale, -oy * scale); ctx.scale(scale, scale);
+    ctx.strokeStyle = ctx.fillStyle = o.color; ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.lineWidth = o.width;
+    if (o.type === 'pen') { ctx.beginPath(); o.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+    else if (o.type === 'box') ctx.strokeRect(Math.min(o.x0, o.x1), Math.min(o.y0, o.y1), Math.abs(o.x1 - o.x0), Math.abs(o.y1 - o.y0));
+    else if (o.type === 'arrow') {
+      const ang = Math.atan2(o.y1 - o.y0, o.x1 - o.x0), head = o.width * 4.5;
+      ctx.beginPath(); ctx.moveTo(o.x0, o.y0); ctx.lineTo(o.x1, o.y1); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(o.x1, o.y1);
+      ctx.lineTo(o.x1 - head * Math.cos(ang - 0.45), o.y1 - head * Math.sin(ang - 0.45));
+      ctx.lineTo(o.x1 - head * Math.cos(ang + 0.45), o.y1 - head * Math.sin(ang + 0.45));
+      ctx.closePath(); ctx.fill();
+    } else if (o.type === 'text') {
+      ctx.font = `700 ${o.size}px Geist, system-ui, sans-serif`; ctx.textBaseline = 'top';
+      ctx.lineWidth = o.size / 7; ctx.strokeStyle = o.color === '#000000' ? '#ffffff' : 'rgba(0,0,0,.55)';
+      ctx.strokeText(o.text, o.x, o.y); ctx.fillText(o.text, o.x, o.y);
+    } else if (o.type === 'blur') {
+      const x = Math.min(o.x0, o.x1), y = Math.min(o.y0, o.y1), w = Math.max(2, Math.abs(o.x1 - o.x0)), h = Math.max(2, Math.abs(o.y1 - o.y0));
+      const cell = Math.max(8, Math.round(Math.max(w, h) / 14));
+      const tmp = document.createElement('canvas');
+      tmp.width = Math.max(1, Math.round(w / cell)); tmp.height = Math.max(1, Math.round(h / cell));
+      tmp.getContext('2d').drawImage(ED.img, x, y, w, h, 0, 0, tmp.width, tmp.height);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(tmp, 0, 0, tmp.width, tmp.height, x, y, w, h);
+    }
+    ctx.restore();
+  }
+}
+function edDraw() {
+  const cv = $('edCanvas'), ctx = cv.getContext('2d'), a = edArea(), v = ED.view;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  edPaint(ctx, v.k * v.r, a.x, a.y, ED.draft ? [...ED.ops, ED.draft] : ED.ops);
+}
+function setEdTool(t) {
+  if (ED.tool === 'crop' && t !== 'crop') $('edCrop').hidden = true;
+  ED.tool = t;
+  for (const b of $$('#edToolRow button')) b.classList.toggle('on', b.dataset.tool === t);
+  $('edColors').style.visibility = t === 'crop' || t === 'blur' ? 'hidden' : '';
+  if (t === 'crop' && ED.view) edShowCrop();
+}
+// Crop: a frame over the picture; it applies when another tool is chosen or on Save.
+let edCropBox = null;
+function edShowCrop() {
+  const v = ED.view;
+  edCropBox = edCropBox && ED.tool === 'crop' && !$('edCrop').hidden ? edCropBox : { x: v.left + v.w * 0.08, y: v.top + v.h * 0.08, w: v.w * 0.84, h: v.h * 0.84 };
+  const el = $('edCrop');
+  el.style.left = edCropBox.x + 'px'; el.style.top = edCropBox.y + 'px'; el.style.width = edCropBox.w + 'px'; el.style.height = edCropBox.h + 'px';
+  el.hidden = false;
+}
+function edApplyCrop() {
+  if ($('edCrop').hidden || !edCropBox) return;
+  const v = ED.view, a = edArea();
+  const x = a.x + (edCropBox.x - v.left) / v.k, y = a.y + (edCropBox.y - v.top) / v.k;
+  ED.ops.push({ type: 'crop', prev: ED.crop });
+  ED.crop = { x: Math.max(0, x), y: Math.max(0, y), w: Math.min(a.w, edCropBox.w / v.k), h: Math.min(a.h, edCropBox.h / v.k) };
+  $('edCrop').hidden = true; edCropBox = null;
+  edLayout();
+}
+for (const b of $$('#edToolRow button')) b.onclick = () => { if (ED.tool === 'crop' && b.dataset.tool !== 'crop') edApplyCrop(); setEdTool(b.dataset.tool); };
+for (const b of $$('#edColors button')) b.onclick = () => { ED.color = b.dataset.c; for (const x of $$('#edColors button')) x.classList.toggle('on', x === b); };
+$('edUndo').onclick = () => {
+  const o = ED.ops.pop();
+  if (o && o.type === 'crop') { ED.crop = o.prev; edLayout(); } else edDraw();
+};
+$('edCancel').onclick = async () => {
+  const v = ED.ops.length ? await sheet({ title: 'Leave the editor?', options: [{ label: 'Save without changes', value: 'orig', icon: 'download' }, { label: 'Discard the screenshot', value: 'drop', icon: 'trash', danger: true }] }) : 'orig';
+  if (!v) return;
+  $('editor').hidden = true;
+  ED.resolve(v === 'orig' ? 'original' : null);
+};
+$('edSave').onclick = async () => {
+  if (ED.tool === 'crop') edApplyCrop();
+  const a = edArea();
+  const out = document.createElement('canvas');
+  out.width = Math.round(a.w); out.height = Math.round(a.h);
+  edPaint(out.getContext('2d'), 1, a.x, a.y, ED.ops.filter((o) => o.type !== 'crop'));
+  const blob = await new Promise((r) => out.toBlob(r, 'image/png'));
+  $('editor').hidden = true;
+  ED.resolve(new Uint8Array(await blob.arrayBuffer()));
+};
+(() => {
+  const st = $('edStage');
+  const toImg = (e) => { const r = st.getBoundingClientRect(), v = ED.view, a = edArea(); return [a.x + (e.clientX - r.left - v.left) / v.k, a.y + (e.clientY - r.top - v.top) / v.k]; };
+  let drag = null;
+  st.addEventListener('pointerdown', async (e) => {
+    if (!ED.img) return;
+    e.preventDefault(); st.setPointerCapture(e.pointerId);
+    const width = Math.max(3, edArea().w / 220);
+    if (ED.tool === 'crop') {
+      const r = st.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = edCropBox, h = e.target.dataset && e.target.dataset.h;
+      drag = { crop: h || (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h ? 'move' : null), x, y, b: { ...b } };
+      return;
+    }
+    const [x, y] = toImg(e);
+    if (ED.tool === 'text') {
+      const text = await sheet({ title: 'Add text', input: '', ok: 'Add' });
+      if (text) { ED.ops.push({ type: 'text', text, x, y, color: ED.color, size: Math.max(18, edArea().w / 22) }); edDraw(); }
+      return;
+    }
+    ED.draft = ED.tool === 'pen' ? { type: 'pen', pts: [[x, y]], color: ED.color, width } : { type: ED.tool, x0: x, y0: y, x1: x, y1: y, color: ED.color, width };
+    drag = { draw: true };
+  });
+  st.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (drag.crop) {
+      const r = st.getBoundingClientRect(), v = ED.view, dx = e.clientX - r.left - drag.x, dy = e.clientY - r.top - drag.y, b = drag.b, c = edCropBox;
+      if (drag.crop === 'move') { c.x = b.x + dx; c.y = b.y + dy; }
+      else {
+        if (drag.crop.includes('w')) { c.x = Math.min(b.x + dx, b.x + b.w - 30); c.w = b.w - (c.x - b.x); }
+        if (drag.crop.includes('e')) c.w = Math.max(30, b.w + dx);
+        if (drag.crop.includes('n')) { c.y = Math.min(b.y + dy, b.y + b.h - 30); c.h = b.h - (c.y - b.y); }
+        if (drag.crop.includes('s')) c.h = Math.max(30, b.h + dy);
+      }
+      c.w = Math.min(c.w, v.w); c.h = Math.min(c.h, v.h);
+      c.x = Math.max(v.left, Math.min(c.x, v.left + v.w - c.w)); c.y = Math.max(v.top, Math.min(c.y, v.top + v.h - c.h));
+      const el = $('edCrop'); el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; el.style.width = c.w + 'px'; el.style.height = c.h + 'px';
+      return;
+    }
+    const [x, y] = toImg(e), d = ED.draft;
+    if (!d) return;
+    if (d.type === 'pen') d.pts.push([x, y]); else { d.x1 = x; d.y1 = y; }
+    edDraw();
+  });
+  const up = () => {
+    if (drag && drag.draw && ED.draft) {
+      const d = ED.draft;
+      const big = d.type === 'pen' ? d.pts.length > 1 : Math.hypot(d.x1 - d.x0, d.y1 - d.y0) > 6;
+      if (big) ED.ops.push(d);
+      ED.draft = null; edDraw();
+    }
+    drag = null;
+  };
+  st.addEventListener('pointerup', up);
+  st.addEventListener('pointercancel', up);
+  window.addEventListener('resize', () => { if (!$('editor').hidden) edLayout(); });
+})();
+
+/* ═══════════════════════════ files ═══════════════════════════ */
+
+let cwd = '';
+const FS_ERR = { 'access denied': "You don't have permission to open this folder", 'not found': 'Not found', 'no file access': 'File access is off on that phone.\nOpen PC Remote there → Make this phone controllable → Allow file access.' };
 enterHooks.files = (from) => loadDir(from === 'device' ? cwd : cwd);
 
 let xferBusy = false, xferCancelled = false;
@@ -2429,6 +3064,7 @@ enterHooks.settings = () => {
   $('notifyGroup').hidden = !native();
   $('setQuality').value = store.get('quality', 'auto');
   $('setHaptics').checked = store.get('haptics', false);
+  $('setEditShots').checked = store.get('editShots', true);
   $('setLock').checked = store.get('lock', false);
   $('lockGroup').hidden = !native();
   showFolderSetting();
@@ -2438,6 +3074,7 @@ $('setNotify').onchange = (e) => { store.set('notify', e.target.checked); syncWa
 $('setBattery').onclick = () => { const W = plugin('Watch'); W && W.batteryExemption().catch(() => {}); };
 $('setQuality').onchange = (e) => store.set('quality', e.target.value);
 $('setHaptics').onchange = (e) => { store.set('haptics', e.target.checked); buzz(12); };
+$('setEditShots').onchange = (e) => store.set('editShots', e.target.checked);
 $('setLock').onchange = async (e) => {
   const want = e.target.checked;
   const H = plugin('Host');

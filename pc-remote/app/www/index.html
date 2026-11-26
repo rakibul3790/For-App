@@ -229,8 +229,17 @@
 
 <!-- ═════════ Files ═════════ -->
 <section id="v-files" class="view page" hidden>
-  <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Files</h2>
-    <button id="upBtn" class="ib" type="button" aria-label="Send a file to the PC" disabled><span data-i="upload"></span></button></header>
+  <header id="filesBar" class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Files</h2>
+    <button id="fSearchBtn" class="ib" type="button" aria-label="Search"><span data-i="search"></span></button>
+    <button id="fSortBtn" class="ib" type="button" aria-label="Sort"><span data-i="sort"></span></button>
+    <button id="fNewBtn" class="ib" type="button" aria-label="New folder" disabled><span data-i="newfolder"></span></button>
+    <button id="upBtn" class="ib" type="button" aria-label="Send a file here" disabled><span data-i="upload"></span></button></header>
+  <header id="selBar" class="bar sel-bar" hidden><button id="selClose" class="ib" type="button" aria-label="Cancel"><span data-i="x"></span></button><h2 id="selCount">0 selected</h2>
+    <button id="selAll" class="ib" type="button" aria-label="Select all"><span data-i="checkall"></span></button>
+    <button id="selRename" class="ib" type="button" aria-label="Rename"><span data-i="edit"></span></button>
+    <button id="selDelete" class="ib" type="button" aria-label="Delete"><span data-i="trash"></span></button>
+    <button id="selDown" class="ib solid" type="button" aria-label="Download"><span data-i="download"></span></button></header>
+  <div id="fSearchWrap" class="fsearch" hidden><span data-i="search"></span><input id="fSearch" type="search" placeholder="Filter this folder"><button id="fDeep" type="button">Search inside</button></div>
   <div id="crumbs" class="crumbs"></div>
   <div id="fileList" class="scroll rows"></div>
   <input id="upInput" type="file" multiple hidden>
@@ -310,6 +319,7 @@ Each command may run for up to 30 seconds.</span>
     <div class="group">
       <div class="g-row"><span><b>Picture quality</b><small>Lower is faster and uses less data</small></span>
         <select id="setQuality"><option value="auto">Automatic</option><option value="low">Data saver</option><option value="mid">Balanced</option><option value="high">Sharp</option></select></div>
+      <label class="g-row"><span><b>Edit screenshots before saving</b><small>Crop, draw, add text or blur first</small></span><span class="switch"><input id="setEditShots" type="checkbox"><i></i></span></label>
       <label class="g-row"><span><b>Vibrate on actions</b><small>A short buzz when you tap or press a key</small></span><span class="switch"><input id="setHaptics" type="checkbox"><i></i></span></label>
     </div>
 
@@ -327,7 +337,7 @@ Each command may run for up to 30 seconds.</span>
         <button id="setBattery" class="g-row" type="button"><span><b>Allow background activity</b><small>Turn this on if notifications arrive late</small></span><span class="chev" data-i="chev"></span></button>
       </div>
     </div>
-    <p class="fine">PC Remote 3.2 · End-to-end encrypted</p>
+    <p class="fine">PC Remote 3.3 · End-to-end encrypted</p>
   </div>
 </section>
 
@@ -378,6 +388,27 @@ Each command may run for up to 30 seconds.</span>
     <div id="pSearchWrap" class="search-wrap" hidden><span data-i="search"></span><input id="pSearch" type="search" placeholder="Search"></div>
     <div id="pBody" class="panel-body"></div>
     <div id="pFoot" class="panel-foot" hidden><button id="pOk" class="btn primary lg" type="button">Save</button></div>
+  </div>
+</div>
+<div id="snack" class="snack" hidden><span id="snackText"></span><button id="snackOpen" type="button">Open</button><button id="snackShare" type="button">Share</button></div>
+<div id="viewer" class="viewer" hidden>
+  <header><button id="vwClose" class="ib" type="button" aria-label="Close"><span data-i="x"></span></button><b id="vwName"></b><span class="grow"></span><button id="vwDown" class="ib" type="button" aria-label="Download"><span data-i="download"></span></button></header>
+  <div id="vwBody" class="vw-body"></div>
+</div>
+<div id="editor" class="editor" hidden>
+  <header><button id="edCancel" class="ib" type="button" aria-label="Discard"><span data-i="x"></span></button><b>Edit screenshot</b><span class="grow"></span>
+    <button id="edUndo" class="ib" type="button" aria-label="Undo"><span data-i="undo"></span></button><button id="edSave" class="ed-save" type="button">Save</button></header>
+  <div id="edStage" class="ed-stage"><canvas id="edCanvas"></canvas><div id="edCrop" class="ed-crop" hidden><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+  <div class="ed-tools">
+    <div id="edColors" class="ed-colors"><button data-c="#ff3b30" type="button" class="on" style="--c:#ff3b30"></button><button data-c="#ffcc00" type="button" style="--c:#ffcc00"></button><button data-c="#34c759" type="button" style="--c:#34c759"></button><button data-c="#0a84ff" type="button" style="--c:#0a84ff"></button><button data-c="#ffffff" type="button" style="--c:#ffffff"></button><button data-c="#000000" type="button" style="--c:#000000"></button></div>
+    <div id="edToolRow" class="ed-row">
+      <button data-tool="crop" type="button"><span data-i="crop"></span><small>Crop</small></button>
+      <button data-tool="pen" type="button" class="on"><span data-i="pencil"></span><small>Draw</small></button>
+      <button data-tool="arrow" type="button"><span data-i="diag"></span><small>Arrow</small></button>
+      <button data-tool="box" type="button"><span data-i="square"></span><small>Box</small></button>
+      <button data-tool="text" type="button"><span data-i="type"></span><small>Text</small></button>
+      <button data-tool="blur" type="button"><span data-i="blur"></span><small>Blur</small></button>
+    </div>
   </div>
 </div>
 <div id="xfer" class="xfer" hidden><div><b id="xferName"></b><small id="xferPct"></small></div><i class="bar-p"><u id="xferBar"></u></i><button id="xferCancel" class="ib" type="button" aria-label="Cancel"><span data-i="x"></span></button></div>

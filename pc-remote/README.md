@@ -37,6 +37,12 @@ Android stops screen sharing when the phone restarts, so sharing has to be start
 - **Clipboard history (3.2):** the PC keeps its last 50 copies (texts and pictures, never password-manager copies); tap one for Copy / Paste on PC / Save / Delete. A controlled phone lists the texts copied while you control it.
 - **Quick actions (3.2):** websites open in a chosen Chrome/Edge/Brave profile, apps are picked from the list of installed apps (Store apps too) and show their real logo; sites show their own icon. Hold a tile to edit, move or remove it. On the live screen, *Add action* saves whatever is open in front (the page in a browser, or the app). Works for controlled phones too (their apps and browsers).
 - **Toolbar (3.2):** choose which buttons appear under the live screen and in which order (More → Customize toolbar); Refresh (F5, or the desktop) and Rotate are there too.
+- **Open or share after saving (3.3):** a bar with *Open* and *Share* appears after a screenshot, recording or saved file.
+- **Send to PC (3.3):** in any app's Share menu choose *PC Remote*; files go to the PC's Desktop, Downloads, Documents or Pictures (or a controlled phone's folders); shared text goes to the PC's clipboard and links can open on the PC.
+- **Workspaces (3.3):** one quick-action tile runs several actions in order (for example Illustrator + a Chrome profile + the project folder). New action kind *Folder or file* opens it on the PC.
+- **Home-screen shortcuts (3.3):** hold a quick-action tile → *Add to home screen*; tapping the icon connects and runs it.
+- **Files page (3.3):** picture/video/PDF/design-file thumbnails, filter and *Search inside* (sub-folders), sort by name/date/size, hold to select several, download, rename, delete (PC: Recycle Bin), new folder, picture and video viewer, *Open it on the PC*.
+- **Screenshot editor (3.3):** crop, draw, arrow, box, text, blur and undo before saving (Settings → Edit screenshots before saving).
 - **Both:** a strip above the remote screen shows what you type and which buttons you press; connection quality with automatic picture quality; full-screen mode; save a screenshot to the gallery.
 - **App:** light and dark themes, accent colours, optional fingerprint / screen-lock protection, first-run introduction. The phone's Back button goes one page back and never closes the app.
 
