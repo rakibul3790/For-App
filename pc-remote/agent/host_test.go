@@ -237,8 +237,14 @@ func TestHost(t *testing.T) {
 	if r := c.ask(M{"t": "qa.run", "kind": "app", "app": "com.android.settings"}); r["ok"] != true {
 		t.Errorf("opening an app: %v", r["err"])
 	}
-	time.Sleep(2500 * time.Millisecond)
-	det := c.ask(M{"t": "qa.detect"})
+	var det M
+	for try := 0; try < 4; try++ { // the slow emulator may still be opening it
+		time.Sleep(2500 * time.Millisecond)
+		det = c.ask(M{"t": "qa.detect"})
+		if det["app"] == "com.android.settings" {
+			break
+		}
+	}
 	t.Logf("app in front: kind=%v app=%v name=%v err=%v", det["kind"], det["app"], det["name"], det["err"])
 	if det["app"] != "com.android.settings" {
 		t.Error("the opened app was not detected in front")
