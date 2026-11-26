@@ -151,6 +151,8 @@ jobs:
   release:
     name: Publish
     needs: [agent, android]
+    # work branches are only built and tested, never published
+    if: github.ref_name == 'main' || startsWith(github.ref_name, 'backup/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
