@@ -25,7 +25,10 @@ import com.getcapacitor.annotation.PermissionCallback;
 /** Lets the app's interface set this phone up as a controlled device. */
 @CapacitorPlugin(
     name = "Host",
-    permissions = { @Permission(alias = "storage", strings = { android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE }) }
+    permissions = {
+        @Permission(alias = "storage", strings = { android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE }),
+        @Permission(alias = "sound", strings = { android.Manifest.permission.RECORD_AUDIO })
+    }
 )
 public class HostPlugin extends Plugin {
 
@@ -254,6 +257,195 @@ public class HostPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Lets this phone send what it plays to the main phone (asked once). */
+    @PluginMethod
+    public void requestSound(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 29) { call.reject("needs Android 10"); return; }
+        requestPermissionForAlias("sound", call, "soundDone");
+    }
+
+    @PermissionCallback
+    private void soundDone(PluginCall call) {
+        call.resolve();
+    }
+
+    /* ── the main phone's own save folder (Android's folder picker) ── */
+
+    /** Lets the owner choose a folder; Android remembers the permission. Resolves {uri, name}. */
+    @PluginMethod
+    public void pickFolder(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        String start = call.getString("start", "");
+        if (Build.VERSION.SDK_INT >= 26 && start != null && !start.isEmpty()) {
+            try {
+                android.net.Uri tree = android.net.Uri.parse(start);
+                i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                    android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree)));
+            } catch (Exception ignored) {}
+        }
+        try {
+            startActivityForResult(call, i, "folderPicked");
+        } catch (Exception e) {
+            call.reject("no folder picker on this phone", e);
+        }
+    }
+
+    @ActivityCallback
+    private void folderPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("cancelled");
+            return;
+        }
+        android.net.Uri tree = result.getData().getData();
+        try {
+            getContext().getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Exception ignored) {}
+        JSObject res = new JSObject();
+        res.put("uri", tree.toString());
+        res.put("name", folderName(tree));
+        call.resolve(res);
+    }
+
+    private String folderName(android.net.Uri tree) {
+        try {
+            androidx.documentfile.provider.DocumentFile d = androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), tree);
+            String id = android.provider.DocumentsContract.getTreeDocumentId(tree); // e.g. primary:Pictures/Work
+            String rel = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
+            if (!rel.isEmpty()) return rel;
+            return d != null && d.getName() != null ? d.getName() : "Folder";
+        } catch (Exception e) {
+            return "Folder";
+        }
+    }
+
+    /** Is a saved folder still usable? */
+    @PluginMethod
+    public void folderOk(PluginCall call) {
+        boolean ok = false;
+        try {
+            androidx.documentfile.provider.DocumentFile d = androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(call.getString("uri", "")));
+            ok = d != null && d.canWrite();
+        } catch (Exception ignored) {}
+        JSObject res = new JSObject();
+        res.put("ok", ok);
+        call.resolve(res);
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.io.OutputStream> writers = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, android.net.Uri> written = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Creates path ("sub/folder/name.ext") inside the chosen folder; resolves {id}. A free name is used if it exists. */
+    @PluginMethod
+    public void fileOpen(PluginCall call) {
+        String treeUri = call.getString("uri", ""), path = call.getString("path", "file"), mime = call.getString("mime", "application/octet-stream");
+        new Thread(() -> {
+            try {
+                androidx.documentfile.provider.DocumentFile dir = androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(treeUri));
+                if (dir == null || !dir.canWrite()) throw new java.io.IOException("folder not writable");
+                String[] parts = path.replace('\\', '/').split("/");
+                for (int i = 0; i < parts.length - 1; i++) {
+                    if (parts[i].isEmpty() || parts[i].equals("..") || parts[i].equals(".")) continue;
+                    androidx.documentfile.provider.DocumentFile sub = dir.findFile(parts[i]);
+                    dir = sub != null && sub.isDirectory() ? sub : dir.createDirectory(parts[i]);
+                    if (dir == null) throw new java.io.IOException("could not make folder");
+                }
+                String name = parts[parts.length - 1];
+                String base = name, ext = "";
+                int dot = name.lastIndexOf('.');
+                if (dot > 0) { base = name.substring(0, dot); ext = name.substring(dot); }
+                String candidate = name;
+                for (int n = 1; dir.findFile(candidate) != null; n++) candidate = base + " (" + n + ")" + ext;
+                androidx.documentfile.provider.DocumentFile f = dir.createFile(mime, candidate);
+                if (f == null) throw new java.io.IOException("could not make file");
+                java.io.OutputStream os = getContext().getContentResolver().openOutputStream(f.getUri(), "w");
+                String id = Long.toHexString(System.nanoTime());
+                writers.put(id, os);
+                written.put(id, f.getUri());
+                JSObject res = new JSObject();
+                res.put("id", id);
+                res.put("name", f.getName());
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "could not save" : e.getMessage());
+            }
+        }, "pcr-file-open").start();
+    }
+
+    @PluginMethod
+    public void fileWrite(PluginCall call) {
+        java.io.OutputStream os = writers.get(call.getString("id", ""));
+        if (os == null) { call.reject("not open"); return; }
+        try {
+            os.write(android.util.Base64.decode(call.getString("data", ""), android.util.Base64.DEFAULT));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("write failed");
+        }
+    }
+
+    @PluginMethod
+    public void fileClose(PluginCall call) {
+        String id = call.getString("id", "");
+        boolean keep = !Boolean.FALSE.equals(call.getBoolean("keep", true));
+        java.io.OutputStream os = writers.remove(id);
+        android.net.Uri uri = written.remove(id);
+        try { if (os != null) os.close(); } catch (Exception ignored) {}
+        if (!keep && uri != null) {
+            try { android.provider.DocumentsContract.deleteDocument(getContext().getContentResolver(), uri); } catch (Exception ignored) {}
+        }
+        JSObject res = new JSObject();
+        res.put("uri", uri == null ? "" : uri.toString());
+        call.resolve(res);
+    }
+
+    /** Opens a saved file with the phone's own viewer. */
+    @PluginMethod
+    public void openFile(PluginCall call) {
+        try {
+            android.net.Uri uri = android.net.Uri.parse(call.getString("uri", ""));
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, call.getString("mime", "*/*"))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("no app can open it");
+        }
+    }
+
+    /* ── this phone's clipboard ── */
+
+    @PluginMethod
+    public void clipText(PluginCall call) {
+        final String text = call.getString("text", "");
+        getActivity().runOnUiThread(() -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("PC Remote", text));
+            call.resolve();
+        });
+    }
+
+    /** Puts a picture (PNG, base64) on this phone's clipboard. */
+    @PluginMethod
+    public void clipImage(PluginCall call) {
+        try {
+            byte[] png = android.util.Base64.decode(call.getString("data", ""), android.util.Base64.DEFAULT);
+            java.io.File dir = new java.io.File(getContext().getCacheDir(), "clip");
+            dir.mkdirs();
+            java.io.File f = new java.io.File(dir, "clipboard.png");
+            try (java.io.FileOutputStream os = new java.io.FileOutputStream(f)) { os.write(png); }
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            getActivity().runOnUiThread(() -> {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newUri(getContext().getContentResolver(), "Picture", uri));
+                call.resolve();
+            });
+        } catch (Exception e) {
+            call.reject("could not copy the picture");
+        }
+    }
+
     @PluginMethod
     public void status(PluginCall call) {
         Context ctx = getContext();
@@ -261,6 +453,8 @@ public class HostPlugin extends Plugin {
         res.put("accessibility", accessibilityEnabled(ctx));
         res.put("running", HostService.running);
         res.put("files", filesAllowed(ctx));
+        res.put("sound", HostExtras.soundAllowed(ctx));
+        res.put("soundPossible", Build.VERSION.SDK_INT >= 29);
         res.put("code", HostService.code(ctx));
         res.put("name", HostService.deviceName(ctx));
         res.put("clients", HostService.clients.get());

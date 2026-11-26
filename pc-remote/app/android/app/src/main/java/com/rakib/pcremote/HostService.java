@@ -104,6 +104,11 @@ public class HostService extends Service {
     private Bitmap latest;          // most recent screen picture
     private long frameNo;
     private int latestW;            // visible width inside `latest` (rows can be padded)
+    private volatile HostExtras.Recorder recorder;
+    private volatile Session recorderOwner;
+    private HostExtras.SoundCapture sound;
+    private final Set<Session> soundSessions = ConcurrentHashMap.newKeySet();
+    private boolean weMuted;
     private int capW, capH, realW, realH;
 
     /* ───────────── identity ───────────── */
@@ -210,6 +215,8 @@ public class HostService extends Service {
     @Override
     public void onDestroy() {
         Log.i(TAG, "hosting stopped");
+        for (Session x : new ArrayList<>(soundSessions)) soundOff(x);
+        if (recorder != null) { recorder.abort(); recorder = null; }
         running = false;
         clients.set(0);
         for (Session s : sessions) s.close();
@@ -302,7 +309,7 @@ public class HostService extends Service {
         try {
             img = r.acquireLatestImage();
             if (img == null) return;
-            boolean watched = false;
+            boolean watched = recorder != null;
             for (Session s : sessions) if (s.streaming) { watched = true; break; }
             Image.Plane plane = img.getPlanes()[0];
             int rowPixels = plane.getRowStride() / plane.getPixelStride();
@@ -329,10 +336,98 @@ public class HostService extends Service {
                 frameNo++;
                 frameLock.notifyAll();
             }
+            HostExtras.Recorder rec = recorder;
+            if (rec != null) rec.frame(bmp, img.getWidth());
         } catch (Exception e) {
             Log.w(TAG, "frame failed", e);
         } finally {
             if (img != null) img.close();
+        }
+    }
+
+    /** A picture of the whole screen at its real resolution (the stream itself is smaller). */
+    private Bitmap fullShot() {
+        final Bitmap[] result = new Bitmap[1];
+        final java.util.concurrent.CountDownLatch got = new java.util.concurrent.CountDownLatch(1);
+        final ImageReader[] full = new ImageReader[1];
+        captureHandler.post(() -> {
+            try {
+                Point p = realSize();
+                int w = p.x & ~1, h = p.y & ~1;
+                full[0] = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+                full[0].setOnImageAvailableListener(r -> {
+                    Image img = r.acquireLatestImage();
+                    if (img == null || result[0] != null) { if (img != null) img.close(); return; }
+                    try {
+                        Image.Plane plane = img.getPlanes()[0];
+                        int row = plane.getRowStride() / plane.getPixelStride();
+                        Bitmap b = Bitmap.createBitmap(row, img.getHeight(), Bitmap.Config.ARGB_8888);
+                        ByteBuffer px = plane.getBuffer();
+                        if (px.remaining() < b.getByteCount()) { ByteBuffer pad = ByteBuffer.allocate(b.getByteCount()); pad.put(px); pad.rewind(); px = pad; }
+                        b.copyPixelsFromBuffer(px);
+                        result[0] = row == img.getWidth() ? b : Bitmap.createBitmap(b, 0, 0, img.getWidth(), img.getHeight());
+                    } finally {
+                        img.close();
+                        got.countDown();
+                    }
+                }, captureHandler);
+                display.resize(w, h, getResources().getDisplayMetrics().densityDpi);
+                display.setSurface(full[0].getSurface());
+            } catch (Exception e) {
+                got.countDown();
+            }
+        });
+        try { got.await(3, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        captureHandler.post(() -> {                      // back to the stream's size
+            try {
+                display.resize(capW, capH, getResources().getDisplayMetrics().densityDpi);
+                display.setSurface(reader.getSurface());
+            } catch (Exception ignored) {}
+            if (full[0] != null) full[0].close();
+        });
+        if (result[0] != null) return result[0];
+        synchronized (frameLock) {                       // fall back to the latest stream picture
+            return latest == null ? null : Bitmap.createBitmap(latest, 0, 0, latestW, latest.getHeight());
+        }
+    }
+
+    /** Sound on the main phone: capture what plays here, and keep this phone quiet meanwhile. */
+    private synchronized String soundOn(Session s) {
+        if (!HostExtras.soundAllowed(this)) return "sound not allowed";
+        soundSessions.add(s);
+        if (sound != null) return null;
+        try {
+            sound = new HostExtras.SoundCapture(projection, (buf, n, rate) -> {
+                byte[] pkt = HostExtras.adpcm(buf, n);
+                for (Session x : soundSessions) {
+                    try { x.send(new JSONObject().put("t", "aud").put("sr", rate).put("ch", 2).put("n", n / 2), pkt); } catch (Exception ignored) {}
+                }
+            });
+        } catch (Exception e) {
+            soundSessions.remove(s);
+            return "sound capture unavailable";
+        }
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (Build.VERSION.SDK_INT >= 23 && !am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                weMuted = true;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private synchronized void soundOff(Session s) {
+        soundSessions.remove(s);
+        if (!soundSessions.isEmpty() || sound == null) return;
+        sound.stop();
+        sound = null;
+        if (weMuted) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+            } catch (Exception ignored) {}
+            weMuted = false;
         }
     }
 
@@ -686,6 +781,8 @@ public class HostService extends Service {
             for (Upload u : uploads.values()) u.abort();
             uploads.clear();
             for (LinkedBlockingQueue<Boolean> q : downloads.values()) q.offer(false);
+            soundOff(this);
+            if (recorderOwner == this && recorder != null) { HostExtras.Recorder r = recorder; recorder = null; r.abort(); }
             try { ws.close(); } catch (Exception ignored) {}
         }
 
@@ -718,9 +815,11 @@ public class HostService extends Service {
                     reply(m, new JSONObject().put("now", System.currentTimeMillis()), null);
                     break;
                 case "info":
-                    JSONArray caps = new JSONArray().put("screen").put("touch").put("nav").put("text").put("clipset").put("files").put("relay").put("taplabel");
+                    JSONArray caps = new JSONArray().put("screen").put("touch").put("nav").put("text").put("clipset").put("files").put("relay").put("taplabel")
+                        .put("shot").put("record").put("cliphist").put("recent").put("qa").put("refresh");
+                    if (HostExtras.soundAllowed(HostService.this)) caps.put("audio");
                     if (Build.VERSION.SDK_INT >= 26) caps.put("live");
-                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.1").put("caps", caps), null);
+                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.2").put("caps", caps), null);
                     break;
                 case "screen":
                     streaming = false;
@@ -771,6 +870,7 @@ public class HostService extends Service {
                     break;
                 case "clip.set": {
                     final String text = m.optString("text");
+                    HostExtras.remember(HostService.this, text);
                     new Handler(android.os.Looper.getMainLooper()).post(() -> {
                         try {
                             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -789,6 +889,115 @@ public class HostService extends Service {
                     reply(m, null, null);
                     try { RelayClient rc = relayClient; if (rc != null) rc.close(); } catch (Exception ignored) {}
                     if (relayThread != null) relayThread.interrupt();
+                    break;
+                case "shot":
+                    new Thread(() -> {
+                        try {
+                            Bitmap b = fullShot();
+                            if (b == null) { reply(m, null, "no picture yet"); return; }
+                            android.graphics.Rect r = HostExtras.area(m.optJSONArray("rect"), b.getWidth(), b.getHeight());
+                            if (r.width() != b.getWidth() || r.height() != b.getHeight()) b = Bitmap.createBitmap(b, r.left, r.top, r.width(), r.height());
+                            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                            b.compress(Bitmap.CompressFormat.PNG, 100, bos);
+                            byte[] png = bos.toByteArray();
+                            sendStream(m, "Screenshot " + HostExtras.stamp() + ".png", new java.io.ByteArrayInputStream(png), png.length, null);
+                        } catch (Exception e) {
+                            try { reply(m, null, "screenshot failed"); } catch (Exception ignored) {}
+                        }
+                    }, "pcr-shot").start();
+                    break;
+                case "rec.start": {
+                    if (recorder != null) { reply(m, null, "a recording is already running"); break; }
+                    try {
+                        recorder = new HostExtras.Recorder(new File(getCacheDir(), "recordings"), capW, capH, m.optJSONArray("rect"));
+                        recorderOwner = this;
+                        captureHandler.post(HostService.this::forceFrame);
+                        reply(m, null, null);
+                        send(new JSONObject().put("t", "rec").put("state", "recording").put("sound", false), null);
+                    } catch (Exception e) {
+                        recorder = null;
+                        reply(m, null, "recording is not available on this phone");
+                    }
+                    break;
+                }
+                case "rec.stop": {
+                    final HostExtras.Recorder r = recorder;
+                    if (r == null) { reply(m, null, "not recording"); break; }
+                    recorder = null;
+                    new Thread(() -> {
+                        try {
+                            if (!r.stop()) { r.file.delete(); reply(m, null, "the recording could not be saved"); return; }
+                            reply(m, new JSONObject().put("path", r.file.getAbsolutePath()).put("size", r.file.length())
+                                .put("name", r.file.getName()).put("secs", (System.currentTimeMillis() - r.started) / 1000), null);
+                        } catch (Exception ignored) {}
+                    }, "pcr-record-stop").start();
+                    break;
+                }
+                case "aud":
+                    if (m.optBoolean("on")) reply(m, null, soundOn(this)); else { soundOff(this); reply(m, null, null); }
+                    break;
+                case "clip.list":
+                    reply(m, new JSONObject().put("items", HostExtras.history(HostService.this)), null);
+                    break;
+                case "clip.use":
+                case "clip.paste": {
+                    final String text = HostExtras.historyText(HostService.this, m.optString("item"));
+                    if (text == null) { reply(m, null, "not found"); break; }
+                    final boolean paste = "clip.paste".equals(m.optString("t"));
+                    new Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("PC Remote", text));
+                            if (paste && ControlService.instance != null) ControlService.instance.paste();
+                        } catch (Exception ignored) {}
+                    });
+                    reply(m, null, null);
+                    break;
+                }
+                case "clip.del":
+                    HostExtras.forget(HostService.this, m.optString("item"));
+                    reply(m, null, null);
+                    break;
+                case "clip.clear":
+                    HostExtras.forget(HostService.this, null);
+                    reply(m, null, null);
+                    break;
+                case "recent":
+                    new Thread(() -> {
+                        try {
+                            if (!filesAllowed()) { reply(m, null, "no file access"); return; }
+                            reply(m, new JSONObject().put("items", HostExtras.recent(HostService.this)), null);
+                        } catch (Exception e) {
+                            try { reply(m, null, "could not list the files"); } catch (Exception ignored) {}
+                        }
+                    }, "pcr-recent").start();
+                    break;
+                case "qa.apps":
+                    reply(m, new JSONObject().put("apps", HostExtras.apps(HostService.this)), null);
+                    break;
+                case "qa.profiles":
+                    reply(m, new JSONObject().put("profiles", HostExtras.browsers(HostService.this)), null);
+                    break;
+                case "qa.icon":
+                    reply(m, new JSONObject().put("icon", HostExtras.appIcon(HostService.this, m.optString("app"))), null);
+                    break;
+                case "qa.favicon":
+                    reply(m, new JSONObject().put("icon", ""), null);
+                    break;
+                case "qa.run":
+                    reply(m, null, HostExtras.run(HostService.this, m));
+                    break;
+                case "qa.detect": {
+                    JSONObject f = control == null ? null : control.front();
+                    if (f == null) { reply(m, null, control == null ? "control is off on that phone" : "nothing open in front"); break; }
+                    String pkg = "url".equals(f.optString("kind")) ? f.optString("browser") : f.optString("app");
+                    f.put("icon", HostExtras.appIcon(HostService.this, pkg));
+                    reply(m, f, null);
+                    break;
+                }
+                case "refresh":
+                    if (control != null) control.refresh(realW, realH);
+                    reply(m, null, control == null ? "control is off on that phone" : null);
                     break;
                 case "ls":
                     try { reply(m, listDir(m.optString("path")), null); } catch (Exception e) { reply(m, null, e.getMessage() == null ? "failed" : e.getMessage()); }
@@ -827,36 +1036,47 @@ public class HostService extends Service {
         }
 
         void download(JSONObject m) {
+            try {
+                File f = new File(m.optString("path"));
+                boolean own = f.getCanonicalPath().startsWith(getCacheDir().getCanonicalPath() + File.separator);
+                if (!own && !filesAllowed()) { reply(m, null, "no file access"); return; }
+                if (!f.isFile()) { reply(m, null, "not found"); return; }
+                final boolean temp = own && m.optBoolean("temp");
+                sendStream(m, f.getName(), new FileInputStream(f), f.length(), ok -> { if (temp && ok) f.delete(); });
+            } catch (Exception e) {
+                try { reply(m, null, "read failed"); } catch (Exception ignored) {}
+            }
+        }
+
+        /** Answers m with {dl, size, name}, then sends the data in chunks, each confirmed by the phone. */
+        void sendStream(JSONObject m, String name, java.io.InputStream in, long size, java.util.function.Consumer<Boolean> done) {
             String id = HostCrypto.randHex(6);
             LinkedBlockingQueue<Boolean> acks = new LinkedBlockingQueue<>();
-            try {
-                if (!filesAllowed()) { reply(m, null, "no file access"); return; }
-                File f = new File(m.optString("path"));
-                if (!f.isFile()) { reply(m, null, "not found"); return; }
+            boolean ok = false;
+            try (java.io.InputStream src = in) {
                 downloads.put(id, acks);
-                reply(m, new JSONObject().put("dl", id).put("size", f.length()).put("name", f.getName()), null);
+                reply(m, new JSONObject().put("dl", id).put("size", size).put("name", name), null);
                 byte[] buf = new byte[256 * 1024];
-                long off = 0, size = f.length();
-                try (FileInputStream in = new FileInputStream(f)) {
-                    while (!closed) {
-                        int n = 0;
-                        while (n < buf.length) {
-                            int r = in.read(buf, n, buf.length - n);
-                            if (r < 0) break;
-                            n += r;
-                        }
-                        boolean last = off + n >= size || n < buf.length;
-                        send(new JSONObject().put("t", "dl.chunk").put("dl", id).put("off", off).put("last", last), Arrays.copyOf(buf, n));
-                        off += n;
-                        if (last) return;
-                        Boolean ok = acks.poll(60, TimeUnit.SECONDS);
-                        if (ok == null || !ok) return;
+                long off = 0;
+                while (!closed) {
+                    int n = 0;
+                    while (n < buf.length) {
+                        int r = src.read(buf, n, buf.length - n);
+                        if (r < 0) break;
+                        n += r;
                     }
+                    boolean last = off + n >= size || n < buf.length;
+                    send(new JSONObject().put("t", "dl.chunk").put("dl", id).put("off", off).put("last", last), Arrays.copyOf(buf, n));
+                    off += n;
+                    if (last) { ok = true; break; }
+                    Boolean good = acks.poll(60, TimeUnit.SECONDS);
+                    if (good == null || !good) break;
                 }
             } catch (Exception e) {
                 try { send(new JSONObject().put("t", "dl.chunk").put("dl", id).put("err", "read failed"), null); } catch (Exception ignored) {}
             } finally {
                 downloads.remove(id);
+                if (done != null) done.accept(ok);
             }
         }
 

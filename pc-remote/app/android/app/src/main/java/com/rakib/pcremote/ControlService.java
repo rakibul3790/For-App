@@ -44,7 +44,70 @@ public class ControlService extends AccessibilityService {
     }
 
     @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {}
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        try {
+            switch (event.getEventType()) {
+                case AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED: {
+                    // remember what is selected, so a following "Copy" can be added to the copy history
+                    int from = event.getFromIndex(), to = event.getToIndex();
+                    CharSequence text = event.getText() != null && !event.getText().isEmpty() ? event.getText().get(0) : null;
+                    if (event.isPassword() || text == null || from < 0 || to <= from || to > text.length()) break;
+                    selection = text.subSequence(from, to).toString();
+                    selectionAt = System.currentTimeMillis();
+                    break;
+                }
+                case AccessibilityEvent.TYPE_VIEW_CLICKED: {
+                    String what = event.getText() != null && !event.getText().isEmpty() ? String.valueOf(event.getText().get(0)) : String.valueOf(event.getContentDescription());
+                    String w = what.trim().toLowerCase(java.util.Locale.ROOT);
+                    boolean copy = w.equals("copy") || w.equals("cut") || w.equals("কপি") || w.equals("কাট") || w.startsWith("copy ");
+                    if (copy && selection != null && System.currentTimeMillis() - selectionAt < 120_000) {
+                        HostExtras.remember(this, selection);
+                    }
+                    break;
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private volatile String selection;
+    private volatile long selectionAt;
+
+    /** Pastes the clipboard into the field that has the focus. */
+    boolean paste() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo node = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        return node != null && node.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+    }
+
+    /** The app in front, and the page address when it is a browser. */
+    org.json.JSONObject front() throws Exception {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return null;
+        String pkg = root.getPackageName().toString();
+        if (pkg.equals(getPackageName()) || pkg.contains("launcher") || pkg.equals("com.android.systemui")) return null;
+        String[] bars = {":id/url_bar", ":id/mozac_browser_toolbar_url_view", ":id/location_bar_edit_text", ":id/url_field", ":id/search_box_text"};
+        for (String bar : bars) {
+            List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByViewId(pkg + bar);
+            if (found == null || found.isEmpty() || found.get(0).getText() == null) continue;
+            String u = found.get(0).getText().toString().trim();
+            if (u.isEmpty() || u.contains(" ")) continue;
+            if (!u.contains("://")) u = "https://" + u;
+            return new org.json.JSONObject().put("kind", "url").put("url", u).put("browser", pkg).put("name", HostExtras.appName(this, pkg));
+        }
+        return new org.json.JSONObject().put("kind", "app").put("app", pkg).put("name", HostExtras.appName(this, pkg));
+    }
+
+    /** "Pull to refresh": a slow swipe down in the middle of the screen. */
+    boolean refresh(int w, int h) {
+        try {
+            org.json.JSONArray pts = new org.json.JSONArray();
+            for (int i = 0; i <= 10; i++) pts.put(new org.json.JSONArray().put(0.5).put(0.3 + 0.045 * i));
+            org.json.JSONArray strokes = new org.json.JSONArray().put(new org.json.JSONObject().put("pts", pts).put("start", 0).put("dur", 450));
+            return gesture(strokes, w, h);
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     @Override
     public void onInterrupt() {}

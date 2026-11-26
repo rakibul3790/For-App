@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -226,6 +227,12 @@ func TestSmoke(t *testing.T) {
 	if os.Getenv("PCR_TEST_RECORD") != "" {
 		rs := c.ask(M{"t": "rec.start", "display": 0})
 		if rs["ok"] != true {
+			if bin, err := ffmpegPath(func(int) {}); err == nil {
+				out, _ := exec.Command(bin, "-hide_banner", "-h", "demuxer=gdigrab").CombinedOutput()
+				t.Logf("recorder options:\n%s", out)
+				out, _ = exec.Command(bin, "-hide_banner", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-t", "1", "-y", filepath.Join(t.TempDir(), "probe.mp4")).CombinedOutput()
+				t.Logf("plain capture:\n%s", out)
+			}
 			t.Fatalf("recording would not start: %v", rs["err"])
 		}
 		time.Sleep(3 * time.Second)
