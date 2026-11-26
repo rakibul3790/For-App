@@ -21,7 +21,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-const version = "3.3.0"
+const version = "3.4.0"
 
 type config struct {
 	Code   string `json:"code"`
@@ -232,6 +232,33 @@ func dashboardMux(port int) http.Handler {
 	}))
 	mux.HandleFunc("/api/autostart", guard(func(w http.ResponseWriter, r *http.Request) {
 		setAutostart(r.URL.Query().Get("on") == "1")
+		w.Write([]byte("{}"))
+	}))
+	mux.HandleFunc("/api/phones", guard(func(w http.ResponseWriter, r *http.Request) {
+		st := phonesState()
+		h := historyList()
+		if len(h) > 40 {
+			h = h[:40]
+		}
+		st["history"] = h
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(st)
+	}))
+	mux.HandleFunc("/api/phone", guard(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		var view *bool
+		if v := q.Get("view"); v != "" {
+			b := v == "1"
+			view = &b
+		}
+		if err := phoneChange(q.Get("id"), view, q.Get("remove") == "1"); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.Write([]byte("{}"))
+	}))
+	mux.HandleFunc("/api/ask", guard(func(w http.ResponseWriter, r *http.Request) {
+		setAsk(r.URL.Query().Get("on") == "1")
 		w.Write([]byte("{}"))
 	}))
 	mux.HandleFunc("/api/quit", guard(func(w http.ResponseWriter, r *http.Request) {

@@ -597,6 +597,12 @@ public class HostPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void volumeKeys(PluginCall call) {
+        MainActivity.volumeKeysToWeb = call.getBoolean("on", false);
+        call.resolve();
+    }
+
+    @PluginMethod
     public void status(PluginCall call) {
         Context ctx = getContext();
         JSObject res = new JSObject();

@@ -192,6 +192,146 @@ final class HostExtras {
         }
     }
 
+    /* ───────────────────────────── smooth video ───────────────────────────── */
+
+    /** Encodes the screen pictures as H.264 with the phone's video hardware, frame by frame, for live viewing. */
+    static final class VideoSender {
+        interface Sink { void frame(byte[] data, boolean key); }
+        final int w, h;
+        private final MediaCodec codec;
+        private final Surface input;
+        private final Thread drain;
+        private final Sink sink;
+        private volatile boolean stopping;
+        private byte[] config;
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        VideoSender(int srcW, int srcH, int maxW, int quality, Sink sink) throws Exception {
+            this.sink = sink;
+            int ow = Math.min(srcW, maxW) & ~1;
+            w = Math.max(16, ow);
+            h = Math.max(16, (srcH * w / Math.max(srcW, 1)) & ~1);
+            int base = quality <= 45 ? 1_200_000 : quality >= 70 ? 4_500_000 : 2_400_000;
+            MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            f.setInteger(MediaFormat.KEY_BIT_RATE, (int) (base * Math.max(0.5, (w * (double) h) / (720.0 * 1560.0))));
+            f.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
+            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
+            f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            f.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel41);
+            if (Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0);          // real time
+            if (Build.VERSION.SDK_INT >= 29) f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000);
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            try {
+                codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            } catch (Exception e) {                         // some encoders refuse the profile/level hints
+                f.setInteger(MediaFormat.KEY_PROFILE, 0);
+                f.setInteger(MediaFormat.KEY_LEVEL, 0);
+                codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            }
+            input = codec.createInputSurface();
+            codec.start();
+            drain = new Thread(this::drainLoop, "pcr-video");
+            drain.start();
+        }
+
+        /** Called with each new screen picture (visibleW excludes row padding). */
+        synchronized void frame(Bitmap bmp, int visibleW) {
+            if (stopping) return;
+            try {
+                Canvas c = Build.VERSION.SDK_INT >= 23 ? input.lockHardwareCanvas() : input.lockCanvas(null);
+                c.drawBitmap(bmp, new Rect(0, 0, visibleW, bmp.getHeight()), new Rect(0, 0, w, h), paint);
+                input.unlockCanvasAndPost(c);
+            } catch (Exception e) {
+                Log.w(TAG, "video frame", e);
+            }
+        }
+
+        void keyFrame() {
+            try {
+                android.os.Bundle b = new android.os.Bundle();
+                b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                codec.setParameters(b);
+            } catch (Exception ignored) {}
+        }
+
+        private void drainLoop() {
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (!stopping) {
+                int i;
+                try { i = codec.dequeueOutputBuffer(info, 100_000); } catch (Exception e) { return; }
+                if (i < 0) continue;
+                try {
+                    ByteBuffer out = codec.getOutputBuffer(i);
+                    if (out != null && info.size > 0) {
+                        byte[] b = new byte[info.size];
+                        out.position(info.offset);
+                        out.get(b);
+                        if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            config = b;                    // sequence headers: sent in front of every key frame
+                        } else {
+                            boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                            if (key && config != null) {
+                                byte[] k = new byte[config.length + b.length];
+                                System.arraycopy(config, 0, k, 0, config.length);
+                                System.arraycopy(b, 0, k, config.length, b.length);
+                                b = k;
+                            }
+                            sink.frame(b, key);
+                        }
+                    }
+                    codec.releaseOutputBuffer(i, false);
+                } catch (Exception e) {
+                    return;
+                }
+            }
+        }
+
+        void stop() {
+            synchronized (this) { stopping = true; }
+            try { drain.join(500); } catch (Exception ignored) {}
+            try { codec.stop(); } catch (Exception ignored) {}
+            try { codec.release(); } catch (Exception ignored) {}
+            try { input.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    /* ───────────────────────────── connection history ───────────────────────────── */
+
+    static synchronized void historyAdd(Context ctx, String name, String via, long at) {
+        try {
+            SharedPreferences p = ctx.getSharedPreferences("pcremote_host", Context.MODE_PRIVATE);
+            JSONArray a = new JSONArray(p.getString("history", "[]"));
+            a.put(new JSONObject().put("at", at).put("name", name).put("via", via).put("result", "allowed").put("secs", 0).put("live", true));
+            JSONArray keep = new JSONArray();
+            for (int i = Math.max(0, a.length() - 100); i < a.length(); i++) keep.put(a.get(i));
+            p.edit().putString("history", keep.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static synchronized void historyEnd(Context ctx, long at, long secs) {
+        try {
+            SharedPreferences p = ctx.getSharedPreferences("pcremote_host", Context.MODE_PRIVATE);
+            JSONArray a = new JSONArray(p.getString("history", "[]"));
+            for (int i = a.length() - 1; i >= 0; i--) {
+                JSONObject e = a.getJSONObject(i);
+                if (e.optLong("at") == at) { e.put("secs", secs); e.remove("live"); break; }
+            }
+            p.edit().putString("history", a.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static synchronized JSONArray history(Context ctx) {
+        try {
+            JSONArray a = new JSONArray(ctx.getSharedPreferences("pcremote_host", Context.MODE_PRIVATE).getString("history", "[]"));
+            JSONArray out = new JSONArray();
+            for (int i = a.length() - 1; i >= 0; i--) out.put(a.get(i));
+            return out;
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
     /* ───────────────────────────── sound ───────────────────────────── */
 
     interface PcmSink { void pcm(short[] buf, int n, int rate); }

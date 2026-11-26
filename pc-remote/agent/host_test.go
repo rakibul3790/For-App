@@ -249,6 +249,49 @@ func TestHost(t *testing.T) {
 	c.request(M{"t": "aud", "on": false}, nil)
 	key("home")
 
+	// 3.4: who connected, a small picture, and smooth video from the phone's encoder
+	if r := c.ask(M{"t": "hi", "client": "test-main-phone", "name": "Test main phone"}); r["ok"] != true {
+		t.Fatalf("hi: %v", r["err"])
+	}
+	conns := c.request(M{"t": "hist"}, nil)["items"].([]any)
+	if len(conns) == 0 || conns[0].(map[string]any)["name"] != "Test main phone" {
+		t.Errorf("connection history: %v", conns)
+	}
+	sn := c.request(M{"t": "snap", "w": 300}, nil)
+	t.Logf("snap: %vx%v, %d base64 chars", sn["w"], sn["h"], len(sn["jpg"].(string)))
+	vr := c.request(M{"t": "screen", "on": true, "maxW": 720, "q": 55, "codec": "h264"}, nil)
+	t.Logf("smooth video: %v", vr)
+	if vr["codec"] == "h264" {
+		frames, keys, size := 0, 0, 0
+		key("recents") // something moving on the screen
+		end := time.Now().Add(4 * time.Second)
+		for time.Now().Before(end) {
+			m, p := c.until(func(m M) bool { return m["t"] == "vf" })
+			if frames == 0 && m["key"] != true {
+				t.Fatal("the first video frame is not a key frame")
+			}
+			if m["key"] == true {
+				keys++
+				if !bytes.Contains(p[:min(len(p), 64)], []byte{0, 0, 1, 0x67}) && !bytes.Contains(p[:min(len(p), 64)], []byte{0, 0, 1, 0x27}) {
+					t.Errorf("key frame without sequence header: % x", p[:min(len(p), 16)])
+				}
+			}
+			frames++
+			size += len(p)
+			c.send(M{"t": "ack"}, nil)
+			if frames == 3 {
+				key("home")
+			}
+		}
+		t.Logf("smooth video: %d frames (%d key), %d KB", frames, keys, size/1024)
+		if frames < 2 {
+			t.Error("too few video frames")
+		}
+	} else {
+		t.Error("the phone did not start smooth video")
+	}
+	c.request(M{"t": "screen", "on": false}, nil)
+
 	// Reaching the phone through a PC's relay, as when it is on another network.
 	relay, rkeyHex := os.Getenv("PCR_RELAY"), os.Getenv("PCR_RELAY_KEY")
 	if relay == "" || rkeyHex == "" {

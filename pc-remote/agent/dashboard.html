@@ -36,6 +36,18 @@
   .switch input:checked + i { background:var(--accent); } .switch input:checked + i::after { left:21px; }
   ol { margin:0; padding-left:20px; color:var(--muted); } ol li { margin-bottom:8px; } ol b { color:var(--text); font-weight:600; }
   .note { color:var(--muted); font-size:13px; margin-top:24px; text-align:center; }
+  .ph { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+  .ph .ico { width:36px; height:36px; border-radius:11px; background:var(--soft); display:grid; place-items:center; flex:none; color:var(--muted); }
+  .ph .who { flex:1; min-width:0; } .ph .who b { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ph .who small { color:var(--muted); font-size:12.5px; }
+  .ph select { font:inherit; font-size:13.5px; color:var(--text); background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:6px 8px; }
+  .ph button { padding:6px 11px; font-size:13.5px; }
+  .empty { color:var(--muted); font-size:14px; margin:0; }
+  .hrow { display:grid; grid-template-columns: 1fr auto; gap:2px 12px; padding:10px 0; border-top:1px solid var(--line); font-size:14px; }
+  .hrow:first-child { border-top:0; padding-top:0; }
+  .hrow b { font-weight:600; } .hrow small { color:var(--muted); font-size:12.5px; }
+  .tag { font-size:12px; font-weight:600; padding:2px 8px; border-radius:20px; background:var(--soft); color:var(--muted); align-self:center; }
+  .tag.ok { color:var(--ok); } .tag.bad { color:#e5484d; } .tag.live { background:var(--ok); color:#fff; }
 </style>
 </head>
 <body>
@@ -60,6 +72,15 @@
         <div class="row"><span>Connected phones</span><span class="val" id="clients">…</span></div>
         <div class="row"><span>Start with Windows</span><label class="switch"><input type="checkbox" id="auto"><i></i></label></div>
         <div class="actions"><button id="newcode">Generate new code</button><button id="quit">Quit PC Remote</button></div>
+      </section>
+      <section class="card">
+        <h2>Phones allowed to connect</h2>
+        <div class="row"><span>Ask before a new phone connects</span><label class="switch"><input type="checkbox" id="ask"><i></i></label></div>
+        <div id="phones"></div>
+      </section>
+      <section class="card">
+        <h2>Recent connections</h2>
+        <div id="hist"><p class="empty">No connections yet</p></div>
       </section>
       <section class="card">
         <h2>How it works</h2>
@@ -95,7 +116,30 @@ async function refresh() {
 $('auto').onchange = (e) => post('/api/autostart?on=' + (e.target.checked ? 1 : 0));
 $('newcode').onclick = async () => { if (confirm('Phones paired with the old code will stop working. Continue?')) { await post('/api/newcode'); refresh(); } };
 $('quit').onclick = async () => { if (confirm('You will not be able to control this PC until PC Remote is started again. Quit?')) { await post('/api/quit'); setTimeout(refresh, 600); } };
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const when = (ms) => { const d = new Date(ms), now = new Date(); const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === now.toDateString() ? 'Today ' + t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + t; };
+const dur = (s) => s < 60 ? s + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
+const PHONE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M11 18.5h2"/></svg>';
+let phonesSig = '';
+async function refreshPhones() {
+  try {
+    const p = await (await fetch('/api/phones', { cache: 'no-store' })).json();
+    const sig = JSON.stringify(p);
+    if (sig === phonesSig) return;
+    phonesSig = sig;
+    $('ask').checked = p.ask;
+    $('phones').innerHTML = p.phones.length ? p.phones.map((x) => `<div class="ph"><span class="ico">${PHONE}</span><span class="who"><b>${esc(x.name)}</b><small>Last connected ${x.last ? when(x.last) : '—'}</small></span>
+      <select data-id="${esc(x.id)}"><option value="0"${x.view ? '' : ' selected'}>Full control</option><option value="1"${x.view ? ' selected' : ''}>View only</option></select>
+      <button data-rm="${esc(x.id)}">Remove</button></div>`).join('') : '<p class="empty" style="margin-top:10px">No phones yet. The first time a phone connects, this PC asks you to allow it.</p>';
+    for (const sel of document.querySelectorAll('#phones select')) sel.onchange = () => post('/api/phone?id=' + encodeURIComponent(sel.dataset.id) + '&view=' + sel.value).then(refreshPhones);
+    for (const b of document.querySelectorAll('#phones [data-rm]')) b.onclick = async () => { if (confirm('Remove this phone? It will have to be allowed again next time.')) { await post('/api/phone?id=' + encodeURIComponent(b.dataset.rm) + '&remove=1'); refreshPhones(); } };
+    const tag = (h) => h.live ? '<span class="tag live">Connected now</span>' : h.result === 'allowed' ? `<span class="tag ok">${dur(h.secs)}</span>` : h.result === 'view only' ? `<span class="tag">Viewed · ${dur(h.secs)}</span>` : `<span class="tag bad">${h.result === 'no answer' ? 'Not answered' : 'Denied'}</span>`;
+    $('hist').innerHTML = p.history.length ? p.history.map((h) => `<div class="hrow"><b>${esc(h.name)}</b>${tag(h)}<small>${when(h.at)} · over ${esc(h.via)}</small></div>`).join('') : '<p class="empty">No connections yet</p>';
+  } catch (e) {}
+}
+$('ask').onchange = (e) => { if (!e.target.checked && !confirm('Any phone that knows the pairing code will then connect without asking. Continue?')) { e.target.checked = true; return; } post('/api/ask?on=' + (e.target.checked ? 1 : 0)); };
 refresh(); setInterval(refresh, 2500);
+refreshPhones(); setInterval(refreshPhones, 3000);
 </script>
 </body>
 </html>

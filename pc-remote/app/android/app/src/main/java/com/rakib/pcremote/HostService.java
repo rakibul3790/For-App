@@ -310,7 +310,7 @@ public class HostService extends Service {
             img = r.acquireLatestImage();
             if (img == null) return;
             boolean watched = recorder != null;
-            for (Session s : sessions) if (s.streaming) { watched = true; break; }
+            for (Session s : sessions) if (s.streaming || s.video != null) { watched = true; break; }
             Image.Plane plane = img.getPlanes()[0];
             int rowPixels = plane.getRowStride() / plane.getPixelStride();
             int h = img.getHeight();
@@ -338,6 +338,7 @@ public class HostService extends Service {
             }
             HostExtras.Recorder rec = recorder;
             if (rec != null) rec.frame(bmp, img.getWidth());
+            for (Session s : sessions) { HostExtras.VideoSender v = s.video; if (v != null) v.frame(bmp, img.getWidth()); }
         } catch (Exception e) {
             Log.w(TAG, "frame failed", e);
         } finally {
@@ -591,7 +592,7 @@ public class HostService extends Service {
         @Override
         public void onMessage(String text) {
             if (session == null) {
-                if (text.contains("\"relay.open\"")) session = openSession(this);
+                if (text.contains("\"relay.open\"")) { session = openSession(this); session.via = "your PC"; }
             } else if (text.contains("\"relay.close\"")) {
                 close();                                   // one visit per connection: reconnect and wait again
             } else {
@@ -767,6 +768,10 @@ public class HostService extends Service {
         volatile java.util.concurrent.Future<String> downLabel;
         final ConcurrentHashMap<String, Upload> uploads = new ConcurrentHashMap<>();
         final ConcurrentHashMap<String, LinkedBlockingQueue<Boolean>> downloads = new ConcurrentHashMap<>();
+        volatile HostExtras.VideoSender video;      // smooth video (H.264) instead of pictures
+        volatile boolean videoSkipping;
+        String via = "Wi-Fi", clientName = "";
+        long histAt;
 
         Session(WebSocket ws) {
             this.ws = ws;
@@ -781,6 +786,8 @@ public class HostService extends Service {
             for (Upload u : uploads.values()) u.abort();
             uploads.clear();
             for (LinkedBlockingQueue<Boolean> q : downloads.values()) q.offer(false);
+            stopVideo();
+            if (histAt != 0) HostExtras.historyEnd(HostService.this, histAt, (System.currentTimeMillis() - histAt) / 1000);
             soundOff(this);
             if (recorderOwner == this && recorder != null) { HostExtras.Recorder r = recorder; recorder = null; r.abort(); }
             try { ws.close(); } catch (Exception ignored) {}
@@ -808,31 +815,107 @@ public class HostService extends Service {
             send(res, null);
         }
 
+        void stopVideo() {
+            HostExtras.VideoSender v = video;
+            video = null;
+            if (v != null) v.stop();
+        }
+
+        /** Starts H.264 frames; null when this phone cannot encode them (pictures are used then). */
+        JSONObject startVideo(int maxW, int q) {
+            if (Build.VERSION.SDK_INT < 23 || capW == 0) return null;
+            try {
+                inflight.set(0);
+                videoSkipping = false;
+                final int[] seq = {0};
+                HostExtras.VideoSender v = new HostExtras.VideoSender(capW, capH, maxW, q, (data, key) -> {
+                    if (inflight.get() >= 12) {
+                        if (SystemClock.elapsedRealtime() - lastAck > 4000) inflight.set(0);
+                        if (!videoSkipping) { videoSkipping = true; HostExtras.VideoSender cur = video; if (cur != null) cur.keyFrame(); }
+                    }
+                    if (videoSkipping) {
+                        if (!key || inflight.get() >= 4) return;
+                        videoSkipping = false;
+                    }
+                    try {
+                        HostExtras.VideoSender cur = video;
+                        if (cur == null) return;
+                        inflight.incrementAndGet();
+                        send(new JSONObject().put("t", "vf").put("seq", ++seq[0]).put("key", key).put("w", cur.w).put("h", cur.h)
+                            .put("sw", realW).put("sh", realH).put("cx", -1).put("cy", -1).put("display", 0), data);
+                    } catch (Exception ignored) {}
+                });
+                video = v;
+                lastAck = SystemClock.elapsedRealtime();
+                Bitmap now;
+                int nowW;
+                synchronized (frameLock) { now = latest; nowW = latestW; }
+                if (now != null) v.frame(now, nowW);               // start with the current screen
+                if (captureHandler != null) captureHandler.post(HostService.this::forceFrame);
+                return new JSONObject().put("codec", "h264").put("w", v.w).put("h", v.h).put("sw", realW).put("sh", realH);
+            } catch (Exception e) {
+                Log.w(TAG, "smooth video unavailable", e);
+                stopVideo();
+                return null;
+            }
+        }
+
         void dispatch(JSONObject m, byte[] payload) throws Exception {
             ControlService control = ControlService.instance;
             switch (m.optString("t")) {
+                case "hi":
+                    if (histAt == 0) {
+                        clientName = m.optString("name", "A phone");
+                        histAt = System.currentTimeMillis();
+                        HostExtras.historyAdd(HostService.this, clientName, via, histAt);
+                    }
+                    reply(m, new JSONObject().put("view", false), null);
+                    break;
+                case "hist":
+                    reply(m, new JSONObject().put("items", HostExtras.history(HostService.this)), null);
+                    break;
+                case "snap": {
+                    Bitmap now;
+                    int nowW;
+                    synchronized (frameLock) { now = latest; nowW = latestW; }
+                    if (now == null) { reply(m, null, "no picture"); break; }
+                    int w = Math.max(120, Math.min(800, m.optInt("w", 400)));
+                    int h = Math.max(2, now.getHeight() * w / Math.max(1, nowW));
+                    Bitmap sm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                    new android.graphics.Canvas(sm).drawBitmap(now, new android.graphics.Rect(0, 0, nowW, now.getHeight()), new android.graphics.Rect(0, 0, w, h), new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+                    ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                    sm.compress(Bitmap.CompressFormat.JPEG, 60, bo);
+                    sm.recycle();
+                    reply(m, new JSONObject().put("jpg", android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP)).put("w", w).put("h", h), null);
+                    break;
+                }
                 case "ping":
                     reply(m, new JSONObject().put("now", System.currentTimeMillis()), null);
                     break;
                 case "info":
                     JSONArray caps = new JSONArray().put("screen").put("touch").put("nav").put("text").put("clipset").put("files").put("relay").put("taplabel")
                         .put("shot").put("record").put("cliphist").put("recent").put("qa").put("refresh")
-                        .put("fsops").put("thumbs").put("share");
+                        .put("fsops").put("thumbs").put("share").put("hist").put("snap");
+                    if (Build.VERSION.SDK_INT >= 23) caps.put("h264");
                     if (HostExtras.soundAllowed(HostService.this)) caps.put("audio");
                     if (Build.VERSION.SDK_INT >= 26) caps.put("live");
-                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.3").put("caps", caps), null);
+                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.4").put("caps", caps), null);
                     break;
-                case "screen":
+                case "screen": {
                     streaming = false;
+                    stopVideo();
                     synchronized (frameLock) { frameLock.notifyAll(); }
+                    JSONObject res = new JSONObject().put("codec", "jpeg");
                     if (m.optBoolean("on")) {
                         int w = m.optInt("maxW", 720), q = m.optInt("q", 55);
                         maxW = w < 240 ? 720 : w;
                         quality = q < 20 || q > 95 ? 55 : q;
-                        startStream();
+                        JSONObject v = "h264".equals(m.optString("codec")) ? startVideo(maxW, quality) : null;
+                        if (v != null) res = v; else startStream();
                     }
-                    reply(m, null, null);
+                    reply(m, res, null);
                     break;
+                }
                 case "ack":
                     if (inflight.decrementAndGet() < 0) inflight.set(0);
                     lastAck = SystemClock.elapsedRealtime();

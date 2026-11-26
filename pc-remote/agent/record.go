@@ -149,21 +149,40 @@ func (c *countWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// ffmpegPath returns the recorder, fetching it first if needed (progress 0..100).
-func ffmpegPath(progress func(pct int)) (string, error) {
+// ffmpegLocal returns ffmpeg if it is already on this PC (never downloads).
+func ffmpegLocal() string {
 	if p := os.Getenv("PCR_FFMPEG"); p != "" {
-		return p, nil
+		return p
 	}
 	if p, err := exec.LookPath("ffmpeg"); err == nil && ffmpegBinaryName == "ffmpeg" {
-		return p, nil
+		return p
 	}
 	target := filepath.Join(dataDir(), ffmpegBinaryName)
 	if fi, err := os.Stat(target); err == nil && fi.Size() > 10<<20 {
-		return target, nil
+		return target
+	}
+	return ""
+}
+
+var ffmpegGetMu sync.Mutex
+
+// ffmpegPath returns the recorder, fetching it first if needed (progress 0..100).
+func ffmpegPath(progress func(pct int)) (string, error) {
+	if p := ffmpegLocal(); p != "" {
+		return p, nil
 	}
 	if ffmpegBinaryName == "ffmpeg" {
 		return "", errors.New("ffmpeg is not installed")
 	}
+	if progress == nil {
+		progress = func(int) {}
+	}
+	ffmpegGetMu.Lock() // one download at a time (recording and smooth video may both ask)
+	defer ffmpegGetMu.Unlock()
+	if p := ffmpegLocal(); p != "" {
+		return p, nil
+	}
+	target := filepath.Join(dataDir(), ffmpegBinaryName)
 	log.Printf("fetching ffmpeg…")
 	ra, err := newHTTPReaderAt(ffmpegZipURL)
 	if err != nil {

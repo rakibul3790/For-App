@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"crypto/hmac"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/jpeg"
 	"log"
 	"net/http"
 	"strings"
@@ -14,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/image/draw"
 )
 
 var upgrader = websocket.Upgrader{
@@ -34,10 +39,19 @@ type session struct {
 	once    sync.Once
 
 	stream  *streamer
+	video   *videoStream
 	upMu    sync.Mutex
 	uploads map[string]*upload
 	dlMu    sync.Mutex
 	dls     map[string]chan bool
+
+	admitted   bool
+	clientID   string
+	clientName string
+	viewOnly   atomic.Bool
+	started    time.Time
+	histAt     int64
+	laserOn    bool
 }
 
 var (
@@ -157,6 +171,19 @@ func serveSession(ws *websocket.Conn, ip, via string) {
 		if json.Unmarshal(plain[4:4+ml], &meta) != nil {
 			return
 		}
+		if !s.admitted { // the first message says who is connecting; a new phone must be allowed on the PC
+			s.admitted = true
+			if !s.admit(meta) {
+				s.reply(meta, nil, errors.New("not allowed"))
+				s.send(M{"t": "denied"}, nil)
+				time.Sleep(400 * time.Millisecond)
+				return
+			}
+			if str(meta, "t") == "hi" {
+				s.reply(meta, M{"view": s.viewOnly.Load()}, nil)
+				continue
+			}
+		}
 		s.dispatch(meta, plain[4+ml:])
 	}
 }
@@ -165,9 +192,11 @@ func (s *session) close() {
 	s.once.Do(func() {
 		close(s.done)
 		s.ws.Close()
-		if s.stream != nil {
-			s.stream.stop()
+		s.stopScreen()
+		if s.laserOn {
+			laserOff()
 		}
+		s.histClose()
 		penRelease(s)
 		releaseHeld(s)
 		s.audio(false)
@@ -232,25 +261,63 @@ func strs(m M, k string) []string {
 var inputMu sync.Mutex
 var lastInput atomic.Int64
 
+func (s *session) stopScreen() {
+	if s.stream != nil {
+		s.stream.stop()
+		s.stream = nil
+	}
+	if s.video != nil {
+		s.video.stop()
+		s.video = nil
+	}
+}
+
 func (s *session) dispatch(m M, payload []byte) {
+	if s.viewOnly.Load() && !viewOnlyOK[str(m, "t")] {
+		s.reply(m, nil, errors.New("view only"))
+		return
+	}
 	switch str(m, "t") {
+	case "hi":
+		s.reply(m, M{"view": s.viewOnly.Load()}, nil)
+	case "hist":
+		s.reply(m, M{"items": historyList()}, nil)
+	case "snap":
+		go s.snap(m)
+	case "laser":
+		s.laser(m)
+		s.reply(m, nil, nil)
 	case "ping":
 		s.reply(m, M{"now": time.Now().UnixMilli()}, nil)
 	case "info":
 		s.reply(m, M{"info": getSysInfo(), "version": version, "kind": deviceKind(), "caps": deviceCaps(), "wol": wolTargets()}, nil)
 
 	case "screen":
-		if s.stream != nil {
-			s.stream.stop()
-			s.stream = nil
+		s.stopScreen()
+		if !boolv(m, "on") {
+			s.reply(m, nil, nil)
+			return
 		}
-		if boolv(m, "on") {
-			s.stream = startStream(s, int(num(m, "display")), int(num(m, "maxW")), int(num(m, "q")))
+		display, maxW, q := int(num(m, "display")), int(num(m, "maxW")), int(num(m, "q"))
+		if str(m, "codec") == "h264" && hasCap("h264") {
+			if !ffmpegAvailable() {
+				s.ffmpegFetchInBackground() // smooth video from the next start; pictures meanwhile
+			} else if v, res, err := startVideo(s, display, maxW, q); err == nil {
+				s.video = v
+				s.reply(m, res, nil)
+				return
+			} else {
+				log.Printf("smooth video unavailable: %v", err)
+			}
 		}
-		s.reply(m, nil, nil)
+		s.stream = startStream(s, display, maxW, q)
+		s.reply(m, M{"codec": "jpeg"}, nil)
 	case "ack":
 		if s.stream != nil {
 			s.stream.ack()
+		}
+		if s.video != nil {
+			s.video.ack()
 		}
 
 	case "m":
@@ -422,4 +489,53 @@ func (s *session) mouse(m M) {
 	case "wheel":
 		mouseWheel(int(num(m, "dy")), int(num(m, "dx")))
 	}
+}
+
+func hasCap(c string) bool {
+	for _, x := range deviceCaps() {
+		if x == c {
+			return true
+		}
+	}
+	return false
+}
+
+// laser moves the presentation pointer (x, y are 0..1 on the chosen display).
+func (s *session) laser(m M) {
+	if str(m, "a") != "move" {
+		laserOff()
+		s.laserOn = false
+		return
+	}
+	ds := displays()
+	d := int(num(m, "display"))
+	if d < 0 || d >= len(ds) {
+		d = 0
+	}
+	if len(ds) == 0 {
+		return
+	}
+	b := ds[d]
+	s.laserOn = true
+	laserMove(b.X+int(num(m, "x")*float64(b.W)), b.Y+int(num(m, "y")*float64(b.H)))
+}
+
+// snap answers with a small picture of the screen (for the devices overview).
+func (s *session) snap(m M) {
+	img, err := capture(int(num(m, "display")))
+	if err != nil || img == nil {
+		s.reply(m, nil, errors.New("no picture"))
+		return
+	}
+	w := int(num(m, "w"))
+	if w < 120 || w > 800 {
+		w = 400
+	}
+	b := img.Bounds()
+	h := b.Dy() * w / max(b.Dx(), 1)
+	dst := image.NewRGBA(image.Rect(0, 0, w, max(h, 1)))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	var buf bytes.Buffer
+	jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 60})
+	s.reply(m, M{"jpg": base64.StdEncoding.EncodeToString(buf.Bytes()), "w": w, "h": h}, nil)
 }

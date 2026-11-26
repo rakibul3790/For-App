@@ -46,10 +46,10 @@ func deviceKind() string {
 }
 func deviceCaps() []string {
 	if fakePhone {
-		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record", "qa", "refresh", "fsops", "thumbs", "share"}
+		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record", "qa", "refresh", "fsops", "thumbs", "share", "snap"}
 	}
 	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink",
-		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh", "fsops", "thumbs", "pathqa", "share"}
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh", "fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap"}
 }
 
 // The stand-in "draws" pen strokes onto its test picture.
@@ -312,8 +312,9 @@ func explorerSelection() ([]string, error) {
 
 const ffmpegBinaryName = "ffmpeg"
 
-func grabArgs(x, y, w, h int) []string {
-	return []string{"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=30", w, h)}
+func grabArgs(x, y, w, h int) []string { return grabArgsFor(x, y, w, h, true) }
+func grabArgsFor(x, y, w, h int, mouse bool) []string {
+	return []string{"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=30", w, h)}
 }
 func ffmpegPrepare(string) {}
 

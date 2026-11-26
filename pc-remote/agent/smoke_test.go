@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -28,6 +29,7 @@ func TestSmoke(t *testing.T) {
 	tmp := t.TempDir()
 	os.Setenv("LOCALAPPDATA", tmp)
 	os.Setenv("PCR_DATA", tmp)
+	os.Setenv("PCR_APPROVE", "allow") // nobody is at the CI machine's screen to answer
 	platformInit()
 	cfg.load()
 	go clipWatch()
@@ -336,4 +338,86 @@ func TestSmoke(t *testing.T) {
 	if len(procs) == 0 {
 		t.Fatal("no processes listed")
 	}
+
+	// 3.4: smooth video (H.264) — needs ffmpeg, which the recording test fetched
+	if os.Getenv("PCR_TEST_RECORD") != "" {
+		r := c.request(M{"t": "screen", "on": true, "maxW": 1280, "q": 55, "display": 0, "codec": "h264"}, nil)
+		if r["codec"] != "h264" {
+			t.Fatalf("smooth video did not start: %v", r)
+		}
+		keys, frames, bytesIn := 0, 0, 0
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			m, p := c.until(func(m M) bool { return m["t"] == "vf" })
+			if frames == 0 && (m["key"] != true || !bytes.HasPrefix(p, []byte{0, 0, 0, 1, 9})) {
+				t.Fatalf("first video frame is not a key frame with a delimiter: key=%v % x", m["key"], p[:min(8, len(p))])
+			}
+			if m["key"] == true {
+				keys++
+			}
+			frames++
+			bytesIn += len(p)
+			c.send(M{"t": "ack"}, nil)
+		}
+		t.Logf("smooth video: %d frames (%d key) in 4 s, %d KB, %vx%v", frames, keys, bytesIn/1024, r["w"], r["h"])
+		if frames < 30 {
+			t.Fatalf("too few video frames: %d", frames)
+		}
+		c.request(M{"t": "screen", "on": false}, nil)
+	}
+
+	// 3.4: small picture for the devices overview
+	sn := c.request(M{"t": "snap", "w": 320}, nil)
+	if jb, err := base64.StdEncoding.DecodeString(sn["jpg"].(string)); err != nil || len(jb) < 500 {
+		t.Fatalf("snap: %v (%d bytes)", err, len(jb))
+	}
+
+	// 3.4: laser pointer
+	c.request(M{"t": "laser", "a": "move", "x": 0.5, "y": 0.5, "display": 0}, nil)
+	time.Sleep(300 * time.Millisecond)
+	if lx, ly, on := laserState(); !on || abs(lx-(ds[0].X+ds[0].W/2)) > 2 || abs(ly-(ds[0].Y+ds[0].H/2)) > 2 {
+		t.Fatalf("laser: %d,%d visible=%v", lx, ly, on)
+	}
+	c.request(M{"t": "laser", "a": "off"}, nil)
+
+	// 3.4: a new phone must be allowed; a denied one is turned away; view-only phones cannot control
+	os.Setenv("PCR_APPROVE", "no")
+	d := dial(t, url, code)
+	if r := d.ask(M{"t": "hi", "client": "phone-denied", "name": "Stranger"}); r["ok"] == true {
+		t.Fatal("a denied phone was let in")
+	}
+	d.ws.Close()
+	os.Setenv("PCR_APPROVE", "allow")
+	v := dial(t, url, code)
+	if r := v.ask(M{"t": "hi", "client": "phone-1", "name": "Test phone"}); r["ok"] != true {
+		t.Fatalf("an allowed phone was refused: %v", r["err"])
+	}
+	if err := phoneChange("phone-1", ptrBool(true), false); err != nil {
+		t.Fatal(err)
+	}
+	v.until(func(m M) bool { return m["t"] == "view" && m["on"] == true })
+	if r := v.ask(M{"t": "key", "k": "a"}); r["err"] != "view only" {
+		t.Fatalf("view-only phone could press a key: %v", r)
+	}
+	v.request(M{"t": "info"}, nil)
+	v.ws.Close()
+	os.Setenv("PCR_APPROVE", "no")
+	q := dial(t, url, code) // already allowed: no question
+	if r := q.ask(M{"t": "hi", "client": "phone-1", "name": "Test phone"}); r["ok"] != true || r["view"] != true {
+		t.Fatalf("a known phone was asked again or lost view-only: %v", r)
+	}
+	q.ws.Close()
+	os.Setenv("PCR_APPROVE", "allow")
+	time.Sleep(300 * time.Millisecond)
+	hist := c.request(M{"t": "hist"}, nil)["items"].([]any)
+	results := map[string]bool{}
+	for _, h := range hist {
+		results[h.(map[string]any)["result"].(string)] = true
+	}
+	if !results["denied"] || !results["view only"] || !results["allowed"] {
+		t.Fatalf("connection history incomplete: %v", results)
+	}
+	t.Logf("history: %d entries", len(hist))
 }
+
+func ptrBool(b bool) *bool { return &b }

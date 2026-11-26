@@ -46,6 +46,21 @@ public class MainActivity extends BridgeActivity {
         intent.setAction(Intent.ACTION_MAIN);               // handle it once only
     }
 
+    /** While the presentation remote is open, the volume keys change slides instead of the volume. */
+    static volatile boolean volumeKeysToWeb;
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        int k = e.getKeyCode();
+        if (volumeKeysToWeb && (k == android.view.KeyEvent.KEYCODE_VOLUME_UP || k == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                notifyWeb(k == android.view.KeyEvent.KEYCODE_VOLUME_UP ? "pcrVolUp" : "pcrVolDown");
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     private void notifyWeb(String event) {
         try {
             if (getBridge() != null) getBridge().triggerWindowJSEvent(event);
