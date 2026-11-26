@@ -1400,33 +1400,68 @@ const mimeOf = (name) => MIME[(name.split('.').pop() || '').toLowerCase()] || 'a
 
 /* Receives data sent in chunks (a screenshot, a file, a recording) and saves it into a folder
    (path may contain sub-folders). onBytes(n) reports progress. Returns {name, uri}. */
+/* Receiving data that arrives in pieces (dl.chunk). The listener is attached BEFORE the
+   request goes out and keeps every piece in order, so nothing is lost while the phone is
+   still busy creating the file. */
+async function openStream(c, req, timeout = 60000) {
+  const queue = [];
+  let wake = null, failed = null, head = null;
+  const poke = () => { if (wake) { const w = wake; wake = null; w(); } };
+  c.on('dl.chunk', (m, payload) => {
+    if (head && m.dl !== head.dl) return;
+    queue.push([m, payload.slice()]);
+    poke();
+  });
+  const prevClose = c.onclose;
+  c.onclose = () => { failed = new Error('disconnected'); poke(); prevClose && prevClose(); };
+  const finish = () => { c.on('dl.chunk', null); if (c.onclose !== prevClose && !failed) c.onclose = prevClose; };
+  try { head = await c.request(req, null, timeout); } catch (e) { finish(); throw e; }
+  for (let i = queue.length - 1; i >= 0; i--) if (queue[i][0].dl !== head.dl) queue.splice(i, 1);
+  return {
+    head,
+    // the next piece: { last, data } — waits for it if needed
+    async next() {
+      for (;;) {
+        if (failed) throw failed;
+        if (queue.length) {
+          const [m, data] = queue.shift();
+          if (m.dl !== head.dl) continue;
+          if (m.err) throw new Error(m.err);
+          return { last: !!m.last, data };
+        }
+        await new Promise((r) => { wake = r; setTimeout(r, 65000); });
+        if (!queue.length && !failed) throw new Error('timeout');
+      }
+    },
+    ack() { c.send({ t: 'dl.ack', dl: head.dl }); },
+    cancel() { c.send({ t: 'dl.ack', dl: head.dl, cancel: true }); },
+    close: finish,
+  };
+}
+
 async function receiveTo(req, { folder, path, onBytes, timeout = 60000 } = {}) {
   const c = conn;
   if (!c) throw new Error('disconnected');
-  const head = await c.request(req, null, timeout);
-  const name = path || head.name;
+  const st = await openStream(c, req, timeout);
+  const name = path || st.head.name;
   const H = HostP();
-  let fid = null, parts = [];
-  if (H && folder && !folder.browser) fid = (await H.fileOpen({ uri: folder.uri, path: name, mime: mimeOf(name) })).id;
-  let ok = false;
+  let fid = null, ok = false, written = 0;
+  const parts = [];
   try {
-    await new Promise((resolve, reject) => {
-      const prevClose = c.onclose;
-      c.onclose = () => { reject(new Error('disconnected')); prevClose && prevClose(); };
-      c.on('dl.chunk', async (m, payload) => {
-        if (m.dl !== head.dl) return;
-        try {
-          if (m.err) throw new Error(m.err);
-          if (xferCancelled) { c.send({ t: 'dl.ack', dl: head.dl, cancel: true }); throw new Error('cancelled'); }
-          if (fid) await H.fileWrite({ id: fid, data: b64(payload) }); else parts.push(payload.slice());
-          onBytes && onBytes(payload.byteLength, head.size);
-          if (m.last) resolve(); else c.send({ t: 'dl.ack', dl: head.dl });
-        } catch (e) { reject(e); }
-      });
-    });
+    if (H && folder && !folder.browser) fid = (await H.fileOpen({ uri: folder.uri, path: name, mime: mimeOf(name) })).id;
+    for (;;) {
+      if (xferCancelled) { st.cancel(); throw new Error('cancelled'); }
+      const { last, data } = await st.next();
+      if (fid) await H.fileWrite({ id: fid, data: b64(data) }); else parts.push(data);
+      written += data.byteLength;
+      onBytes && onBytes(data.byteLength, st.head.size);
+      if (last) break;
+      st.ack();
+    }
+    if (written !== st.head.size) throw new Error('incomplete');
     ok = true;
   } finally {
-    c.on('dl.chunk', null);
+    st.close();
     if (fid) await H.fileClose({ id: fid, keep: ok }).catch(() => {});
   }
   if (!fid) {
@@ -1436,20 +1471,19 @@ async function receiveTo(req, { folder, path, onBytes, timeout = 60000 } = {}) {
     a.href = URL.createObjectURL(blob); a.download = name.split('/').pop(); a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 15000);
   }
-  return { name };
+  return { name, size: written };
 }
 async function receiveBytes(req) {
+  const st = await openStream(conn, req);
   const parts = [];
-  const c = conn;
-  const head = await c.request(req, null, 60000);
-  await new Promise((resolve, reject) => {
-    c.on('dl.chunk', (m, payload) => {
-      if (m.dl !== head.dl) return;
-      if (m.err) { reject(new Error(m.err)); return; }
-      parts.push(payload.slice());
-      if (m.last) resolve(); else c.send({ t: 'dl.ack', dl: head.dl });
-    });
-  }).finally(() => c.on('dl.chunk', null));
+  try {
+    for (;;) {
+      const { last, data } = await st.next();
+      parts.push(data);
+      if (last) break;
+      st.ack();
+    }
+  } finally { st.close(); }
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of parts) { out.set(p, o); o += p.length; }
@@ -2217,9 +2251,10 @@ async function askDownload(f) {
   if (!native() && f.size > 300 * 1048576) { toast('Files over 300 MB need the installed app'); return; }
   xferBusy = true; xferCancelled = false;
   const c = conn, FS = plugin('Filesystem');
-  let target = null, parts = [], got = 0, first = true;
+  let target = null, parts = [], got = 0, first = true, st = null;
   try {
-    const head = await rq({ t: 'dl', path: f.path });
+    st = await openStream(c, { t: 'dl', path: f.path });
+    const head = st.head;
     xferShow(f.name, 0, head.size);
     if (FS) {
       for (const directory of ['DOCUMENTS', 'DATA']) {      // public Documents first, app storage otherwise
@@ -2227,22 +2262,16 @@ async function askDownload(f) {
       }
       if (!target) throw new Error('storage');
     }
-    await new Promise((resolve, reject) => {
-      c.on('dl.chunk', async (m, payload) => {
-        if (m.dl !== head.dl) return;
-        try {
-          if (m.err) throw new Error(m.err);
-          if (xferCancelled) { c.send({ t: 'dl.ack', dl: head.dl, cancel: true }); throw new Error('cancelled'); }
-          if (FS) { if (first) await FS.writeFile({ ...target, data: b64(payload) }); else await FS.appendFile({ ...target, data: b64(payload) }); first = false; }
-          else parts.push(payload.slice());
-          got += payload.byteLength;
-          xferShow(f.name, got, head.size);
-          if (m.last) resolve(); else c.send({ t: 'dl.ack', dl: head.dl });
-        } catch (e) { reject(e); }
-      });
-      const prevClose = c.onclose;
-      c.onclose = () => { reject(new Error('disconnected')); prevClose && prevClose(); };
-    });
+    for (;;) {
+      if (xferCancelled) { st.cancel(); throw new Error('cancelled'); }
+      const { last, data } = await st.next();
+      if (FS) { if (first) await FS.writeFile({ ...target, data: b64(data) }); else await FS.appendFile({ ...target, data: b64(data) }); first = false; }
+      else parts.push(data);
+      got += data.byteLength;
+      xferShow(f.name, got, head.size);
+      if (last) break;
+      st.ack();
+    }
     if (FS) {
       const where = target.directory === 'DOCUMENTS' ? 'Saved to Documents/PCRemote' : 'Saved inside the app';
       if (await sheet({ title: 'Download complete', text: `${f.name}\n${where}`, ok: 'Open or share', cancel: 'Done' })) {
@@ -2257,7 +2286,7 @@ async function askDownload(f) {
   } catch (e) {
     if (target && FS) FS.deleteFile(target).catch(() => {});
     toast(e.message === 'cancelled' ? 'Cancelled' : e.message === 'storage' ? 'No permission to save on this phone' : e.message === 'no file access' ? 'Turn on file access on that phone first' : 'Download failed');
-  } finally { c.on('dl.chunk', null); xferBusy = false; $('xfer').hidden = true; }
+  } finally { if (st) st.close(); xferBusy = false; $('xfer').hidden = true; }
 }
 $('upBtn').onclick = () => $('upInput').click();
 $('upInput').onchange = async (e) => {
