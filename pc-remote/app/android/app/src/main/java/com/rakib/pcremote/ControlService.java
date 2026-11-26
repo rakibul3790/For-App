@@ -81,9 +81,22 @@ public class ControlService extends AccessibilityService {
 
     /** The app in front, and the page address when it is a browser. */
     org.json.JSONObject front() throws Exception {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = null;
+        List<AccessibilityWindowInfo> windows = getWindows();
+        if (windows != null) {
+            for (AccessibilityWindowInfo w : windows) {        // the app window that has the focus…
+                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isActive() || w.isFocused()) && w.getRoot() != null) { root = w.getRoot(); break; }
+            }
+            if (root == null) {
+                for (AccessibilityWindowInfo w : windows) {    // …or else the top-most app window
+                    if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && w.getRoot() != null) { root = w.getRoot(); break; }
+                }
+            }
+        }
+        if (root == null) root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null) return null;
         String pkg = root.getPackageName().toString();
+        android.util.Log.i(HostService.TAG, "in front: " + pkg);
         if (pkg.equals(getPackageName()) || pkg.contains("launcher") || pkg.equals("com.android.systemui")) return null;
         String[] bars = {":id/url_bar", ":id/mozac_browser_toolbar_url_view", ":id/location_bar_edit_text", ":id/url_field", ":id/search_box_text"};
         for (String bar : bars) {
