@@ -49,7 +49,7 @@ func deviceCaps() []string {
 		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record", "qa", "refresh", "fsops", "thumbs", "share", "snap"}
 	}
 	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink",
-		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh", "fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap"}
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh", "fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap", "tabinfo", "canvas"}
 }
 
 // The stand-in "draws" pen strokes onto its test picture.
@@ -128,11 +128,18 @@ func displays() []displayInfo {
 	if fakePhone {
 		return []displayInfo{{Index: 0, W: 1080, H: 2340}}
 	}
+	if os.Getenv("PCR_DISPLAYS") == "2" { // test stand-in with two monitors side by side
+		return []displayInfo{{Index: 0, W: 1920, H: 1080}, {Index: 1, X: 1920, W: 1920, H: 1080}}
+	}
 	return []displayInfo{{Index: 0, W: 1920, H: 1080}}
 }
 
 func capture(display int) (*image.RGBA, error) {
-	W, H := displays()[0].W, displays()[0].H
+	ds := displays()
+	if display < 0 || display >= len(ds) {
+		display = 0
+	}
+	W, H, ox := ds[display].W, ds[display].H, ds[display].X
 	img := image.NewRGBA(image.Rect(0, 0, W, H))
 	t := int(time.Now().UnixMilli() / 100)
 	for y := 0; y < H; y++ {
@@ -159,17 +166,23 @@ func capture(display int) (*image.RGBA, error) {
 		box(380, 2290, 320, 12, color.RGBA{255, 255, 255, 220})  // gesture bar
 		box(420+(t%30)*6, 200, 60, 60, color.RGBA{255, 255, 255, 230})
 	} else {
-		box(0, H-40, W, 40, color.RGBA{24, 28, 40, 255})                 // "taskbar"
-		box(200, 150, 900, 560, color.RGBA{245, 246, 248, 255})          // "window"
-		box(200, 150, 900, 44, color.RGBA{52, 96, 220, 255})             // title bar
+		box(0, H-40, W, 40, color.RGBA{24, 28, 40, 255})        // "taskbar"
+		box(200, 150, 900, 560, color.RGBA{245, 246, 248, 255}) // "window"
+		box(200, 150, 900, 44, color.RGBA{52, 96, 220, 255})    // title bar
+		if display == 1 {                                       // "Illustrator" on the second monitor: a white artboard
+			box(0, 0, W, H-40, color.RGBA{50, 50, 54, 255})
+			box(0, 0, W, 56, color.RGBA{38, 38, 40, 255})
+			box(0, 56, 60, H-96, color.RGBA{44, 44, 47, 255})
+			box(460, 160, 1000, 760, color.RGBA{255, 255, 255, 255})
+		}
 		box(1300+(t%40)*8, 300, 120, 120, color.RGBA{255, 170, 60, 255}) // moving block
 	}
 	fake.Lock()
 	for _, p := range fake.clicks {
-		box(p.X-10, p.Y-10, 20, 20, color.RGBA{230, 50, 80, 255})
+		box(p.X-ox-10, p.Y-10, 20, 20, color.RGBA{230, 50, 80, 255})
 	}
 	for _, p := range fake.ink {
-		box(p[0]-p[2]/2, p[1]-p[2]/2, p[2], p[2], color.RGBA{20, 20, 24, 255})
+		box(p[0]-ox-p[2]/2, p[1]-p[2]/2, p[2], p[2], color.RGBA{20, 20, 24, 255})
 	}
 	n := len(fake.typed)
 	fake.Unlock()
@@ -380,3 +393,8 @@ func knownDir(name string) string {
 	return d
 }
 func platformThumb(path string, size int) image.Image { return nil }
+
+// foregroundInfo (stand-in): the window in front is on the first monitor.
+func foregroundInfo() (display int, app, title string) {
+	return len(displays()) - 1, "illustrator.exe", "Untitled-1 @ 66% (RGB/Preview)"
+}

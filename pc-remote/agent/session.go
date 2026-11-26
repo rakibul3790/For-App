@@ -52,6 +52,7 @@ type session struct {
 	started    time.Time
 	histAt     int64
 	laserOn    bool
+	panning    bool
 }
 
 var (
@@ -197,6 +198,9 @@ func (s *session) close() {
 			laserOff()
 		}
 		s.histClose()
+		inputMu.Lock()
+		s.panEnd()
+		inputMu.Unlock()
 		penRelease(s)
 		releaseHeld(s)
 		s.audio(false)
@@ -339,6 +343,12 @@ func (s *session) dispatch(m M, payload []byte) {
 		inputMu.Lock()
 		s.penInput(m)
 		inputMu.Unlock()
+	case "tg":
+		inputMu.Lock()
+		s.canvasGesture(m)
+		inputMu.Unlock()
+	case "tab.info":
+		s.tabletInfo(m)
 	case "kd":
 		inputMu.Lock()
 		s.holdKey(str(m, "k"), boolv(m, "down"))

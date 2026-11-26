@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"sync"
 	"time"
 )
@@ -26,6 +27,7 @@ var pen struct {
 	stamp   time.Time // last injection
 	seen    time.Time // last message from the phone
 	owner   *session
+	failed  bool // Windows refused pen input: strokes go as mouse until the tablet is opened again
 }
 
 func init() { go penKeepAlive() }
@@ -71,7 +73,7 @@ func (s *session) penInput(m M) {
 		pts = []penPoint{pen.last}
 	}
 	if !pen.down { // the kind of stroke is fixed when it starts
-		pen.ink = boolv(m, "ink") && penAvailable()
+		pen.ink = boolv(m, "ink") && !pen.failed && penAvailable()
 		pen.eraser, pen.barrel = boolv(m, "er"), boolv(m, "barrel")
 	}
 	for i, p := range pts {
@@ -90,9 +92,10 @@ func penApply(a string, p penPoint) {
 		if pen.down {
 			penApply("up", p)
 		}
-		if pen.ink {
-			penInject(penHover, p, pen.eraser, pen.barrel)
-		} else {
+		if pen.ink && !penInject(penHover, p, pen.eraser, pen.barrel) {
+			penFallback()
+		}
+		if !pen.ink {
 			mouseMove(p.x, p.y)
 		}
 		pen.inRange = true
@@ -104,8 +107,11 @@ func penApply(a string, p penPoint) {
 			if !pen.inRange {
 				penInject(penHover, p, pen.eraser, pen.barrel)
 			}
-			penInject(penDown, p, pen.eraser, pen.barrel)
-		} else {
+			if !penInject(penDown, p, pen.eraser, pen.barrel) {
+				penFallback()
+			}
+		}
+		if !pen.ink {
 			mouseMove(p.x, p.y)
 			mouseButton("l", true)
 		}
@@ -141,6 +147,80 @@ func penApply(a string, p penPoint) {
 	}
 	pen.last = p
 	pen.stamp = time.Now()
+}
+
+// penFallback switches to mouse strokes when Windows does not accept the
+// injected pen (callers hold pen.Mutex) and tells the phone.
+func penFallback() {
+	pen.ink, pen.failed, pen.inRange = false, true, false
+	log.Printf("pen input was refused by Windows; drawing with the mouse instead")
+	if o := pen.owner; o != nil {
+		go o.send(M{"t": "pen.mode", "ink": false}, nil)
+	}
+}
+
+// tabletInfo answers which monitor the program in front is on (the tablet follows it).
+func (s *session) tabletInfo(m M) {
+	pen.Lock()
+	pen.failed = false // a fresh start: try pen input again
+	pen.Unlock()
+	d, app, title := foregroundInfo()
+	s.reply(m, M{"display": d, "app": app, "title": title, "displays": len(displays()), "ink": penAvailable()}, nil)
+}
+
+// canvasGesture: two fingers move or zoom the drawing program's canvas, as on a
+// real tablet — Space + drag pans (the Hand tool), Alt/Ctrl + wheel zooms at the fingers.
+func (s *session) canvasGesture(m M) {
+	ds := displays()
+	if len(ds) == 0 {
+		return
+	}
+	d := int(num(m, "display"))
+	if d < 0 || d >= len(ds) {
+		d = 0
+	}
+	b := ds[d]
+	x, y := b.X+int(clamp01(num(m, "x"))*float64(b.W-1)), b.Y+int(clamp01(num(m, "y"))*float64(b.H-1))
+	lastInput.Store(time.Now().UnixMilli())
+	switch str(m, "a") {
+	case "pan.start":
+		if s.panning {
+			return
+		}
+		s.holdKey("space", true)
+		time.Sleep(15 * time.Millisecond)
+		mouseMove(x, y)
+		mouseButton("l", true)
+		s.panning = true
+	case "pan.move":
+		if s.panning {
+			mouseMove(x, y)
+		}
+	case "pan.end":
+		s.panEnd()
+	case "zoom":
+		mod := str(m, "mod")
+		if mod != "ctrl" {
+			mod = "alt"
+		}
+		steps := int(num(m, "steps"))
+		if steps == 0 {
+			return
+		}
+		mouseMove(x, y)
+		keyHold(mod, true)
+		mouseWheel(steps*120, 0)
+		keyHold(mod, false)
+	}
+}
+
+func (s *session) panEnd() {
+	if !s.panning {
+		return
+	}
+	s.panning = false
+	mouseButton("l", false)
+	s.holdKey("space", false)
 }
 
 // penRelease lifts the pen if this session left it down (connection lost mid-stroke).

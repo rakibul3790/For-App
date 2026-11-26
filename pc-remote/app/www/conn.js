@@ -88,7 +88,7 @@ function nonceBytes(dir, ctr) {
 }
 
 // Messages that control the other device (dropped while in view-only mode).
-const INPUT_TYPES = new Set(['m', 'key', 'g', 'gs', 'pen', 'kd', 'text', 'laser', 'power', 'refresh', 'clip.set', 'clip.use', 'clip.paste', 'qa.run']);
+const INPUT_TYPES = new Set(['m', 'key', 'g', 'gs', 'pen', 'kd', 'text', 'laser', 'tg', 'power', 'refresh', 'clip.set', 'clip.use', 'clip.paste', 'qa.run']);
 
 export class Conn {
   constructor(ws, key, via, url, pcName) {

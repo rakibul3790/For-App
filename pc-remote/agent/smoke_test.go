@@ -372,6 +372,21 @@ func TestSmoke(t *testing.T) {
 		t.Fatalf("snap: %v (%d bytes)", err, len(jb))
 	}
 
+	// 3.5: the drawing tablet finds the monitor of the program in front; two-finger canvas gestures
+	ti := c.request(M{"t": "tab.info"}, nil)
+	t.Logf("tablet info: display=%v app=%v title=%v displays=%v ink=%v", ti["display"], ti["app"], ti["title"], ti["displays"], ti["ink"])
+	if n, _ := ti["displays"].(float64); int(n) != len(ds) {
+		t.Fatalf("tablet info counts %v monitors, expected %d", ti["displays"], len(ds))
+	}
+	c.send(M{"t": "tg", "a": "pan.start", "x": 0.5, "y": 0.5, "display": 0}, nil)
+	c.send(M{"t": "tg", "a": "pan.move", "x": 0.55, "y": 0.5, "display": 0}, nil)
+	c.send(M{"t": "tg", "a": "pan.end", "x": 0.6, "y": 0.5, "display": 0}, nil)
+	c.send(M{"t": "tg", "a": "zoom", "x": 0.5, "y": 0.5, "display": 0, "steps": 1}, nil)
+	c.request(M{"t": "ping"}, nil)
+	if px, py := cursorPos(); abs(px-(ds[0].X+int(0.5*float64(ds[0].W-1)))) > 2 || abs(py-(ds[0].Y+int(0.5*float64(ds[0].H-1)))) > 2 {
+		t.Errorf("canvas gesture: pointer at %d,%d", px, py)
+	}
+
 	// 3.4: laser pointer
 	c.request(M{"t": "laser", "a": "move", "x": 0.5, "y": 0.5, "display": 0}, nil)
 	time.Sleep(300 * time.Millisecond)

@@ -641,3 +641,19 @@ select { background: var(--surface-2); border: 0; box-shadow: inset 0 0 0 1px va
 .dbtns button.open { flex: 1.6; background: var(--solid); color: var(--on-solid); font-weight: 600; font-size: 13.5px; }
 .dbtns button svg.i { width: 18px; height: 18px; }
 .dbtns button:disabled { opacity: .4; }
+
+/* ───────── 3.5: tablet rail extras, drag-to-reorder list ───────── */
+.rail button.mon { color: #f4f5f7; background: rgba(255, 255, 255, .08); }
+.rail button.input { color: #f4f5f7; }
+.rail button.warn { color: var(--warn); box-shadow: inset 0 0 0 1.5px var(--warn); }
+.drag-list { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.drow { position: relative; background: var(--bg-2, var(--surface)); transition: transform .22s var(--ease), box-shadow .2s, background .2s; }
+.drag-list.dragging .drow { transition: transform .2s var(--ease); }
+.drow.lifted { z-index: 2; transition: none !important; background: var(--surface-2); box-shadow: 0 14px 34px rgba(0, 0, 0, .35), inset 0 0 0 1px var(--line-2); scale: 1.02; }
+.drow.dropped { animation: drop .35s var(--spring); }
+@keyframes drop { 40% { scale: 1.03; } }
+.drow .grip { width: 34px; height: 40px; margin: -6px -4px -6px -8px; flex: none; display: grid; place-items: center; color: var(--text-3); touch-action: none; cursor: grab; border-radius: 10px; }
+.drow .grip:active, .drow.lifted .grip { color: var(--accent); cursor: grabbing; }
+.drow .grip svg.i { width: 20px; height: 20px; stroke-width: 2.2; }
+.drow > span:nth-child(2) { flex: none; }
+.drow > span:nth-child(3) { flex: 1; min-width: 0; }

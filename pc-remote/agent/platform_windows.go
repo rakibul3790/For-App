@@ -68,7 +68,7 @@ func deviceKind() string { return "pc" }
 func deviceCaps() []string {
 	caps := []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet",
 		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh",
-		"fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap"}
+		"fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap", "tabinfo", "canvas"}
 	if penAvailable() {
 		caps = append(caps, "ink")
 	}

@@ -21,7 +21,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-const version = "3.4.0"
+const version = "3.5.0"
 
 type config struct {
 	Code   string `json:"code"`
