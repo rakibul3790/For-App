@@ -286,6 +286,7 @@ func (s *session) recordStart(m M) error {
 	}
 	args = append(args, "-movflags", "+faststart", rc.path)
 
+	log.Printf("recording: %s %s", bin, strings.Join(args, " "))
 	cmd := exec.Command(bin, args...)
 	childAttrs(cmd)
 	stdin, err := cmd.StdinPipe()

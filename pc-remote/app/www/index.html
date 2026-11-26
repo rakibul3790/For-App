@@ -181,6 +181,10 @@
     <div id="ripples"></div>
     <div id="scrLoading" class="scr-loading"><div class="spin"></div><p>Getting the screen…</p></div>
     <div id="hint" class="hint" hidden></div>
+    <div id="areaSel" class="area" hidden>
+      <div id="areaBox" class="area-box"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><b id="areaSize"></b></div>
+      <div class="area-bar"><button id="areaCancel" class="btn" type="button">Cancel</button><button id="areaOk" class="btn primary" type="button">Save</button></div>
+    </div>
     <button id="fsExit" class="fs-exit" type="button" aria-label="Show controls" hidden><span data-i="collapse"></span></button>
   </div>
   </div>
@@ -198,19 +202,27 @@
     </div>
   </div>
   <nav id="scrBar" class="scr-bar">
-    <button id="scrBack" type="button" aria-label="Leave screen"><span data-i="x"></span></button>
+    <button id="scrBack" class="fixed" type="button" aria-label="Leave screen"><span data-i="x"></span></button>
     <span class="scr-sep"></span>
-    <!-- PC tools -->
-    <button id="kbBtn" type="button" aria-label="Keyboard"><span data-i="kb"></span></button>
-    <button id="keysBtn" data-pc type="button" aria-label="Special keys"><span data-i="keys"></span></button>
-    <button id="modeBtn" data-pc type="button" aria-label="Touch mode"><span data-i="touch"></span></button>
-    <button id="rclickBtn" data-pc type="button" aria-label="Right click"><span data-i="rclick"></span></button>
-    <button id="monBtn" data-pc type="button" aria-label="Next monitor" hidden><span data-i="monitors"></span></button>
-    <!-- Android tools -->
-    <button data-nav="back" data-android type="button" aria-label="Back"><span data-i="nav-back"></span></button>
-    <button data-nav="home" data-android type="button" aria-label="Home"><span data-i="nav-home"></span></button>
-    <button data-nav="recents" data-android type="button" aria-label="Recent apps"><span data-i="nav-recents"></span></button>
-    <button id="moreBtn" type="button" aria-label="More"><span data-i="dots"></span></button>
+    <div id="toolsRow" class="tools-row">
+      <button id="kbBtn" data-tool="kb" type="button"><span data-i="kb"></span><small>Keyboard</small></button>
+      <button id="keysBtn" data-tool="keys" type="button"><span data-i="keys"></span><small>Keys</small></button>
+      <button id="modeBtn" data-tool="mode" type="button"><span data-i="touch"></span><small>Mode</small></button>
+      <button id="rclickBtn" data-tool="rclick" type="button"><span data-i="rclick"></span><small>Right click</small></button>
+      <button data-nav="back" data-tool="back" type="button"><span data-i="nav-back"></span><small>Back</small></button>
+      <button data-nav="home" data-tool="home" type="button"><span data-i="nav-home"></span><small>Home</small></button>
+      <button data-nav="recents" data-tool="recents" type="button"><span data-i="nav-recents"></span><small>Recents</small></button>
+      <button id="soundBtn" data-tool="sound" type="button"><span data-i="speaker"></span><small>Sound</small></button>
+      <button id="shotBtn" data-tool="shot" type="button"><span data-i="camera"></span><small>Screenshot</small></button>
+      <button id="recBtn" data-tool="rec" type="button"><span data-i="record"></span><small>Record</small></button>
+      <button id="saveBtn" data-tool="save" type="button"><span data-i="download"></span><small>Save</small></button>
+      <button id="addQaBtn" data-tool="addqa" type="button"><span data-i="bolt"></span><small>Add action</small></button>
+      <button id="rotateBtn" data-tool="rotate" type="button"><span data-i="rotate"></span><small>Rotate</small></button>
+      <button id="monBtn" data-tool="mon" type="button"><span data-i="monitors"></span><small>Monitor</small></button>
+      <button id="clipBtn" data-tool="clip" type="button"><span data-i="clip"></span><small>Clipboard</small></button>
+      <button id="refreshBtn" data-tool="refresh" type="button"><span data-i="restart"></span><small>Refresh</small></button>
+    </div>
+    <button id="moreBtn" class="fixed" type="button" aria-label="More"><span data-i="dots"></span></button>
   </nav>
   <textarea id="kb" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Type on the remote device"></textarea>
 </section>
@@ -226,13 +238,27 @@
 
 <!-- ═════════ Clipboard ═════════ -->
 <section id="v-clip" class="view page" hidden>
-  <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Clipboard</h2><span class="ib-sp"></span></header>
+  <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Clipboard</h2>
+    <button id="clipMenu" class="ib" type="button" aria-label="Clipboard options"><span data-i="dots"></span></button></header>
+  <div id="clipBar" class="clip-bar" hidden>
+    <button id="cbCopy" type="button"><span data-i="copy"></span>Copy</button>
+    <button id="cbPaste" type="button"><span data-i="paste"></span><em>Paste on PC</em></button>
+    <button id="cbSave" type="button"><span data-i="download"></span>Save</button>
+    <button id="cbDel" type="button"><span data-i="trash"></span>Delete</button>
+    <button id="cbClose" class="x" type="button" aria-label="Close"><span data-i="x"></span></button>
+  </div>
   <div class="scroll pad">
-    <h4 class="first">On the device</h4>
-    <div id="clipPc" class="clip-box dim">…</div>
-    <div class="row2"><button id="clipRefresh" class="btn" type="button">Refresh</button><button id="clipCopy" class="btn primary" type="button">Copy to this phone</button></div>
+    <div id="clipHistSec">
+      <h4 class="first">Copied on the device</h4>
+      <div id="clipList" class="clip-list"></div>
+    </div>
+    <div id="clipOldSec" hidden>
+      <h4 class="first">On the device</h4>
+      <div id="clipPc" class="clip-box dim">…</div>
+      <div class="row2"><button id="clipRefresh" class="btn" type="button">Refresh</button><button id="clipCopy" class="btn primary" type="button">Copy to this phone</button></div>
+    </div>
     <h4>Send to the device</h4>
-    <textarea id="clipText" class="ta" rows="5" placeholder="Type or paste text here…"></textarea>
+    <textarea id="clipText" class="ta" rows="4" placeholder="Type or paste text here…"></textarea>
     <button id="clipSend" class="btn primary" type="button">Send to its clipboard</button>
   </div>
 </section>
@@ -275,6 +301,11 @@ Each command may run for up to 30 seconds.</span>
       <button data-accent="rose" type="button" aria-label="Rose" style="--c:#ff6b9d"></button>
     </div>
 
+    <h4>Saving</h4>
+    <div class="group">
+      <button id="setFolder" class="g-row" type="button"><span><b>Save folder</b><small id="setFolderName">Not chosen yet — asked the first time</small></span><span class="chev" data-i="chev"></span></button>
+    </div>
+
     <h4>Screen</h4>
     <div class="group">
       <div class="g-row"><span><b>Picture quality</b><small>Lower is faster and uses less data</small></span>
@@ -309,6 +340,7 @@ Each command may run for up to 30 seconds.</span>
       <div class="group">
         <button id="hostAcc" class="g-row step" type="button"><span class="num">1</span><span><b>Allow control</b><small>Turn on "PC Remote" in Accessibility settings so taps and swipes can be performed</small></span><span id="hostAccState" class="state"></span></button>
         <button id="hostFiles" class="g-row step" type="button"><span class="num">+</span><span><b>Allow file access <em class="opt">optional</em></b><small>Lets your main phone browse, download and send files here</small></span><span id="hostFilesState" class="state"></span></button>
+        <button id="hostSound" class="g-row step" type="button"><span class="num">+</span><span><b>Allow sound <em class="opt">optional</em></b><small>Lets your main phone play what this phone plays (Android 10 and newer)</small></span><span id="hostSoundState" class="state"></span></button>
         <button id="hostStart" class="g-row step" type="button"><span class="num">2</span><span><b>Start sharing the screen</b><small>Android asks for permission — choose "Entire screen", then Start</small></span><span id="hostRunState" class="state"></span></button>
       </div>
       <p id="hostUnsupported" class="err" hidden>This only works inside the installed Android app.</p>
@@ -339,6 +371,15 @@ Each command may run for up to 30 seconds.</span>
   <div class="intro-foot"><div id="introDots" class="dots"><i class="on"></i><i></i><i></i></div><button id="introNext" class="btn primary lg" type="button">Continue</button></div>
 </div>
 <div id="lock" class="lock" hidden><div class="orbit"><span class="orbit-core" data-i="lock"></span><i></i><i></i></div><h1>PC Remote is locked</h1><button id="unlockBtn" class="btn primary lg" type="button">Unlock</button></div>
+<div id="recPill" class="rec-pill" hidden><i></i><b id="recTime">0:00</b><span id="recNote"></span><button id="recStop" type="button">Stop</button></div>
+<div id="panel" class="panel" hidden>
+  <div class="panel-card">
+    <header><h3 id="pTitle"></h3><button id="pClose" class="ib" type="button" aria-label="Close"><span data-i="x"></span></button></header>
+    <div id="pSearchWrap" class="search-wrap" hidden><span data-i="search"></span><input id="pSearch" type="search" placeholder="Search"></div>
+    <div id="pBody" class="panel-body"></div>
+    <div id="pFoot" class="panel-foot" hidden><button id="pOk" class="btn primary lg" type="button">Save</button></div>
+  </div>
+</div>
 <div id="xfer" class="xfer" hidden><div><b id="xferName"></b><small id="xferPct"></small></div><i class="bar-p"><u id="xferBar"></u></i><button id="xferCancel" class="ib" type="button" aria-label="Cancel"><span data-i="x"></span></button></div>
 <div id="modal" class="modal" hidden><div class="sheet"><i class="grab"></i><h3 id="mTitle"></h3><p id="mText"></p><div id="mBody"></div><div class="sheet-btns"><button id="mCancel" class="btn" type="button">Cancel</button><button id="mOk" class="btn primary" type="button">OK</button></div></div></div>
 <div id="toast" class="toast" hidden></div>

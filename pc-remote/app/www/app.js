@@ -60,6 +60,15 @@ const ICONS = {
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   bolt: '<path d="M13 3L5 13.5h6L10 21l9-11h-6.5z"/>',
   collapse: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+  speaker: '<path d="M4 9.5v5h3.5l5 4v-13l-5 4zM16 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
+  record: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.8" fill="currentColor" stroke="none"/>',
+  download: '<path d="M12 4v11.5m0 0l-4.5-4.5M12 15.5l4.5-4.5M5 19.5h14"/>',
+  rotate: '<rect x="7" y="3.5" width="10" height="17" rx="2.5"/><path d="M2.5 10.5a9.5 9.5 0 0 1 3-5.5M2 6.5l3.5-1.5.5 3.5M21.5 13.5a9.5 9.5 0 0 1-3 5.5M22 17.5l-3.5 1.5-.5-3.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+  paste: '<rect x="6" y="4.5" width="12" height="16.5" rx="2.5"/><path d="M9.5 4.5a2.5 2.5 0 0 1 5 0M12 10v6.5M9 13.5l3 3 3-3"/>',
+  arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  arrowdown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  crop: '<path d="M6 2.5V18h15.5M2.5 6H18v15.5"/>',
   monitors: '<rect x="2.5" y="6" width="12" height="9" rx="2"/><path d="M17.5 8.5h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-7M6 18.5h5"/>',
   camera: '<path d="M4 8.5a2 2 0 0 1 2-2h1.5l1.5-2h6l1.5 2H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.2"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>',
@@ -102,7 +111,7 @@ function toast(msg, ms = 2600) {
 const buzz = (ms = 10) => { if (!store.get('haptics', false)) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (_) {} };
 
 // Bottom sheet. Resolves true/false, the chosen option's value, or the typed text.
-function sheet({ title, text = '', ok = 'OK', cancel = 'Cancel', danger = false, options = null, input = null }) {
+function sheet({ title, text = '', ok = 'OK', cancel = 'Cancel', danger = false, options = null, input = null, preview = null }) {
   return new Promise((resolve) => {
     $('mTitle').textContent = title; $('mText').textContent = text;
     const body = $('mBody'); body.textContent = ''; body.className = '';
@@ -122,6 +131,15 @@ function sheet({ title, text = '', ok = 'OK', cancel = 'Cancel', danger = false,
       }
       btns.hidden = true;
     } else {
+      if (preview) {
+        const pv = document.createElement('div');
+        pv.className = 'preview';
+        pv.innerHTML = `<span class="pic">${preview.icon ? `<img src="${preview.icon}" alt="">` : ''}</span><div><b></b><small></small></div>`;
+        pv.querySelector('b').textContent = preview.title || '';
+        pv.querySelector('small').textContent = preview.sub || '';
+        if (!preview.icon) pv.querySelector('.pic').textContent = (preview.title || '•').slice(0, 1).toUpperCase();
+        body.append(pv);
+      }
       if (input !== null) {
         field = document.createElement('input');
         field.className = 'sheet-input'; field.value = input; field.maxLength = 40;
@@ -325,6 +343,8 @@ function setStatus(s) {
 
 function dropConn() {
   clearTimeout(retryTimer);
+  if (SND.mode === 'phone') soundReset();
+  if (REC.on || REC.starting) recReset();
   if (conn) { const c = conn; conn = null; c.onclose = null; c.close(); }
   info = null; status = 'idle';
 }
@@ -377,6 +397,7 @@ async function connectNow() {
     c.onclose = () => {
       if (conn !== c) return;
       conn = null; info = null;
+      soundReset(); recReset();
       if (currentView !== 'device' && VIEWS.indexOf(currentView) > 2 && currentView !== 'settings' && currentView !== 'host') {
         toast('Connection lost');
         history.back();
@@ -522,59 +543,6 @@ $('wakeBtn').onclick = async () => {
   catch (_) { toast('Could not send the wake signal'); }
 };
 
-/* quick actions: the owner's own shortcuts for this PC */
-const ACTION_ICON = { url: 'globe', app: 'rocket', keys: 'keys' };
-function renderActions() {
-  const box = $('actionTiles');
-  box.textContent = '';
-  if (!cur) return;
-  (cur.actions || []).forEach((a, i) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'tile';
-    b.innerHTML = icon(ACTION_ICON[a.type] || 'bolt') + '<span class="lbl"></span>';
-    b.lastElementChild.textContent = a.label;
-    let held = false, timer = 0;
-    b.onpointerdown = () => {
-      held = false;
-      timer = setTimeout(async () => {
-        held = true;
-        if (await sheet({ title: 'Remove "' + a.label + '"?', ok: 'Remove', danger: true })) { cur.actions.splice(i, 1); saveDevices(); renderActions(); }
-      }, 550);
-    };
-    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(timer);
-    b.onclick = () => { if (!held) runAction(a); };
-    box.append(b);
-  });
-  const add = document.createElement('button');
-  add.type = 'button'; add.className = 'tile add';
-  add.innerHTML = icon('plus') + '<span class="lbl">Add</span>';
-  add.onclick = addAction;
-  box.append(add);
-}
-async function runAction(a) {
-  if (!conn) return;
-  try {
-    if (a.type === 'keys') {
-      const parts = a.value.toLowerCase().split('+').map((x) => x.trim()).filter(Boolean);
-      conn.send({ t: 'key', k: parts.pop(), mods: parts });
-    } else await rq({ t: 'run', cmd: 'start "" "' + a.value.replace(/"/g, '') + '"' }, null, 15000);
-    toast(a.label);
-  } catch (_) { toast('Could not run it'); }
-}
-async function addAction() {
-  const type = await sheet({ title: 'New quick action', text: 'One tap on your phone, done on the PC. Hold a tile to remove it.', options: [
-    { label: 'Open a website', value: 'url', icon: 'globe' }, { label: 'Open an app, file or folder', value: 'app', icon: 'rocket' }, { label: 'Press a keyboard shortcut', value: 'keys', icon: 'keys' }] });
-  if (!type) return;
-  const ask = { url: 'Website address, e.g. youtube.com', app: 'App name or full path, e.g. notepad', keys: 'Shortcut, e.g. ctrl+shift+escape' }[type];
-  let value = await sheet({ title: ask, input: '', ok: 'Next' });
-  if (!value) return;
-  if (type === 'url' && !/^https?:/i.test(value)) value = 'https://' + value;
-  const guess = type === 'url' ? value.replace(/^https?:[/][/](www[.])?/, '').split('/')[0] : value.split(/[/]|[\\]/).pop().slice(0, 18);
-  const label = await sheet({ title: 'Name it', input: guess, ok: 'Add' });
-  if (!label) return;
-  cur.actions = [...(cur.actions || []), { type, value, label }];
-  saveDevices(); renderActions();
-}
 $('devMenu').onclick = async () => {
   const v = await sheet({ title: cur.name || 'Device', options: [{ label: 'Rename', value: 'rename', icon: 'edit' }, { label: 'Remove device', value: 'remove', icon: 'trash', danger: true }] });
   if (v === 'rename') {
@@ -777,10 +745,8 @@ enterHooks.screen = () => {
   $('net').dataset.level = 0; $('netText').textContent = VIA_LABEL[conn.via] || '';
   autoLevel = autoStart(); slow = fast = 0;
   clearInterval(netTimer); netTimer = setInterval(measureNet, 3000); setTimeout(measureNet, 400);
-  $('monBtn').hidden = android || !(info && info.displays && info.displays.length > 1);
   $('keysPanel').hidden = true; $('keysBtn').classList.remove('on');
-  $$('#scrBar [data-pc]').forEach((b) => { if (b.id !== 'monBtn') b.hidden = android; });
-  $$('#scrBar [data-android]').forEach((b) => { b.hidden = !android; });
+  applyToolbar(); showSoundButton(); recShow(REC.on ? 'recording' : null, REC.on ? $('recNote').textContent : '');
   setMode(S.mode, false);
   conn.on('frame', onFrame);
   conn.on('cur', (m) => { if (penOwnsCursor()) return; S.cx = m.cx; S.cy = m.cy; placeCursor(); followCursor(); });
@@ -795,6 +761,8 @@ enterHooks.screen = () => {
   fitViewport();
 };
 leaveHooks.screen = () => {
+  if (S.rot && !T.on) setRotation(null);
+  $('areaSel').hidden = true;
   tabletLeave();
   if (conn) { conn.send({ t: 'screen', on: false }); conn.on('frame', null); conn.on('cur', null); conn.on('tap', null); }
   kb.blur();
@@ -1093,7 +1061,9 @@ async function tabletOptions() {
   else if (v === 'ink' && ink) store.set('tab.ink', !useInk);
   else if (v === 'rot') { store.set('tab.landscape', !tPref('landscape', true)); applyTabletRotation(); }
   else if (v === 'fit') { S.z = 1; layout(); }
-  else if (v === 'shot') saveScreenshot();
+  else if (v === 'shot') shotMenu();
+  else if (v === 'refresh') refreshFront();
+  else if (v === 'tools') customizeToolbar();
   if (v && v !== 'fit' && v !== 'shot') tabletOptions();           // show the new choice
 }
 function applyTabletRotation() {
@@ -1344,8 +1314,10 @@ $('moreBtn').onclick = async () => {
   const opts = isAndroid()
     ? [{ label: 'Notifications', value: 'k:notifications', icon: 'bell' }, { label: 'Quick settings', value: 'k:quicksettings', icon: 'gear' }, { label: 'Lock screen', value: 'k:lock', icon: 'lock' }, { label: 'Wake screen', value: 'k:wake', icon: 'wake' }]
     : [{ label: 'Fit to screen', value: 'fit', icon: 'collapse' }, { label: 'Double click', value: 'dbl', icon: 'cursor' }];
-  opts.unshift({ label: 'Full screen', value: 'full', icon: 'expand' }, { label: 'Save a screenshot', value: 'shot', icon: 'camera' });
+  opts.unshift({ label: 'Full screen', value: 'full', icon: 'expand' }, { label: 'Screenshot', value: 'shot', icon: 'camera' });
+  if (caps.includes('refresh')) opts.unshift({ label: 'Refresh', value: 'refresh', icon: 'restart' });
   if (isAndroid()) opts.splice(2, 0, { label: 'Send text…', value: 'sendtext', icon: 'type' });
+  opts.push({ label: 'Customize toolbar', value: 'tools', icon: 'sliders' });
   opts.push({ label: 'Quality: Automatic', value: 'auto', icon: 'bolt', selected: q === 'auto' }, { label: 'Quality: Data saver', value: 'low', icon: 'bolt', selected: q === 'low' }, { label: 'Quality: Balanced', value: 'mid', icon: 'bolt', selected: q === 'mid' }, { label: 'Quality: Sharp', value: 'high', icon: 'bolt', selected: q === 'high' });
   const v = await sheet({ title: 'More', options: opts });
   if (!v) return;
@@ -1358,6 +1330,820 @@ $('moreBtn').onclick = async () => {
     const text = await sheet({ title: 'Send text', text: 'It is typed into the field that is selected on the other phone.', input: '', ok: 'Send' });
     if (text) sendText(text);
   } else { store.set('quality', v); $('setQuality').value = v; autoLevel = autoStart(); requestStream(); }
+};
+
+/* ═══════════════════════════ 3.2: panels, saving, sound, screenshots, recording ═══════════════════════════ */
+
+const HostP = () => plugin('Host');
+
+/* A tall bottom panel for lists (apps, profiles, photos, toolbar). build(body, api) fills it. */
+function panel({ title, search = false, ok = null, build }) {
+  return new Promise((resolve) => {
+    const body = $('pBody');
+    body.textContent = '';
+    $('pTitle').textContent = title;
+    $('pSearchWrap').hidden = !search;
+    $('pSearch').value = '';
+    $('pFoot').hidden = !ok;
+    if (ok) $('pOk').textContent = ok;
+    let result = null;
+    const api = {
+      body,
+      done(v) { result = v; close(); },
+      setOk(label, enabled = true) { $('pOk').textContent = label; $('pOk').disabled = !enabled; },
+      onSearch: null, onOk: null,
+    };
+    const close = () => { $('panel').hidden = true; $('pSearch').oninput = null; resolve(result); };
+    $('pClose').onclick = () => { result = null; close(); };
+    $('panel').onclick = (e) => { if (e.target === $('panel')) { result = null; close(); } };
+    $('pOk').onclick = () => { if (api.onOk) api.onOk(); };
+    $('pSearch').oninput = () => api.onSearch && api.onSearch($('pSearch').value.trim().toLowerCase());
+    $('pOk').disabled = false;
+    $('panel').hidden = false;
+    build(body, api);
+  });
+}
+const picHtml = (src, letter, round) => `<span class="pic${round ? ' round' : ''}">${src ? `<img src="${src}" alt="">` : (letter || '•').slice(0, 1).toUpperCase()}</span>`;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ── where things are saved on this phone ── */
+
+async function pickFolder(start) {
+  const H = HostP();
+  if (!H) return { browser: true, name: 'Downloads' };
+  try { return await H.pickFolder({ start: start || '' }); } catch (_) { return null; }
+}
+// The saved folder for screenshots and recordings; asks once.
+async function saveFolder() {
+  const H = HostP();
+  if (!H) return { browser: true, name: 'Downloads' };
+  const f = store.get('saveFolder', null);
+  if (f) {
+    try { if ((await H.folderOk({ uri: f.uri })).ok) return f; } catch (_) {}
+  }
+  toast('Choose where screenshots and recordings are saved', 3000);
+  const n = await pickFolder(f && f.uri);
+  if (n) { store.set('saveFolder', n); showFolderSetting(); }
+  return n;
+}
+function showFolderSetting() {
+  const f = store.get('saveFolder', null);
+  $('setFolderName').textContent = f ? f.name : 'Not chosen yet — asked the first time';
+}
+$('setFolder').onclick = async () => {
+  const f = await pickFolder((store.get('saveFolder', null) || {}).uri);
+  if (f && !f.browser) { store.set('saveFolder', f); showFolderSetting(); toast('Saving to ' + f.name); }
+};
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', mp4: 'video/mp4', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf', txt: 'text/plain', mp3: 'audio/mpeg', wav: 'audio/wav', zip: 'application/zip' };
+const mimeOf = (name) => MIME[(name.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+
+/* Receives data sent in chunks (a screenshot, a file, a recording) and saves it into a folder
+   (path may contain sub-folders). onBytes(n) reports progress. Returns {name, uri}. */
+async function receiveTo(req, { folder, path, onBytes, timeout = 60000 } = {}) {
+  const c = conn;
+  if (!c) throw new Error('disconnected');
+  const head = await c.request(req, null, timeout);
+  const name = path || head.name;
+  const H = HostP();
+  let fid = null, parts = [];
+  if (H && folder && !folder.browser) fid = (await H.fileOpen({ uri: folder.uri, path: name, mime: mimeOf(name) })).id;
+  let ok = false;
+  try {
+    await new Promise((resolve, reject) => {
+      const prevClose = c.onclose;
+      c.onclose = () => { reject(new Error('disconnected')); prevClose && prevClose(); };
+      c.on('dl.chunk', async (m, payload) => {
+        if (m.dl !== head.dl) return;
+        try {
+          if (m.err) throw new Error(m.err);
+          if (xferCancelled) { c.send({ t: 'dl.ack', dl: head.dl, cancel: true }); throw new Error('cancelled'); }
+          if (fid) await H.fileWrite({ id: fid, data: b64(payload) }); else parts.push(payload.slice());
+          onBytes && onBytes(payload.byteLength, head.size);
+          if (m.last) resolve(); else c.send({ t: 'dl.ack', dl: head.dl });
+        } catch (e) { reject(e); }
+      });
+    });
+    ok = true;
+  } finally {
+    c.on('dl.chunk', null);
+    if (fid) await H.fileClose({ id: fid, keep: ok }).catch(() => {});
+  }
+  if (!fid) {
+    const blob = new Blob(parts, { type: mimeOf(name) });
+    if (folder === 'memory') return { blob, name };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name.split('/').pop(); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+  }
+  return { name };
+}
+async function receiveBytes(req) {
+  const parts = [];
+  const c = conn;
+  const head = await c.request(req, null, 60000);
+  await new Promise((resolve, reject) => {
+    c.on('dl.chunk', (m, payload) => {
+      if (m.dl !== head.dl) return;
+      if (m.err) { reject(new Error(m.err)); return; }
+      parts.push(payload.slice());
+      if (m.last) resolve(); else c.send({ t: 'dl.ack', dl: head.dl });
+    });
+  }).finally(() => c.on('dl.chunk', null));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+/* ── sound on this phone ── */
+
+const SND = { mode: 'pc', ctx: null, next: 0 };
+const ASTEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const AINDEX = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
+function adpcmDecode(u8, n) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const out = [new Float32Array(n), new Float32Array(n)];
+  const pred = [dv.getInt16(0, true), dv.getInt16(4, true)], idx = [u8[2], u8[6]];
+  for (let f = 0; f < n && 8 + f < u8.length; f++) {
+    const byte = u8[8 + f];
+    for (let c = 0; c < 2; c++) {
+      const nib = c ? byte >> 4 : byte & 15, step = ASTEP[idx[c]];
+      let delta = step >> 3;
+      if (nib & 4) delta += step;
+      if (nib & 2) delta += step >> 1;
+      if (nib & 1) delta += step >> 2;
+      pred[c] = Math.max(-32768, Math.min(32767, pred[c] + (nib & 8 ? -delta : delta)));
+      idx[c] = Math.max(0, Math.min(88, idx[c] + AINDEX[nib]));
+      out[c][f] = pred[c] / 32768;
+    }
+  }
+  return out;
+}
+function playAudio(meta, payload) {
+  const ctx = SND.ctx;
+  if (!ctx || !meta.n) return;
+  const [l, r] = adpcmDecode(payload, meta.n);
+  const buf = ctx.createBuffer(2, meta.n, meta.sr);
+  buf.copyToChannel(l, 0); buf.copyToChannel(r, 1);
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination);
+  const now = ctx.currentTime;
+  let t = Math.max(now + 0.09, SND.next);
+  if (t - now > 0.6) t = now + 0.09;                // fell behind: drop the delay instead of growing it
+  src.start(t);
+  SND.next = t + meta.n / meta.sr;
+}
+function soundReset() {
+  if (SND.ctx) SND.ctx.close().catch(() => {});
+  SND.ctx = null; SND.mode = 'pc'; SND.next = 0;
+  showSoundButton();
+}
+function showSoundButton() {
+  const b = $('soundBtn');
+  b.classList.toggle('on', SND.mode === 'phone');
+  b.lastElementChild.textContent = SND.mode === 'phone' ? 'On phone' : 'Sound';
+}
+const otherName = () => (isAndroid() ? 'that phone' : 'the PC');
+async function soundMenu() {
+  const v = await sheet({ title: 'Sound', text: SND.mode === 'phone' ? `Playing here; ${otherName()} is muted.` : '', options: [
+    { label: isAndroid() ? 'Sound on that phone' : 'Sound on PC', value: 'pc', icon: isAndroid() ? 'phone' : 'pc', selected: SND.mode === 'pc' },
+    { label: 'Sound on this phone', value: 'phone', icon: 'speaker', selected: SND.mode === 'phone' }] });
+  if (!v || v === SND.mode || !conn) return;
+  if (v === 'phone') {
+    if (!caps.includes('audio')) {
+      toast(isAndroid() ? 'Turn on "Allow sound" on that phone first (Make this phone controllable)' : 'This PC cannot share its sound', 4500);
+      return;
+    }
+    try {
+      SND.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      await SND.ctx.resume();
+      conn.on('aud', playAudio);
+      await rq({ t: 'aud', on: true });
+      SND.mode = 'phone';
+      toast(`Sound is playing on this phone — ${otherName()} is muted`);
+    } catch (e) {
+      soundReset(); conn && conn.on('aud', null);
+      toast(/device/.test(e.message) ? 'No speakers found on the PC' : 'Could not bring the sound here', 3500);
+    }
+  } else {
+    try { await rq({ t: 'aud', on: false }); } catch (_) {}
+    conn && conn.on('aud', null);
+    soundReset();
+    toast(`Sound is back on ${otherName()}`);
+  }
+  showSoundButton();
+}
+$('soundBtn').onclick = soundMenu;
+
+/* ── rotate this phone's screen ── */
+
+S.rot = null;
+function setRotation(mode) {
+  S.rot = mode;
+  $('rotateBtn').classList.toggle('on', !!mode);
+  const H = HostP();
+  if (H) H.orientation({ mode: mode || 'auto' }).catch(() => {});
+  else if (screen.orientation && screen.orientation.lock) {
+    if (mode) screen.orientation.lock(mode).catch(() => toast('Rotation works in the installed app')); else screen.orientation.unlock();
+  }
+  setTimeout(fitViewport, 350);
+}
+$('rotateBtn').onclick = () => setRotation(S.rot ? null : (innerWidth > innerHeight ? 'portrait' : 'landscape'));
+
+/* ── choosing an area on the picture ── */
+
+function pickArea() {
+  return new Promise((resolve) => {
+    if (!S.fw) { resolve(null); return; }
+    S.z = 1; layout();
+    const k = S.fit * S.z, pic = { x: S.tx, y: S.ty, w: S.fw * k, h: S.fh * k };
+    const box = { x: pic.x + pic.w * 0.15, y: pic.y + pic.h * 0.15, w: pic.w * 0.7, h: pic.h * 0.7 };
+    const el = $('areaBox'), wrap = $('areaSel');
+    const realW = isAndroid() ? (info && info.displays && info.displays[0] ? info.displays[0].w : S.fw) : (S.sw || S.fw);
+    const draw = () => {
+      el.style.left = box.x + 'px'; el.style.top = box.y + 'px'; el.style.width = box.w + 'px'; el.style.height = box.h + 'px';
+      const scale = realW / pic.w;
+      $('areaSize').textContent = `${Math.round(box.w * scale)} × ${Math.round(box.h * scale)}`;
+    };
+    const clampBox = () => {
+      box.w = Math.max(24, Math.min(box.w, pic.w)); box.h = Math.max(24, Math.min(box.h, pic.h));
+      box.x = Math.max(pic.x, Math.min(box.x, pic.x + pic.w - box.w)); box.y = Math.max(pic.y, Math.min(box.y, pic.y + pic.h - box.h));
+    };
+    let drag = null;
+    const pt = (e) => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    wrap.onpointerdown = (e) => {
+      if (e.target.closest('.area-bar')) return;
+      e.stopPropagation(); e.preventDefault();
+      wrap.setPointerCapture(e.pointerId);
+      const [x, y] = pt(e), h = e.target.dataset && e.target.dataset.h;
+      if (h) drag = { mode: h, x, y, b: { ...box } };
+      else if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) drag = { mode: 'move', x, y, b: { ...box } };
+      else { drag = { mode: 'new', x, y }; box.x = x; box.y = y; box.w = box.h = 1; }
+    };
+    wrap.onpointermove = (e) => {
+      if (!drag) return;
+      e.stopPropagation();
+      const [x, y] = pt(e), dx = x - drag.x, dy = y - drag.y, b = drag.b;
+      if (drag.mode === 'move') { box.x = b.x + dx; box.y = b.y + dy; }
+      else if (drag.mode === 'new') { box.x = Math.min(x, drag.x); box.y = Math.min(y, drag.y); box.w = Math.abs(dx); box.h = Math.abs(dy); }
+      else {
+        if (drag.mode.includes('w')) { box.x = Math.min(b.x + dx, b.x + b.w - 24); box.w = b.w - (box.x - b.x); }
+        if (drag.mode.includes('e')) box.w = b.w + dx;
+        if (drag.mode.includes('n')) { box.y = Math.min(b.y + dy, b.y + b.h - 24); box.h = b.h - (box.y - b.y); }
+        if (drag.mode.includes('s')) box.h = b.h + dy;
+      }
+      clampBox(); draw();
+    };
+    wrap.onpointerup = wrap.onpointercancel = (e) => { e.stopPropagation(); drag = null; };
+    const finish = (v) => { wrap.hidden = true; wrap.onpointerdown = wrap.onpointermove = wrap.onpointerup = null; resolve(v); };
+    $('areaCancel').onclick = () => finish(null);
+    $('areaOk').onclick = () => finish([(box.x - pic.x) / pic.w, (box.y - pic.y) / pic.h, box.w / pic.w, box.h / pic.h].map((v) => +v.toFixed(5)));
+    wrap.hidden = false;
+    draw();
+  });
+}
+
+/* ── screenshots ── */
+
+const monitors = () => (!isAndroid() && info && info.displays ? info.displays.length : 1);
+async function shotMenu() {
+  if (!caps.includes('shot')) { saveScreenshot(); return; }
+  const opts = [{ label: 'Full screen', value: 'full', icon: 'expand' }];
+  if (monitors() > 1) opts.push({ label: `All monitors (${monitors()} in one picture)`, value: 'all', icon: 'monitors' });
+  opts.push({ label: 'Select area', value: 'area', icon: 'crop' });
+  if (caps.includes('snip')) opts.push({ label: "Select area with the PC's mouse", value: 'snip', icon: 'cursor' });
+  const v = await sheet({ title: 'Screenshot', options: opts });
+  if (!v) return;
+  let req;
+  if (v === 'full') req = { t: 'shot', display: S.display };
+  else if (v === 'all') req = { t: 'shot', all: true };
+  else if (v === 'area') { const rect = await pickArea(); if (!rect) return; req = { t: 'shot', display: S.display, rect }; }
+  else { req = { t: 'snip' }; showHint('Drag over the area you want on the PC — using the pointer', 6000); }
+  const folder = await saveFolder();
+  if (!folder) return;
+  try {
+    const r = await receiveTo(req, { folder, timeout: v === 'snip' ? 75000 : 30000 });
+    buzz(20);
+    toast(`Screenshot saved${folder.browser ? '' : ' to ' + folder.name}`);
+    echoKey('Screenshot');
+    return r;
+  } catch (e) { toast(e.message === 'no area was selected' ? 'No area was selected' : 'Could not take the screenshot'); }
+}
+$('shotBtn').onclick = shotMenu;
+
+/* ── recording ── */
+
+const REC = { on: false, t0: 0, timer: 0, starting: false };
+function recShow(state, note = '') {
+  const pill = $('recPill');
+  pill.hidden = !state;
+  pill.classList.toggle('fetching', state === 'fetching' || state === 'starting');
+  $('recNote').textContent = note;
+  $('recStop').textContent = state === 'recording' ? 'Stop' : 'Cancel';
+  $('recBtn').classList.toggle('live', state === 'recording');
+  $('recBtn').lastElementChild.textContent = state === 'recording' ? 'Stop' : 'Record';
+}
+function recTick() {
+  const s = Math.floor((Date.now() - REC.t0) / 1000);
+  $('recTime').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+async function recMenu() {
+  if (REC.on) { recStop(); return; }
+  if (REC.starting) return;
+  const opts = [{ label: 'Full screen', value: 'full', icon: 'expand' }];
+  if (monitors() > 1) opts.push({ label: `All monitors (${monitors()} in one video)`, value: 'all', icon: 'monitors' });
+  opts.push({ label: 'Select area', value: 'area', icon: 'crop' });
+  const v = await sheet({ title: 'Record the screen', text: isAndroid() ? '' : "The PC's sound is recorded too.", options: opts });
+  if (!v || !conn) return;
+  let req = { t: 'rec.start', display: S.display };
+  if (v === 'all') req = { t: 'rec.start', all: true };
+  if (v === 'area') { const rect = await pickArea(); if (!rect) return; req.rect = rect; }
+  if (!(await saveFolder())) return;
+  REC.starting = true;
+  $('recTime').textContent = '…';
+  recShow('starting', 'Starting…');
+  const c = conn;
+  c.on('rec', (m) => {
+    if (m.state === 'fetching') { $('recTime').textContent = `${m.pct || 0}%`; $('recNote').textContent = 'Getting the recorder (first time only)'; }
+    if (m.state === 'recording') {
+      REC.on = true; REC.starting = false; REC.t0 = Date.now();
+      clearInterval(REC.timer); REC.timer = setInterval(recTick, 500); recTick();
+      recShow('recording', m.sound ? 'with sound' : '');
+      buzz(30);
+    }
+  });
+  try { await c.request(req, null, 15 * 60000); }
+  catch (e) {
+    REC.starting = false; recShow(null); c.on('rec', null);
+    toast(String(e.message).replace(/^could not get the recorder: /, 'Could not get the recorder: ').slice(0, 120) || 'Recording did not start', 5000);
+  }
+}
+async function recStop() {
+  if (!REC.on) {                                    // still starting: nothing to keep
+    if (REC.starting && conn) conn.request({ t: 'rec.stop' }, null, 30000).catch(() => {});
+    REC.starting = false; recShow(null); return;
+  }
+  REC.on = false; clearInterval(REC.timer); recShow(null);
+  const c = conn;
+  if (!c) return;
+  c.on('rec', null);
+  toast('Finishing the recording…', 2500);
+  try {
+    const res = await c.request({ t: 'rec.stop' }, null, 90000);
+    const folder = await saveFolder();
+    if (!folder) return;
+    xferBusy = true; xferCancelled = false;
+    let got = 0;
+    await receiveTo({ t: 'dl', path: res.path, temp: true }, { folder, path: res.name, timeout: 30000, onBytes: (n, total) => { got += n; xferShow(res.name, got, total); } });
+    toast(`Recording saved${folder.browser ? '' : ' to ' + folder.name}`, 3500);
+  } catch (e) {
+    toast(e.message === 'cancelled' ? 'Cancelled' : 'The recording could not be saved', 3500);
+  } finally { xferBusy = false; $('xfer').hidden = true; }
+}
+function recReset() {
+  if (REC.on || REC.starting) toast('Recording stopped — the connection was lost', 3500);
+  REC.on = REC.starting = false; clearInterval(REC.timer); recShow(null);
+}
+$('recBtn').onclick = recMenu;
+$('recStop').onclick = recStop;
+
+/* ── save what is selected on the PC (or recent files of a phone) to this phone ── */
+
+async function saveSelection() {
+  if (!conn || xferBusy) { if (xferBusy) toast('Another transfer is running'); return; }
+  let items = [], label = '';
+  if (caps.includes('select')) {
+    let res;
+    try { res = await rq({ t: 'sel.list' }, null, 30000); } catch (e) {
+      toast(/front|nothing selected/.test(e.message) ? 'First select files or folders in File Explorer on the PC' : 'Could not read the selection', 4000);
+      return;
+    }
+    items = res.items;
+    const names = res.names.length === 1 ? res.names[0] : `${res.names.length} items`;
+    if (!(await sheet({ title: `Save ${names}`, text: `${items.length} ${items.length === 1 ? 'file' : 'files'}${res.folders ? ' (folders keep their inside)' : ''} · ${fmtSize(res.total)}`, ok: 'Choose folder' }))) return;
+    label = names;
+  } else if (caps.includes('recent')) {
+    items = await pickRecent();
+    if (!items || !items.length) return;
+    items = items.map((f) => ({ path: f.path, rel: f.name, size: f.size }));
+    label = `${items.length} ${items.length === 1 ? 'file' : 'files'}`;
+  } else return;
+  const folder = await pickFolder(store.get('lastQuickFolder', '') || (store.get('saveFolder', null) || {}).uri);
+  if (!folder) return;
+  if (!folder.browser) store.set('lastQuickFolder', folder.uri);
+  const total = items.reduce((n, f) => n + f.size, 0);
+  let got = 0, done = 0;
+  xferBusy = true; xferCancelled = false;
+  try {
+    for (const f of items) {
+      if (xferCancelled || !conn) break;
+      await receiveTo({ t: 'dl', path: f.path }, { folder, path: f.rel, timeout: 30000, onBytes: (n) => { got += n; xferShow(`${done + 1} of ${items.length} · ${f.rel.split('/').pop()}`, got, total); } });
+      done++;
+    }
+    toast(xferCancelled ? `Stopped — ${done} saved` : `Saved ${label}${folder.browser ? '' : ' to ' + folder.name}`, 3500);
+  } catch (e) {
+    toast(e.message === 'cancelled' ? `Stopped — ${done} saved` : `Saved ${done} of ${items.length} — the rest failed`, 4000);
+  } finally { xferBusy = false; $('xfer').hidden = true; }
+}
+$('saveBtn').onclick = saveSelection;
+
+async function pickRecent() {
+  let res;
+  try { res = await rq({ t: 'recent' }, null, 30000); } catch (e) {
+    toast(e.message === 'no file access' ? 'Turn on "Allow file access" on that phone first' : 'Could not list the files', 4000);
+    return null;
+  }
+  const chosen = new Set();
+  return panel({ title: 'Recent on that phone', ok: 'Save', build: (body, api) => {
+    const grid = document.createElement('div');
+    grid.className = 'mgrid';
+    body.append(grid);
+    api.setOk('Choose files', false);
+    res.items.forEach((f, i) => {
+      const cell = document.createElement('button');
+      cell.type = 'button'; cell.className = 'mcell';
+      cell.innerHTML = (f.thumb ? `<img src="${f.thumb}" alt="">` : icon(f.kind === 'audio' ? 'speaker' : 'file')) + `<em></em><span class="tick">${icon('check')}</span>`;
+      cell.querySelector('em').textContent = f.name;
+      cell.onclick = () => {
+        if (chosen.has(i)) chosen.delete(i); else chosen.add(i);
+        cell.classList.toggle('sel', chosen.has(i));
+        api.setOk(chosen.size ? `Save ${chosen.size}` : 'Choose files', chosen.size > 0);
+      };
+      grid.append(cell);
+    });
+    if (!res.items.length) body.innerHTML = '<div class="empty">No recent files</div>';
+    api.onOk = () => api.done([...chosen].map((i) => res.items[i]));
+  } });
+}
+
+/* ── refresh what is in front ── */
+
+async function refreshFront() {
+  if (!conn) return;
+  try { await rq({ t: 'refresh' }); echoKey('Refresh'); buzz(10); } catch (e) { toast(e.message || 'Could not refresh'); }
+}
+$('refreshBtn').onclick = refreshFront;
+$('clipBtn').onclick = () => go('clip');
+
+/* ── the toolbar under the screen: which buttons, in which order ── */
+
+const TOOLS = {
+  kb: { label: 'Keyboard' }, keys: { label: 'Special keys', pc: true }, mode: { label: 'Touch / trackpad', pc: true }, rclick: { label: 'Right click', pc: true },
+  back: { label: 'Back', phone: true }, home: { label: 'Home', phone: true }, recents: { label: 'Recent apps', phone: true },
+  sound: { label: 'Sound', cap: 'audio' }, shot: { label: 'Screenshot' }, rec: { label: 'Record', cap: 'record' },
+  save: { label: 'Save to phone', cap: ['select', 'recent'] }, addqa: { label: 'Add to quick actions', cap: 'qa' }, rotate: { label: 'Rotate' },
+  mon: { label: 'Next monitor', pc: true, multi: true }, clip: { label: 'Clipboard', cap: ['cliphist', 'clipset', 'clipboard'] }, refresh: { label: 'Refresh', cap: 'refresh' },
+};
+const TOOL_ICON = { kb: 'kb', keys: 'keys', mode: 'touch', rclick: 'rclick', back: 'nav-back', home: 'nav-home', recents: 'nav-recents', sound: 'speaker', shot: 'camera', rec: 'record', save: 'download', addqa: 'bolt', rotate: 'rotate', mon: 'monitors', clip: 'clip', refresh: 'restart' };
+const TOOL_DEFAULT = {
+  pc: { order: ['kb', 'keys', 'mode', 'rclick', 'sound', 'shot', 'rec', 'save', 'addqa', 'rotate', 'mon', 'clip', 'refresh'], off: ['clip', 'refresh'] },
+  android: { order: ['back', 'home', 'recents', 'kb', 'sound', 'shot', 'rec', 'save', 'addqa', 'rotate', 'clip', 'refresh'], off: ['clip', 'refresh'] },
+};
+function toolAvailable(id) {
+  const t = TOOLS[id], android = isAndroid();
+  if (!t || (t.pc && android) || (t.phone && !android)) return false;
+  if (t.multi && monitors() < 2) return false;
+  if (t.cap) return [].concat(t.cap).some((c) => caps.includes(c));
+  return true;
+}
+function toolPrefs() {
+  const kind = isAndroid() ? 'android' : 'pc';
+  const saved = store.get('tools.' + kind, null), def = TOOL_DEFAULT[kind];
+  const order = saved ? saved.order.filter((id) => def.order.includes(id)) : [...def.order];
+  for (const id of def.order) if (!order.includes(id)) order.push(id);
+  return { kind, order, off: saved ? saved.off : [...def.off] };
+}
+function applyToolbar() {
+  const p = toolPrefs(), row = $('toolsRow');
+  for (const id of p.order) {
+    const b = row.querySelector(`[data-tool="${id}"]`);
+    if (!b) continue;
+    row.append(b);
+    b.hidden = !toolAvailable(id) || p.off.includes(id);
+  }
+}
+async function customizeToolbar() {
+  await panel({ title: 'Customize toolbar', build: (body) => {
+    const render = () => {
+      const p = toolPrefs();
+      const ids = p.order.filter(toolAvailable);
+      body.textContent = '';
+      const note = document.createElement('p');
+      note.className = 'fine tight'; note.style.margin = '0 12px 10px'; note.style.textAlign = 'left';
+      note.textContent = 'Switch buttons on or off and move them into the order you like.';
+      body.append(note);
+      ids.forEach((id, i) => {
+        const row = document.createElement('div');
+        row.className = 'prow' + (p.off.includes(id) ? ' off' : '');
+        row.innerHTML = `<span class="pic">${icon(TOOL_ICON[id])}</span><span><b>${esc(TOOLS[id].label)}</b></span><span class="ctl"><button class="ib" data-m="-1" type="button" aria-label="Move up"${i === 0 ? ' disabled' : ''}>${icon('arrowup')}</button><button class="ib" data-m="1" type="button" aria-label="Move down"${i === ids.length - 1 ? ' disabled' : ''}>${icon('arrowdown')}</button></span><label class="switch"><input type="checkbox"${p.off.includes(id) ? '' : ' checked'}><i></i></label>`;
+        row.querySelectorAll('[data-m]').forEach((btn) => {
+          btn.onclick = () => {
+            const j = ids[i + Number(btn.dataset.m)];
+            const a = p.order.indexOf(id), bIdx = p.order.indexOf(j);
+            [p.order[a], p.order[bIdx]] = [p.order[bIdx], p.order[a]];
+            store.set('tools.' + p.kind, { order: p.order, off: p.off });
+            applyToolbar(); render();
+          };
+        });
+        row.querySelector('input').onchange = (e) => {
+          const off = new Set(p.off);
+          if (e.target.checked) off.delete(id); else off.add(id);
+          store.set('tools.' + p.kind, { order: p.order, off: [...off] });
+          applyToolbar(); render();
+        };
+        body.append(row);
+      });
+      const reset = document.createElement('button');
+      reset.type = 'button'; reset.className = 'btn ghost'; reset.textContent = 'Reset to default';
+      reset.style.marginTop = '8px';
+      reset.onclick = () => { store.del('tools.' + p.kind); applyToolbar(); render(); };
+      body.append(reset);
+    };
+    render();
+  } });
+}
+
+/* ═══════════════════════════ quick actions ═══════════════════════════ */
+
+const qaKind = (a) => a.kind || (a.type === 'url' ? 'url' : a.type === 'keys' ? 'keys' : 'cmd');
+function tileIcon(a) {
+  const k = qaKind(a);
+  if (a.icon) return `<span class="tico"><img src="${a.icon}" alt=""></span>`;
+  if (k === 'keys') return icon('keys');
+  if (k === 'cmd') return icon('rocket');
+  return `<span class="tico">${esc((a.label || '?').trim().slice(0, 1).toUpperCase())}</span>`;
+}
+function renderActions() {
+  const box = $('actionTiles');
+  box.textContent = '';
+  if (!cur) return;
+  (cur.actions || []).forEach((a, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'tile';
+    b.innerHTML = tileIcon(a) + '<span class="lbl"></span>';
+    b.lastElementChild.textContent = a.label;
+    let held = false, timer = 0;
+    b.onpointerdown = () => { held = false; timer = setTimeout(() => { held = true; buzz(25); actionMenu(i); }, 520); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(timer);
+    b.oncontextmenu = (e) => e.preventDefault();
+    b.onclick = () => { if (!held) runAction(a); };
+    box.append(b);
+  });
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'tile add';
+  add.innerHTML = icon('plus') + '<span class="lbl">Add</span>';
+  add.onclick = addAction;
+  box.append(add);
+}
+async function runAction(a) {
+  if (!conn) return;
+  const k = qaKind(a);
+  try {
+    if (k === 'keys') {
+      const parts = (a.keys || a.value).toLowerCase().split('+').map((x) => x.trim()).filter(Boolean);
+      conn.send({ t: 'key', k: parts.pop(), mods: parts });
+    } else if (k === 'cmd') await rq({ t: 'run', cmd: 'start "" "' + a.value.replace(/"/g, '') + '"' }, null, 15000);
+    else await rq({ t: 'qa.run', kind: k, url: a.url, browser: a.browser, profile: a.profile, app: a.app }, null, 15000);
+    toast(a.label);
+    buzz(10);
+  } catch (_) { toast('Could not open it'); }
+}
+const domainOf = (u) => String(u).replace(/^https?:[/][/](www[.])?/i, '').split(/[/?#]/)[0];
+
+async function chooseProfile(current) {
+  let profs = [];
+  try { profs = (await rq({ t: 'qa.profiles' }, null, 15000)).profiles || []; } catch (_) {}
+  if (!profs.length) return { browser: '', profile: '', profileName: 'Default browser' };
+  if (profs.length === 1) return { browser: profs[0].browser, profile: profs[0].dir, profileName: profs[0].name };
+  return panel({ title: isAndroid() ? 'Open in which browser?' : 'Open in which profile?', build: (body, api) => {
+    profs.forEach((p) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      const sel = current && current.browser === p.browser && current.profile === p.dir;
+      row.className = 'prow' + (sel ? ' sel' : '');
+      row.innerHTML = picHtml(p.pic, p.name, true) + `<span><b>${esc(p.name)}</b><small>${esc([p.browserName !== p.name ? p.browserName : '', p.account || ''].filter(Boolean).join(' · ') || (p.last ? 'Used last' : ''))}</small></span>`;
+      if (!p.pic && isAndroid()) rq({ t: 'qa.icon', app: p.browser }).then((r) => { if (r.icon) row.querySelector('.pic').innerHTML = `<img src="${r.icon}" alt="">`; }).catch(() => {});
+      row.onclick = () => api.done({ browser: p.browser, profile: p.dir, profileName: p.name });
+      body.append(row);
+    });
+  } });
+}
+async function siteIcon(url) {
+  if (isAndroid()) return '';
+  toast("Getting the site's logo…", 1500);
+  try { return (await rq({ t: 'qa.favicon', url }, null, 20000)).icon || ''; } catch (_) { return ''; }
+}
+const iconMem = new Map();
+async function appIconFor(app) {
+  const key = (cur ? cur.id : '') + '|' + app;
+  if (iconMem.has(key)) return iconMem.get(key);
+  let ic = '';
+  try { ic = (await rq({ t: 'qa.icon', app }, null, 15000)).icon || ''; } catch (_) {}
+  iconMem.set(key, ic);
+  return ic;
+}
+async function chooseApp() {
+  let apps;
+  try { apps = (await rq({ t: 'qa.apps' }, null, 30000)).apps || []; } catch (_) { toast('Could not list the apps'); return null; }
+  return panel({ title: isAndroid() ? 'Apps on that phone' : 'Apps on the PC', search: true, build: (body, api) => {
+    const seen = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        seen.unobserve(en.target);
+        const app = en.target.dataset.app;
+        appIconFor(app).then((ic) => { if (ic) en.target.querySelector('.pic').innerHTML = `<img src="${ic}" alt="">`; });
+      }
+    }, { root: body });
+    const rows = apps.map((a) => {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = 'prow'; row.dataset.app = a.app;
+      row.innerHTML = picHtml('', a.name) + `<span><b>${esc(a.name)}</b></span>`;
+      row.onclick = async () => api.done({ app: a.app, name: a.name, icon: await appIconFor(a.app) });
+      body.append(row);
+      seen.observe(row);
+      return [row, a.name.toLowerCase()];
+    });
+    if (!apps.length) body.innerHTML = '<div class="empty">No apps found</div>';
+    api.onSearch = (q) => rows.forEach(([row, n]) => { row.hidden = !!q && !n.includes(q); });
+  } });
+}
+async function addAction() {
+  const type = await sheet({ title: 'New quick action', text: 'One tap here opens it there. Hold a tile to edit, move or remove it.', options: [
+    { label: 'Website', value: 'url', icon: 'globe' }, { label: 'App', value: 'app', icon: 'rocket' }, { label: 'Keyboard shortcut', value: 'keys', icon: 'keys' }].filter((o) => o.value !== 'keys' || !isAndroid()) });
+  if (!type) return;
+  let a = null;
+  if (type === 'url') {
+    let url = await sheet({ title: 'Website address', text: 'For example claude.ai or youtube.com/@channel', input: '', ok: 'Next' });
+    if (!url) return;
+    if (!/^https?:/i.test(url)) url = 'https://' + url;
+    const prof = await chooseProfile(null);
+    if (!prof) return;
+    const label = await sheet({ title: 'Name it', input: domainOf(url), ok: 'Save' });
+    if (!label) return;
+    a = { kind: 'url', url, ...prof, label, icon: await siteIcon(url) };
+  } else if (type === 'app') {
+    const app = await chooseApp();
+    if (!app) return;
+    const label = await sheet({ title: 'Name it', input: app.name.slice(0, 40), ok: 'Save' });
+    if (!label) return;
+    a = { kind: 'app', app: app.app, label, icon: app.icon };
+  } else {
+    const keys = await sheet({ title: 'Keyboard shortcut', text: 'For example ctrl+shift+escape or win+d', input: '', ok: 'Next' });
+    if (!keys) return;
+    const label = await sheet({ title: 'Name it', input: keys, ok: 'Save' });
+    if (!label) return;
+    a = { kind: 'keys', keys, label };
+  }
+  cur.actions = [...(cur.actions || []), { id: Date.now().toString(36), ...a }];
+  saveDevices(); renderActions();
+  toast(`"${a.label}" added`);
+}
+async function actionMenu(i) {
+  const list = cur.actions || [], a = list[i];
+  if (!a) return;
+  const v = await sheet({ title: a.label, options: [
+    { label: 'Edit', value: 'edit', icon: 'edit' },
+    ...(i > 0 ? [{ label: 'Move left', value: 'left', icon: 'back' }] : []),
+    ...(i < list.length - 1 ? [{ label: 'Move right', value: 'right', icon: 'chev' }] : []),
+    { label: 'Remove', value: 'remove', icon: 'trash', danger: true }] });
+  if (v === 'left' || v === 'right') {
+    const j = v === 'left' ? i - 1 : i + 1;
+    [list[i], list[j]] = [list[j], list[i]];
+  } else if (v === 'remove') {
+    if (!(await sheet({ title: `Remove "${a.label}"?`, ok: 'Remove', danger: true }))) return;
+    list.splice(i, 1);
+  } else if (v === 'edit') {
+    const k = qaKind(a);
+    const opts = [{ label: 'Rename', value: 'name', icon: 'edit' }];
+    if (k === 'url') opts.push({ label: 'Change the link', value: 'url', icon: 'globe' }, { label: (isAndroid() ? 'Change the browser' : 'Change the profile') + (a.profileName ? ` (${a.profileName})` : ''), value: 'prof', icon: 'apps' }, ...(isAndroid() ? [] : [{ label: 'Get the logo again', value: 'logo', icon: 'restart' }]));
+    if (k === 'app') opts.push({ label: 'Choose another app', value: 'app', icon: 'rocket' });
+    if (k === 'keys') opts.push({ label: 'Change the shortcut', value: 'keys', icon: 'keys' });
+    const e = await sheet({ title: 'Edit ' + a.label, options: opts });
+    if (e === 'name') { const n = await sheet({ title: 'Rename', input: a.label, ok: 'Save' }); if (n) a.label = n; }
+    else if (e === 'url') {
+      let u = await sheet({ title: 'Website address', input: a.url || a.value || '', ok: 'Save' });
+      if (u) { if (!/^https?:/i.test(u)) u = 'https://' + u; a.kind = 'url'; a.url = u; a.icon = await siteIcon(u); }
+    } else if (e === 'prof') { const p = await chooseProfile(a); if (p) Object.assign(a, p); }
+    else if (e === 'logo') a.icon = await siteIcon(a.url);
+    else if (e === 'app') { const app = await chooseApp(); if (app) Object.assign(a, { kind: 'app', app: app.app, icon: app.icon }); }
+    else if (e === 'keys') { const kk = await sheet({ title: 'Keyboard shortcut', input: a.keys || a.value || '', ok: 'Save' }); if (kk) { a.kind = 'keys'; a.keys = kk; } }
+    else return;
+  } else return;
+  saveDevices(); renderActions();
+}
+
+/* "Add to quick actions" on the live screen: whatever is open in front over there. */
+async function addFromScreen() {
+  if (!conn) return;
+  toast('Looking at what is open…', 1500);
+  let f;
+  try { f = await rq({ t: 'qa.detect' }, null, 20000); } catch (e) {
+    toast(/nothing open/.test(e.message) ? 'Open the app or page you want first, then tap this' : e.message === 'control is off on that phone' ? 'Turn on "Allow control" on that phone first' : 'Could not tell what is open', 4000);
+    return;
+  }
+  const a = f.kind === 'url'
+    ? { kind: 'url', url: f.url, browser: f.browser, profile: f.profile || '', icon: f.icon || '' }
+    : { kind: 'app', app: f.app, icon: f.icon || '' };
+  if (f.kind === 'url' && !isAndroid()) {
+    try {
+      const profs = (await rq({ t: 'qa.profiles' })).profiles || [];
+      const p = profs.find((x) => x.browser === f.browser && x.dir === (f.profile || x.dir));
+      if (p) a.profileName = p.name;
+      const sameBrowser = profs.filter((x) => x.browser === f.browser);
+      if (!f.profileSure && sameBrowser.length > 1) {
+        const chosen = await chooseProfile(a);
+        if (!chosen) return;
+        Object.assign(a, chosen);
+      }
+    } catch (_) {}
+  } else if (f.kind === 'url') a.profileName = f.name;
+  const sub = f.kind === 'url' ? `${domainOf(f.url)}${a.profileName ? ' · ' + a.profileName : ''}` : (isAndroid() ? 'App on that phone' : 'App on the PC');
+  const label = await sheet({ title: 'Add to quick actions', preview: { icon: a.icon, title: f.name || domainOf(f.url || ''), sub }, input: (f.name || domainOf(f.url || '')).slice(0, 40), ok: 'Save' });
+  if (!label) return;
+  cur.actions = [...(cur.actions || []), { id: Date.now().toString(36), ...a, label }];
+  saveDevices(); renderActions();
+  toast(`"${label}" added to quick actions`);
+}
+$('addQaBtn').onclick = addFromScreen;
+
+/* ═══════════════════════════ clipboard history ═══════════════════════════ */
+
+let clipItems = [], clipSel = null;
+async function clipHistLoad() {
+  const list = $('clipList');
+  if (!clipItems.length) list.innerHTML = '<div class="empty">Loading…</div>';
+  try { clipItems = (await rq({ t: 'clip.list' })).items || []; } catch (_) { list.innerHTML = '<div class="empty">Could not read the copies</div>'; return; }
+  list.textContent = '';
+  if (!clipItems.length) {
+    list.innerHTML = `<div class="empty">${isAndroid() ? 'Nothing yet.\nTexts you copy while controlling that phone, and texts you send to it, appear here.' : 'Nothing copied yet.\nEverything you copy on the PC — texts and pictures — appears here.'}</div>`;
+  }
+  clipItems.forEach((it, n) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'citem' + (clipSel === it.id ? ' sel' : '');
+    b.style.animationDelay = Math.min(n, 10) * 30 + 'ms';
+    if (it.kind === 'image') b.innerHTML = `<span class="cimg"><img src="${it.thumb || ''}" alt=""><small>${it.w}×${it.h}</small></span>`;
+    else { const t = document.createElement('span'); t.className = 'ctext'; t.textContent = it.text; b.append(t); }
+    const time = document.createElement('small'); time.textContent = fmtAgo(it.ts); b.append(time);
+    b.onclick = () => clipSelect(it.id);
+    list.append(b);
+  });
+}
+function clipSelect(id) {
+  clipSel = clipSel === id ? null : id;
+  for (const el of $$('#clipList .citem')) el.classList.remove('sel');
+  const it = clipItems.find((x) => x.id === clipSel);
+  const bar = $('clipBar');
+  if (!it) { bar.hidden = true; return; }
+  const idx = clipItems.indexOf(it);
+  $$('#clipList .citem')[idx].classList.add('sel');
+  $('cbSave').hidden = it.kind !== 'image';
+  $('cbPaste').querySelector('em').textContent = isAndroid() ? 'Paste there' : 'Paste on PC';
+  bar.hidden = true; void bar.offsetWidth; bar.hidden = false;      // replay the drop-in animation
+  buzz(8);
+}
+$('cbClose').onclick = () => clipSelect(clipSel);
+$('cbCopy').onclick = async () => {
+  const it = clipItems.find((x) => x.id === clipSel);
+  if (!it) return;
+  const H = HostP();
+  try {
+    if (it.kind === 'image') {
+      const bytes = await receiveBytes({ t: 'clip.img', item: it.id });
+      if (H) await H.clipImage({ data: b64(bytes) });
+      else await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+    } else if (H) await H.clipText({ text: it.text });
+    else await navigator.clipboard.writeText(it.text);
+    toast(it.kind === 'image' ? 'Picture copied to this phone' : 'Copied to this phone');
+  } catch (_) { toast('Could not copy it'); }
+  clipSelect(clipSel);
+};
+$('cbPaste').onclick = async () => {
+  if (!clipSel) return;
+  try { await rq({ t: 'clip.paste', item: clipSel }); toast(isAndroid() ? 'Pasted into the selected field there' : 'Pasted on the PC'); } catch (_) { toast('Could not paste it'); }
+  clipSelect(clipSel);
+};
+$('cbSave').onclick = async () => {
+  const it = clipItems.find((x) => x.id === clipSel);
+  if (!it) return;
+  const folder = await saveFolder();
+  if (!folder) return;
+  try { await receiveTo({ t: 'clip.img', item: it.id }, { folder }); toast(`Picture saved${folder.browser ? '' : ' to ' + folder.name}`); } catch (_) { toast('Could not save it'); }
+  clipSelect(clipSel);
+};
+$('cbDel').onclick = async () => {
+  if (!clipSel) return;
+  try { await rq({ t: 'clip.del', item: clipSel }); } catch (_) {}
+  clipSel = null; $('clipBar').hidden = true;
+  clipHistLoad();
+};
+$('clipMenu').onclick = async () => {
+  const hist = caps.includes('cliphist');
+  const v = await sheet({ title: 'Clipboard', options: [{ label: 'Refresh', value: 'r', icon: 'restart' }, ...(hist ? [{ label: 'Clear the history', value: 'c', icon: 'trash', danger: true }] : [])] });
+  if (v === 'r') { if (hist) clipHistLoad(); else clipLoad(); }
+  if (v === 'c' && (await sheet({ title: 'Clear the clipboard history?', text: 'Everything listed here is removed from the device.', ok: 'Clear', danger: true }))) {
+    try { await rq({ t: 'clip.clear' }); } catch (_) {}
+    clipSel = null; $('clipBar').hidden = true; clipHistLoad();
+  }
 };
 
 /* ═══════════════════════════ files ═══════════════════════════ */
@@ -1513,8 +2299,13 @@ async function clipLoad() {
   } catch (_) { box.textContent = 'Could not read the clipboard'; box.classList.add('dim'); }
 }
 enterHooks.clip = () => {
+  const hist = caps.includes('cliphist');
+  $('clipHistSec').hidden = !hist;
+  $('clipOldSec').hidden = hist || !caps.includes('clipboard');
+  $('clipBar').hidden = true; clipSel = null;
+  $('clipText').previousElementSibling.classList.toggle('first', !hist && !caps.includes('clipboard'));
+  if (hist) { clipHistLoad(); return; }
   const canRead = caps.includes('clipboard');
-  for (const el of [$('clipPc'), $('clipPc').previousElementSibling, $('clipPc').nextElementSibling]) el.hidden = !canRead;
   $('clipText').previousElementSibling.classList.toggle('first', !canRead);
   if (canRead) clipLoad();
 };
@@ -1530,7 +2321,7 @@ $('clipCopy').onclick = async () => {
 $('clipSend').onclick = async () => {
   const text = $('clipText').value;
   if (!text) { toast('Type something first'); return; }
-  try { await rq({ t: 'clip.set', text }); toast('Sent — paste it on the device'); if (caps.includes('clipboard')) clipLoad(); } catch (_) { toast('Could not send'); }
+  try { await rq({ t: 'clip.set', text }); toast('Sent — paste it on the device'); $('clipText').value = ''; if (caps.includes('cliphist')) setTimeout(clipHistLoad, 700); else if (caps.includes('clipboard')) clipLoad(); } catch (_) { toast('Could not send'); }
 };
 
 /* ═══════════════════════════ running apps ═══════════════════════════ */
@@ -1607,6 +2398,7 @@ enterHooks.settings = () => {
   $('setHaptics').checked = store.get('haptics', false);
   $('setLock').checked = store.get('lock', false);
   $('lockGroup').hidden = !native();
+  showFolderSetting();
   applyTheme(false); applyAccent();
 };
 $('setNotify').onchange = (e) => { store.set('notify', e.target.checked); syncWatch(); };
@@ -1732,7 +2524,7 @@ $('scanBtn').onclick = async () => {
 /* ═══════════════════════════ this phone as a controlled device ═══════════════════════════ */
 
 const MOCK_HOST = new URLSearchParams(location.search).has('mockhost');
-const mockHost = { running: false, async status() { return { accessibility: true, running: this.running, code: 'K7QM-2XPA-9RTD-W4HN', name: 'Galaxy A54', lan: ['192.168.1.24:47700'], clients: 0 }; }, async start() { this.running = true; }, async stop() { this.running = false; }, async openAccessibility() {} };
+const mockHost = { running: false, async requestSound() {}, async status() { return { accessibility: true, sound: false, soundPossible: true, running: this.running, code: 'K7QM-2XPA-9RTD-W4HN', name: 'Galaxy A54', lan: ['192.168.1.24:47700'], clients: 0 }; }, async start() { this.running = true; }, async stop() { this.running = false; }, async openAccessibility() {} };
 const hostApi = () => plugin('Host') || (MOCK_HOST ? mockHost : null);
 let hostTimer = 0, hostQrFor = '';
 async function hostRefresh() {
@@ -1744,6 +2536,10 @@ async function hostRefresh() {
   $('hostSetup').hidden = st.running;
   $('hostLive').hidden = !st.running;
   const acc = $('hostAccState'), run = $('hostRunState');
+  const ss = $('hostSoundState');
+  $('hostSound').hidden = st.soundPossible === false;
+  ss.className = 'state ' + (st.sound ? 'ok' : '');
+  ss.innerHTML = st.sound ? icon('check') + 'On' : 'Allow';
   const fs = $('hostFilesState');
   fs.className = 'state ' + (st.files ? 'ok' : '');
   fs.innerHTML = st.files ? icon('check') + 'On' : 'Allow';
@@ -1777,6 +2573,15 @@ $('hostAcc').onclick = async () => {
     const ok = await sheet({ title: 'Unlock the restricted setting', text: 'Android blocks this for apps installed from a file until you allow it once:\n\n1. Tap "Open App info" below.\n2. Tap the ⋮ menu in the top-right corner.\n3. Choose "Allow restricted settings" and confirm.\n4. Come back here and tap "Allow control" again.\n\nNo ⋮ menu? First try to switch PC Remote on in Accessibility once, so the warning appears, then look again.', ok: 'Open App info', cancel: 'Close' });
     if (ok) H.openAppInfo().catch(() => {});
   }
+};
+$('hostSound').onclick = async () => {
+  const H = hostApi(); if (!H) return;
+  const st = await H.status().catch(() => ({}));
+  if (st.sound) { toast('Already allowed'); return; }
+  await H.requestSound().catch(() => toast('Sound was not allowed'));
+  const after = await H.status().catch(() => ({}));
+  if (after.sound && after.running) toast('Stop and start sharing once so the sound can be used', 4000);
+  hostRefresh();
 };
 $('hostFiles').onclick = async () => {
   const H = hostApi(); if (!H) return;

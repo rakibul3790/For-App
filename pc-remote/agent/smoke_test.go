@@ -230,8 +230,21 @@ func TestSmoke(t *testing.T) {
 			if bin, err := ffmpegPath(func(int) {}); err == nil {
 				out, _ := exec.Command(bin, "-hide_banner", "-h", "demuxer=gdigrab").CombinedOutput()
 				t.Logf("recorder options:\n%s", out)
-				out, _ = exec.Command(bin, "-hide_banner", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-t", "1", "-y", filepath.Join(t.TempDir(), "probe.mp4")).CombinedOutput()
-				t.Logf("plain capture:\n%s", out)
+				for i, v := range [][]string{
+					{"-thread_queue_size", "512", "-f", "gdigrab", "-framerate", "30", "-i", "desktop"},
+					{"-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", "desktop"},
+					{"-f", "gdigrab", "-framerate", "30", "-offset_x", "0", "-offset_y", "0", "-i", "desktop"},
+					{"-f", "gdigrab", "-framerate", "30", "-video_size", "1024x768", "-i", "desktop"},
+					{"-f", "gdigrab", "-framerate", "30", "-offset_x", "0", "-offset_y", "0", "-video_size", "1024x768", "-i", "desktop"},
+				} {
+					args := append([]string{"-hide_banner", "-loglevel", "error", "-y"}, v...)
+					args = append(args, "-t", "1", filepath.Join(t.TempDir(), fmt.Sprintf("probe%d.mp4", i)))
+					out, err := exec.Command(bin, args...).CombinedOutput()
+					t.Logf("variant %d %v: err=%v %s", i, v, err, out)
+				}
+			}
+			if b, err := os.ReadFile(filepath.Join(tmp, "agent.log")); err == nil {
+				t.Logf("agent log: %s", b)
 			}
 			t.Fatalf("recording would not start: %v", rs["err"])
 		}
