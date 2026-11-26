@@ -89,8 +89,14 @@ func TestHost(t *testing.T) {
 	frame("1-start")
 
 	key("home")
-	if frame("2-home") < 0.05 {
-		t.Error("the Home button did not change the screen: control is not working")
+	if frame("2-home") < 0.05 { // the slow emulator may not have opened the shade yet: once more
+		key("notifications")
+		time.Sleep(2500 * time.Millisecond)
+		frame("2b-shade")
+		key("home")
+		if frame("2c-home") < 0.05 {
+			t.Error("the Home button did not change the screen: control is not working")
+		}
 	}
 
 	// A recorded swipe up (opens the app drawer on a stock launcher).
