@@ -237,7 +237,7 @@ func freeName(dir, name string) string {
 }
 
 func (s *session) uploadStart(m M) error {
-	dir := filepath.Clean(str(m, "dir"))
+	dir := filepath.Clean(resolveDir(str(m, "dir")))
 	name := filepath.Base(strings.ReplaceAll(str(m, "name"), "\\", "/"))
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `<>:"/\|?*`) {
 		return errors.New("bad file name")

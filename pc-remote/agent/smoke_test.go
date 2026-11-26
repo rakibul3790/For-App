@@ -190,6 +190,34 @@ func TestSmoke(t *testing.T) {
 		t.Fatal("selection bundle is wrong")
 	}
 
+	// file management: new folder, rename, search, previews, delete (Recycle Bin), sending to the desktop
+	work := t.TempDir()
+	mk := c.request(M{"t": "fs.mkdir", "dir": work, "name": "Client Work"}, nil)["path"].(string)
+	var thumbSrc bytes.Buffer
+	png.Encode(&thumbSrc, image.NewRGBA(image.Rect(0, 0, 400, 300)))
+	os.WriteFile(filepath.Join(mk, "draft.png"), thumbSrc.Bytes(), 0o644)
+	ren := c.request(M{"t": "fs.rename", "path": filepath.Join(mk, "draft.png"), "name": "final poster.png"}, nil)["path"].(string)
+	found := c.request(M{"t": "fs.find", "dir": work, "q": "poster"}, nil)["entries"].([]any)
+	th := c.request(M{"t": "thumbs", "paths": []string{ren}, "size": 160}, nil)["thumbs"].(map[string]any)
+	t.Logf("new folder %s, renamed to %s, found %d, preview %d bytes", filepath.Base(mk), filepath.Base(ren), len(found), len(fmt.Sprint(th[ren])))
+	if len(found) != 1 || th[ren] == nil {
+		t.Fatal("search or preview failed")
+	}
+	del := c.ask(M{"t": "fs.delete", "paths": []string{ren}})
+	if _, err := os.Stat(ren); del["ok"] != true || err == nil {
+		t.Fatalf("delete failed: %v", del["err"])
+	}
+	t.Logf("deleted (recycle bin: %v)", del["recycled"])
+	known := c.request(M{"t": "known"}, nil)["dirs"].(map[string]any)
+	t.Logf("known folders: %v", known)
+	c.request(M{"t": "ul.start", "ul": "u2", "dir": "~desktop", "name": "from-phone-test.txt", "size": 5}, nil)
+	c.request(M{"t": "ul.chunk", "ul": "u2", "last": true}, []byte("hello"))
+	sent := filepath.Join(known["desktop"].(string), "from-phone-test.txt")
+	if b, err := os.ReadFile(sent); err != nil || string(b) != "hello" {
+		t.Fatalf("file sent to the desktop is missing: %v", err)
+	}
+	os.Remove(sent)
+
 	// quick actions: browser profiles, installed apps with their logos, a site's icon
 	profs := c.request(M{"t": "qa.profiles"}, nil)["profiles"]
 	t.Logf("browser profiles: %v", profs)

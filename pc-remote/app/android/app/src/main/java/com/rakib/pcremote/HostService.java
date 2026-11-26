@@ -816,10 +816,11 @@ public class HostService extends Service {
                     break;
                 case "info":
                     JSONArray caps = new JSONArray().put("screen").put("touch").put("nav").put("text").put("clipset").put("files").put("relay").put("taplabel")
-                        .put("shot").put("record").put("cliphist").put("recent").put("qa").put("refresh");
+                        .put("shot").put("record").put("cliphist").put("recent").put("qa").put("refresh")
+                        .put("fsops").put("thumbs").put("share");
                     if (HostExtras.soundAllowed(HostService.this)) caps.put("audio");
                     if (Build.VERSION.SDK_INT >= 26) caps.put("live");
-                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.2").put("caps", caps), null);
+                    reply(m, new JSONObject().put("info", info()).put("kind", "android").put("version", "3.3").put("caps", caps), null);
                     break;
                 case "screen":
                     streaming = false;
@@ -962,6 +963,61 @@ public class HostService extends Service {
                     HostExtras.forget(HostService.this, null);
                     reply(m, null, null);
                     break;
+                case "fs.rename": {
+                    if (!filesAllowed()) { reply(m, null, "no file access"); break; }
+                    File f = new File(m.optString("path"));
+                    String name = m.optString("name");
+                    if (!HostExtras.validName(name)) { reply(m, null, "that name cannot be used"); break; }
+                    File to = new File(f.getParentFile(), name);
+                    if (to.exists()) { reply(m, null, "something with that name already exists"); break; }
+                    if (!f.renameTo(to)) { reply(m, null, "could not rename"); break; }
+                    android.media.MediaScannerConnection.scanFile(HostService.this, new String[] { f.getAbsolutePath(), to.getAbsolutePath() }, null, null);
+                    reply(m, new JSONObject().put("path", to.getAbsolutePath()), null);
+                    break;
+                }
+                case "fs.mkdir": {
+                    if (!filesAllowed()) { reply(m, null, "no file access"); break; }
+                    String name = m.optString("name");
+                    if (!HostExtras.validName(name)) { reply(m, null, "that name cannot be used"); break; }
+                    File d = freeName(HostExtras.resolve(m.optString("dir")), name);
+                    if (!d.mkdirs()) { reply(m, null, "could not make the folder"); break; }
+                    reply(m, new JSONObject().put("path", d.getAbsolutePath()), null);
+                    break;
+                }
+                case "fs.delete": {
+                    if (!filesAllowed()) { reply(m, null, "no file access"); break; }
+                    JSONArray paths = m.optJSONArray("paths");
+                    JSONArray failed = new JSONArray();
+                    for (int i = 0; paths != null && i < paths.length(); i++) {
+                        File f = new File(paths.getString(i));
+                        if (!HostExtras.deleteTree(f)) failed.put(f.getName());
+                        else android.media.MediaScannerConnection.scanFile(HostService.this, new String[] { f.getAbsolutePath() }, null, null);
+                    }
+                    reply(m, new JSONObject().put("recycled", false).put("failed", failed), failed.length() > 0 ? "could not delete " + failed.join(", ") : null);
+                    break;
+                }
+                case "fs.find":
+                    new Thread(() -> {
+                        try {
+                            if (!filesAllowed()) { reply(m, null, "no file access"); return; }
+                            reply(m, new JSONObject().put("entries", HostExtras.find(new File(m.optString("dir")), m.optString("q"))), null);
+                        } catch (Exception e) { try { reply(m, null, "search failed"); } catch (Exception ignored) {} }
+                    }, "pcr-find").start();
+                    break;
+                case "thumbs":
+                    new Thread(() -> {
+                        try {
+                            if (!filesAllowed()) { reply(m, new JSONObject().put("thumbs", new JSONObject()), null); return; }
+                            reply(m, new JSONObject().put("thumbs", HostExtras.thumbs(m.optJSONArray("paths"), Math.max(32, Math.min(1600, m.optInt("size", 160))))), null);
+                        } catch (Exception e) { try { reply(m, null, "previews failed"); } catch (Exception ignored) {} }
+                    }, "pcr-thumbs").start();
+                    break;
+                case "known": {
+                    JSONObject d = new JSONObject();
+                    for (String k : new String[] { "desktop", "downloads", "documents", "pictures" }) d.put(k, HostExtras.known(k).getAbsolutePath());
+                    reply(m, new JSONObject().put("dirs", d), null);
+                    break;
+                }
                 case "recent":
                     new Thread(() -> {
                         try {
@@ -1083,7 +1139,7 @@ public class HostService extends Service {
         String uploadStart(JSONObject m) {
             try {
                 if (!filesAllowed()) return "no file access";
-                File dir = new File(m.optString("dir"));
+                File dir = HostExtras.resolve(m.optString("dir"));
                 String name = new File(m.optString("name").replace('\\', '/')).getName();
                 if (name.isEmpty() || name.equals(".") || name.equals("..")) return "bad file name";
                 if (!dir.isDirectory()) return "folder not found";

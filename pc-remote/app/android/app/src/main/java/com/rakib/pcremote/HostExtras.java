@@ -450,4 +450,92 @@ final class HostExtras {
         ctx.getSharedPreferences(HIST, Context.MODE_PRIVATE).edit().putString("items", (id == null ? new JSONArray() : out).toString()).apply();
     }
 
+
+    /* ───────────────────────────── file management ───────────────────────────── */
+
+    static boolean validName(String n) {
+        return n != null && !n.isEmpty() && !n.equals(".") && !n.equals("..") && !n.matches(".*[<>:\"/\\\\|?*].*") && n.trim().equals(n);
+    }
+
+    static File known(String name) {
+        String d;
+        switch (name) {
+            case "pictures": d = android.os.Environment.DIRECTORY_PICTURES; break;
+            case "documents": d = android.os.Environment.DIRECTORY_DOCUMENTS; break;
+            default: d = android.os.Environment.DIRECTORY_DOWNLOADS;      // a phone has no desktop
+        }
+        File f = android.os.Environment.getExternalStoragePublicDirectory(d);
+        f.mkdirs();
+        return f;
+    }
+
+    static File resolve(String dir) {
+        return dir != null && dir.startsWith("~") ? known(dir.substring(1)) : new File(dir == null ? "" : dir);
+    }
+
+    static boolean deleteTree(File f) {
+        File[] kids = f.isDirectory() ? f.listFiles() : null;
+        if (kids != null) for (File k : kids) deleteTree(k);
+        return f.delete();
+    }
+
+    static JSONArray find(File dir, String q) throws Exception {
+        JSONArray out = new JSONArray();
+        String needle = q.trim().toLowerCase(Locale.ROOT);
+        if (needle.isEmpty()) return out;
+        long deadline = System.currentTimeMillis() + 8000;
+        java.util.ArrayDeque<File> todo = new java.util.ArrayDeque<>();
+        todo.add(dir);
+        int seen = 0;
+        while (!todo.isEmpty() && out.length() < 200 && seen < 60000 && System.currentTimeMillis() < deadline) {
+            File[] kids = todo.poll().listFiles();
+            if (kids == null) continue;
+            for (File k : kids) {
+                seen++;
+                if (k.getName().startsWith(".")) continue;
+                if (k.isDirectory()) todo.add(k);
+                if (k.getName().toLowerCase(Locale.ROOT).contains(needle)) {
+                    out.put(new JSONObject().put("name", k.getName()).put("path", k.getAbsolutePath()).put("dir", k.isDirectory())
+                        .put("size", k.isDirectory() ? 0 : k.length()).put("mtime", k.lastModified()));
+                }
+            }
+        }
+        return out;
+    }
+
+    static JSONObject thumbs(JSONArray paths, int size) throws Exception {
+        JSONObject out = new JSONObject();
+        for (int i = 0; i < paths.length() && i < 80; i++) {
+            File f = new File(paths.getString(i));
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            boolean video = n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".webm") || n.endsWith(".3gp") || n.endsWith(".mov");
+            boolean picture = n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp") || n.endsWith(".gif") || n.endsWith(".heic");
+            if (!f.isFile() || !(video || picture)) continue;
+            String t = thumbSized(f, video, size);
+            if (t != null) out.put(f.getAbsolutePath(), t);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String thumbSized(File f, boolean video, int size) {
+        try {
+            Bitmap b;
+            if (Build.VERSION.SDK_INT >= 29) {
+                b = video ? ThumbnailUtils.createVideoThumbnail(f, new Size(size, size), null) : ThumbnailUtils.createImageThumbnail(f, new Size(size, size), null);
+            } else if (video) {
+                b = ThumbnailUtils.createVideoThumbnail(f.getAbsolutePath(), MediaStore.Images.Thumbnails.MINI_KIND);
+            } else {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                o.inSampleSize = Math.max(1, Math.max(o.outWidth, o.outHeight) / size);
+                o.inJustDecodeBounds = false;
+                b = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            }
+            return b == null ? null : dataUrl(b, false, 72);
+        } catch (Exception e) {
+            return null;
+        }
+    }
 }

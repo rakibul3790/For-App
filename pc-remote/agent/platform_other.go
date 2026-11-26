@@ -46,10 +46,10 @@ func deviceKind() string {
 }
 func deviceCaps() []string {
 	if fakePhone {
-		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record", "qa", "refresh"}
+		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record", "qa", "refresh", "fsops", "thumbs", "share"}
 	}
 	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink",
-		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh"}
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh", "fsops", "thumbs", "pathqa", "share"}
 }
 
 // The stand-in "draws" pen strokes onto its test picture.
@@ -363,3 +363,19 @@ func detectForeground() (M, error) {
 	return M{"kind": "url", "url": "https://claude.ai/new", "browser": "chrome", "profile": "Profile 1", "name": "Claude", "title": "Claude - Studio Work - Google Chrome"}, nil
 }
 func refreshFront() { log.Printf("refresh") }
+
+/* ── file stand-ins ── */
+
+const recycles = false
+
+func trashPath(p string) error {
+	d := filepath.Join(dataDir(), "trash")
+	os.MkdirAll(d, 0o755)
+	return os.Rename(p, filepath.Join(d, filepath.Base(p)+"-"+randHex(3)))
+}
+func knownDir(name string) string {
+	d := filepath.Join(dataDir(), "known", name)
+	os.MkdirAll(d, 0o755)
+	return d
+}
+func platformThumb(path string, size int) image.Image { return nil }

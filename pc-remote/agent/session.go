@@ -345,6 +345,8 @@ func (s *session) dispatch(m M, payload []byte) {
 		refreshFront()
 		inputMu.Unlock()
 		s.reply(m, nil, nil)
+	case "fs.rename", "fs.mkdir", "fs.delete", "fs.find", "thumbs", "known":
+		go s.fileOp(m)
 	case "recent":
 		go func() { items, err := recentMedia(); s.reply(m, M{"items": items}, err) }()
 	case "aud":

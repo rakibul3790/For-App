@@ -8,12 +8,15 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"github.com/go-ole/go-ole"
 	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,7 +67,8 @@ const tunnelBinaryName = "pcr-cloudflared.exe"
 func deviceKind() string { return "pc" }
 func deviceCaps() []string {
 	caps := []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet",
-		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh"}
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh",
+		"fsops", "thumbs", "pathqa", "share"}
 	if penAvailable() {
 		caps = append(caps, "ink")
 	}
@@ -755,4 +759,65 @@ func ffmpegPrepare(path string) {
 	}
 	defer k.Close()
 	k.SetStringValue(path, "~ HIGHDPIAWARE")
+}
+
+/* ── files: Recycle Bin, known folders, the PC's own previews ── */
+
+const recycles = true
+
+func trashPath(p string) error {
+	if _, err := os.Stat(p); err != nil {
+		return err
+	}
+	from, err := windows.UTF16FromString(p)
+	if err != nil {
+		return err
+	}
+	from = append(from, 0) // the list ends with an extra NUL
+	op := struct {
+		hwnd                  uintptr
+		wFunc                 uint32
+		pFrom, pTo            *uint16
+		fFlags                uint16
+		fAnyOperationsAborted int32
+		hNameMappings         uintptr
+		lpszProgressTitle     *uint16
+	}{wFunc: 3 /* FO_DELETE */, pFrom: &from[0], fFlags: 0x0040 | 0x0010 | 0x0004 | 0x0400 /* ALLOWUNDO|NOCONFIRMATION|SILENT|NOERRORUI */}
+	r, _, _ := shell32.NewProc("SHFileOperationW").Call(uintptr(unsafe.Pointer(&op)))
+	if r != 0 || op.fAnyOperationsAborted != 0 {
+		return errors.New("could not delete")
+	}
+	return nil
+}
+
+func knownDir(name string) string {
+	ids := map[string]*windows.KNOWNFOLDERID{"desktop": windows.FOLDERID_Desktop, "downloads": windows.FOLDERID_Downloads,
+		"documents": windows.FOLDERID_Documents, "pictures": windows.FOLDERID_Pictures}
+	if id, ok := ids[name]; ok {
+		if p, err := windows.KnownFolderPath(id, 0); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// platformThumb asks Windows for the same preview File Explorer shows (works for videos, PDFs, many design files).
+func platformThumb(path string, size int) image.Image {
+	var img image.Image
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		ole.CoInitializeEx(0, ole.COINIT_APARTMENTTHREADED)
+		defer ole.CoUninitialize()
+		if b := shellImageFlags(path, size, 0x8 /* THUMBNAILONLY */); len(b) > 0 {
+			img, _ = png.Decode(bytes.NewReader(b))
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(4 * time.Second):
+	}
+	return img
 }

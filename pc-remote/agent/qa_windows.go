@@ -233,6 +233,10 @@ func appIcon(app string) string {
 type shellItemImageFactory struct{ vtbl *[4]uintptr }
 
 func shellImage(parsingName string, size int) []byte {
+	return shellImageFlags(parsingName, size, 0x4|0x1) // icon only, bigger is fine
+}
+
+func shellImageFlags(parsingName string, size int, flags uintptr) []byte {
 	p, _ := windows.UTF16PtrFromString(parsingName)
 	var f *shellItemImageFactory
 	if r, _, _ := pSHCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(p)), 0, uintptr(unsafe.Pointer(iidShellItemImageFactory)), uintptr(unsafe.Pointer(&f))); r != 0 || f == nil {
@@ -241,8 +245,7 @@ func shellImage(parsingName string, size int) []byte {
 	defer syscall.SyscallN(f.vtbl[2], uintptr(unsafe.Pointer(f))) // Release
 	var hbm uintptr
 	sz := uintptr(uint32(size)) | uintptr(uint32(size))<<32 // SIZE passed by value
-	const iconOnly, biggerOK = 0x4, 0x1
-	if r, _, _ := syscall.SyscallN(f.vtbl[3], uintptr(unsafe.Pointer(f)), sz, iconOnly|biggerOK, uintptr(unsafe.Pointer(&hbm))); r != 0 || hbm == 0 {
+	if r, _, _ := syscall.SyscallN(f.vtbl[3], uintptr(unsafe.Pointer(f)), sz, flags, uintptr(unsafe.Pointer(&hbm))); r != 0 || hbm == 0 {
 		return nil
 	}
 	defer pDeleteObject.Call(hbm)
@@ -307,6 +310,12 @@ func runQuickAction(m M) error {
 			cmd = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), "shell:AppsFolder\\"+app)
 		}
 		return cmd.Start()
+	case "path":
+		p := filepath.Clean(str(m, "path"))
+		if _, err := os.Stat(p); err != nil {
+			return errors.New("that folder or file is no longer there")
+		}
+		return exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), p).Start()
 	case "url":
 		u := str(m, "url")
 		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {

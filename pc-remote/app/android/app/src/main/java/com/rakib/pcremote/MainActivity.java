@@ -16,6 +16,43 @@ public class MainActivity extends BridgeActivity {
     private ActivityResultLauncher<Intent> testCapture;
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        takeIntent(intent);
+    }
+
+    /** Things shared to PC Remote from other apps, and taps on home-screen shortcuts. */
+    private void takeIntent(Intent intent) {
+        if (intent == null || intent.getAction() == null) return;
+        String a = intent.getAction();
+        try {
+            if (Intent.ACTION_SEND.equals(a) || Intent.ACTION_SEND_MULTIPLE.equals(a)) {
+                java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+                if (Intent.ACTION_SEND_MULTIPLE.equals(a)) {
+                    java.util.ArrayList<android.net.Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                    if (list != null) uris.addAll(list);
+                } else {
+                    android.net.Uri u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                    if (u != null) uris.add(u);
+                }
+                HostPlugin.shared(this, uris, uris.isEmpty() ? intent.getStringExtra(Intent.EXTRA_TEXT) : null);
+                notifyWeb("pcrShare");
+            } else if (HostPlugin.ACTION_RUN.equals(a)) {
+                HostPlugin.launch = new String[] { intent.getStringExtra("device"), intent.getStringExtra("action") };
+                notifyWeb("pcrLaunch");
+            }
+        } catch (Exception ignored) {}
+        intent.setAction(Intent.ACTION_MAIN);               // handle it once only
+    }
+
+    private void notifyWeb(String event) {
+        try {
+            if (getBridge() != null) getBridge().triggerWindowJSEvent(event);
+        } catch (Exception ignored) {}
+    }
+
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(WatchPlugin.class);
         registerPlugin(HostPlugin.class);
@@ -34,6 +71,8 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+
+        takeIntent(getIntent());
 
         // Automated tests of debug builds start sharing without tapping through the app:
         //   am start -n com.rakib.pcremote/.MainActivity --ez autohost true --es code XXXX-…

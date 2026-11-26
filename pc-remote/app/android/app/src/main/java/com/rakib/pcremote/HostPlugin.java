@@ -400,6 +400,156 @@ public class HostPlugin extends Plugin {
         call.resolve(res);
     }
 
+    /* ── things shared to PC Remote from other apps ── */
+
+    static final String ACTION_RUN = "com.rakib.pcremote.RUN";
+    static volatile String[] launch;                            // {device id, action id} from a home-screen shortcut
+    private static final java.util.List<android.net.Uri> sharedUris = new java.util.ArrayList<>();
+    private static String sharedText;
+
+    static synchronized void shared(Context ctx, java.util.List<android.net.Uri> uris, String text) {
+        sharedUris.clear();
+        sharedUris.addAll(uris);
+        sharedText = text;
+    }
+
+    /** What was shared: {text} or {files: [{id, name, size, mime}]}; empty once taken. */
+    @PluginMethod
+    public void takeShared(PluginCall call) {
+        JSObject res = new JSObject();
+        synchronized (HostPlugin.class) {
+            if (sharedText != null) res.put("text", sharedText);
+            JSArray files = new JSArray();
+            android.content.ContentResolver cr = getContext().getContentResolver();
+            for (int i = 0; i < sharedUris.size(); i++) {
+                android.net.Uri u = sharedUris.get(i);
+                String name = "file";
+                long size = -1;
+                try (android.database.Cursor c = cr.query(u, new String[] { android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE }, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        if (!c.isNull(0)) name = c.getString(0);
+                        if (!c.isNull(1)) size = c.getLong(1);
+                    }
+                } catch (Exception ignored) {}
+                if (size < 0) {
+                    try (android.content.res.AssetFileDescriptor fd = cr.openAssetFileDescriptor(u, "r")) { size = fd == null ? 0 : fd.getLength(); } catch (Exception ignored) {}
+                }
+                JSObject f = new JSObject();
+                f.put("id", "s" + i + ":" + u.toString());
+                f.put("name", name);
+                f.put("size", Math.max(0, size));
+                f.put("mime", cr.getType(u));
+                files.put(f);
+            }
+            res.put("files", files);
+            sharedText = null;
+        }
+        call.resolve(res);
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.io.InputStream> readers = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Reads the next piece (base64) of a shared file; {data, done}. */
+    @PluginMethod
+    public void readShared(PluginCall call) {
+        String id = call.getString("id", "");
+        int max = call.getInt("max", 256 * 1024);
+        try {
+            java.io.InputStream in = readers.get(id);
+            if (in == null) {
+                in = getContext().getContentResolver().openInputStream(android.net.Uri.parse(id.substring(id.indexOf(':') + 1)));
+                readers.put(id, in);
+            }
+            byte[] buf = new byte[max];
+            int n = 0;
+            while (n < max) {
+                int r = in.read(buf, n, max - n);
+                if (r < 0) break;
+                n += r;
+            }
+            boolean done = n < max;
+            if (done) { in.close(); readers.remove(id); }
+            JSObject res = new JSObject();
+            res.put("data", android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP));
+            res.put("done", done);
+            call.resolve(res);
+        } catch (Exception e) {
+            readers.remove(id);
+            call.reject("could not read the shared file");
+        }
+    }
+
+    @PluginMethod
+    public void doneShared(PluginCall call) {
+        synchronized (HostPlugin.class) { sharedUris.clear(); }
+        for (java.io.InputStream in : readers.values()) { try { in.close(); } catch (Exception ignored) {} }
+        readers.clear();
+        call.resolve();
+    }
+
+    /* ── home-screen shortcuts ── */
+
+    @PluginMethod
+    public void takeLaunch(PluginCall call) {
+        JSObject res = new JSObject();
+        String[] l = launch;
+        launch = null;
+        if (l != null) { res.put("device", l[0]); res.put("action", l[1]); }
+        call.resolve(res);
+    }
+
+    /** Asks the launcher to pin a shortcut that runs one quick action. */
+    @PluginMethod
+    public void pinShortcut(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) { call.reject("this home screen does not take shortcuts"); return; }
+            String device = call.getString("device", ""), action = call.getString("action", ""), label = call.getString("label", "Action");
+            Intent i = new Intent(ctx, MainActivity.class).setAction(ACTION_RUN).putExtra("device", device).putExtra("action", action)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            androidx.core.graphics.drawable.IconCompat icon = null;
+            String img = call.getString("icon", "");
+            if (img != null && img.startsWith("data:image/") && !img.startsWith("data:image/svg")) {
+                byte[] raw = android.util.Base64.decode(img.substring(img.indexOf(',') + 1), android.util.Base64.DEFAULT);
+                android.graphics.Bitmap src = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.length);
+                if (src != null) {
+                    // logos sit on a white rounded card so they look right on any home screen
+                    int s = 192;
+                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas cv = new android.graphics.Canvas(b);
+                    android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+                    p.setColor(0xFFFFFFFF);
+                    cv.drawRoundRect(new android.graphics.RectF(0, 0, s, s), 44, 44, p);
+                    int pad = 36;
+                    cv.drawBitmap(src, null, new android.graphics.Rect(pad, pad, s - pad, s - pad), p);
+                    icon = androidx.core.graphics.drawable.IconCompat.createWithBitmap(b);
+                }
+            }
+            if (icon == null) icon = androidx.core.graphics.drawable.IconCompat.createWithResource(ctx, R.mipmap.ic_launcher);
+            androidx.core.content.pm.ShortcutInfoCompat info = new androidx.core.content.pm.ShortcutInfoCompat.Builder(ctx, "qa-" + device + "-" + action)
+                .setShortLabel(label.length() > 24 ? label.substring(0, 24) : label).setLongLabel(label).setIcon(icon).setIntent(i).build();
+            androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(ctx, info, null);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("could not add the shortcut");
+        }
+    }
+
+    /** Shares a saved file (content:// uri) with another app. */
+    @PluginMethod
+    public void shareUri(PluginCall call) {
+        try {
+            android.net.Uri uri = android.net.Uri.parse(call.getString("uri", ""));
+            Intent send = new Intent(Intent.ACTION_SEND).setType(call.getString("mime", "*/*")).putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContext().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("could not share it");
+        }
+    }
+
     /** Opens a saved file with the phone's own viewer. */
     @PluginMethod
     public void openFile(PluginCall call) {
