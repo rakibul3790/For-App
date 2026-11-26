@@ -98,6 +98,33 @@ func dial(t *testing.T, url, code string) *client {
 	return &client{t: t, ws: ws, out: newSealer(sk, 2), in: newSealer(sk, 1)}
 }
 
+// ask is request without failing the test when the answer is an error.
+func (c *client) ask(meta M) M {
+	c.id++
+	id := float64(c.id)
+	meta["id"] = c.id
+	c.send(meta, nil)
+	m, _ := c.until(func(m M) bool { return m["re"] == id })
+	return m
+}
+
+// blob fetches data sent as dl.chunk messages (screenshots, files, recordings).
+func (c *client) blob(req M) []byte {
+	head := c.request(req, nil)
+	var data []byte
+	for {
+		m, p := c.until(func(m M) bool { return m["t"] == "dl.chunk" && m["dl"] == head["dl"] })
+		if e, _ := m["err"].(string); e != "" {
+			c.t.Fatalf("blob error: %s", e)
+		}
+		data = append(data, p...)
+		if m["last"] == true {
+			return data
+		}
+		c.send(M{"t": "dl.ack", "dl": head["dl"]}, nil)
+	}
+}
+
 // tryDial is dial for an address that may not be ready yet: nil instead of a failed test.
 func tryDial(url, code string, t *testing.T) *client {
 	ws, _, err := websocket.DefaultDialer.Dial(url, nil)

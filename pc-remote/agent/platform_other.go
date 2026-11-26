@@ -5,10 +5,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"log"
 	"os"
 	"os/exec"
@@ -44,10 +46,10 @@ func deviceKind() string {
 }
 func deviceCaps() []string {
 	if fakePhone {
-		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record"}
+		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record", "qa", "refresh"}
 	}
 	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink",
-		"shot", "snip", "cliphist", "climg", "select", "audio", "record"}
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh"}
 }
 
 // The stand-in "draws" pen strokes onto its test picture.
@@ -327,3 +329,37 @@ func recentMedia() ([]M, error) {
 	})
 	return out, nil
 }
+
+/* ── quick-action stand-ins ── */
+
+func browserProfiles() []M {
+	return []M{{"browser": "chrome", "browserName": "Chrome", "dir": "Default", "name": "Rakib (Personal)", "account": "rakib@example.com", "last": true},
+		{"browser": "chrome", "browserName": "Chrome", "dir": "Profile 1", "name": "Studio Work", "account": "studio@example.com"},
+		{"browser": "edge", "browserName": "Edge", "dir": "Default", "name": "Edge"}}
+}
+func installedApps() ([]M, error) {
+	return []M{{"name": "Adobe Illustrator 2025", "app": "Adobe.Illustrator"}, {"name": "Claude", "app": "Claude_pzs8sxrjxfjjc!Claude"},
+		{"name": "Google Chrome", "app": "Chrome"}, {"name": "Notepad", "app": "Microsoft.WindowsNotepad!App"}, {"name": "Figma", "app": "com.figma.Desktop"},
+		{"name": "Photoshop", "app": "Adobe.Photoshop"}, {"name": "Spotify", "app": "SpotifyAB.SpotifyMusic!Spotify"}}, nil
+}
+func appIcon(app string) string {
+	var h uint32 = 2166136261
+	for _, c := range app {
+		h = (h ^ uint32(c)) * 16777619
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	col := color.RGBA{uint8(h), uint8(h >> 8), uint8(h >> 16), 255}
+	for y := 6; y < 58; y++ {
+		for x := 6; x < 58; x++ {
+			img.SetRGBA(x, y, col)
+		}
+	}
+	var buf bytes.Buffer
+	png.Encode(&buf, img)
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+func runQuickAction(m M) error { log.Printf("quick action %v", m); return nil }
+func detectForeground() (M, error) {
+	return M{"kind": "url", "url": "https://claude.ai/new", "browser": "chrome", "profile": "Profile 1", "name": "Claude", "title": "Claude - Studio Work - Google Chrome"}, nil
+}
+func refreshFront() { log.Printf("refresh") }

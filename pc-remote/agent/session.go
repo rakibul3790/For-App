@@ -296,7 +296,7 @@ func (s *session) dispatch(m M, payload []byte) {
 		go func() { s.reply(m, M{"items": histList()}, nil) }()
 	case "clip.img":
 		go func() {
-			b, err := histImage(str(m, "id"))
+			b, err := histImage(str(m, "item"))
 			if err != nil {
 				s.reply(m, nil, errors.New("not found"))
 				return
@@ -304,9 +304,9 @@ func (s *session) dispatch(m M, payload []byte) {
 			s.sendBlob(m, "Clipboard "+time.Now().Format("2006-01-02 15-04-05")+".png", b)
 		}()
 	case "clip.use":
-		s.reply(m, nil, histUse(str(m, "id")))
+		s.reply(m, nil, histUse(str(m, "item")))
 	case "clip.paste":
-		err := histUse(str(m, "id"))
+		err := histUse(str(m, "item"))
 		if err == nil {
 			time.Sleep(150 * time.Millisecond)
 			inputMu.Lock()
@@ -315,7 +315,7 @@ func (s *session) dispatch(m M, payload []byte) {
 		}
 		s.reply(m, nil, err)
 	case "clip.del":
-		histDelete(str(m, "id"))
+		histDelete(str(m, "item"))
 		s.reply(m, nil, nil)
 	case "clip.clear":
 		histClear()
@@ -338,6 +338,13 @@ func (s *session) dispatch(m M, payload []byte) {
 			res, err := bundle(paths)
 			s.reply(m, res, err)
 		}()
+	case "qa.profiles", "qa.apps", "qa.icon", "qa.favicon", "qa.run", "qa.detect":
+		go s.quickAction(m)
+	case "refresh":
+		inputMu.Lock()
+		refreshFront()
+		inputMu.Unlock()
+		s.reply(m, nil, nil)
 	case "recent":
 		go func() { items, err := recentMedia(); s.reply(m, M{"items": items}, err) }()
 	case "aud":

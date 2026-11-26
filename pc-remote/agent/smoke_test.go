@@ -9,7 +9,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"image"
 	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSmoke(t *testing.T) {
@@ -25,6 +29,7 @@ func TestSmoke(t *testing.T) {
 	os.Setenv("PCR_DATA", tmp)
 	platformInit()
 	cfg.load()
+	go clipWatch()
 	code := cfg.get().Code
 
 	mux := http.NewServeMux()
@@ -106,6 +111,135 @@ func TestSmoke(t *testing.T) {
 	c.send(M{"t": "kd", "k": "shift", "down": true}, nil)
 	c.send(M{"t": "kd", "k": "shift", "down": false}, nil)
 	c.request(M{"t": "ping"}, nil)
+
+	// full-resolution screenshots: one monitor, all monitors, part of a monitor
+	for _, req := range []M{
+		{"t": "shot", "display": 0},
+		{"t": "shot", "all": true},
+		{"t": "shot", "display": 0, "rect": []float64{0.25, 0.25, 0.5, 0.5}},
+	} {
+		b := c.blob(req)
+		img, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatalf("screenshot %v is not a PNG: %v", req, err)
+		}
+		t.Logf("screenshot %v: %dx%d, %d KB", req, img.Bounds().Dx(), img.Bounds().Dy(), len(b)/1024)
+		if _, isRect := req["rect"]; isRect {
+			if abs(img.Bounds().Dx()-ds[0].W/2) > 2 {
+				t.Fatal("area screenshot has the wrong size")
+			}
+		} else if img.Bounds().Dx() < ds[0].W {
+			t.Fatal("screenshot is smaller than the screen")
+		}
+	}
+
+	// clipboard history: texts and a picture, newest first; an old one can be used again
+	c.request(M{"t": "clip.set", "text": "first copy"}, nil)
+	time.Sleep(900 * time.Millisecond)
+	c.request(M{"t": "clip.set", "text": "second copy ✓"}, nil)
+	time.Sleep(900 * time.Millisecond)
+	var pic bytes.Buffer
+	sq := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	for i := range sq.Pix {
+		sq.Pix[i] = byte(i)
+		if i%4 == 3 {
+			sq.Pix[i] = 255
+		}
+	}
+	png.Encode(&pic, sq)
+	if err := clipSetImage(pic.Bytes()); err != nil {
+		t.Fatalf("putting a picture on the clipboard: %v", err)
+	}
+	time.Sleep(900 * time.Millisecond)
+	var kinds []string
+	var firstID, imgID string
+	for _, it := range c.request(M{"t": "clip.list"}, nil)["items"].([]any) {
+		mm := it.(map[string]any)
+		kinds = append(kinds, mm["kind"].(string)+":"+fmt.Sprint(mm["text"]))
+		if mm["text"] == "first copy" {
+			firstID = mm["id"].(string)
+		}
+		if mm["kind"] == "image" && imgID == "" {
+			imgID = mm["id"].(string)
+		}
+	}
+	t.Logf("clipboard history: %v", kinds)
+	if firstID == "" || imgID == "" {
+		t.Fatal("clipboard history is missing a text or the picture")
+	}
+	if img, err := png.Decode(bytes.NewReader(c.blob(M{"t": "clip.img", "item": imgID}))); err != nil || img.Bounds().Dx() != 40 {
+		t.Fatalf("picture from the history: %v", err)
+	}
+	c.request(M{"t": "clip.use", "item": firstID}, nil)
+	if got, _ := clipGet(); got != "first copy" {
+		t.Fatalf("using an old copy: clipboard has %q", got)
+	}
+
+	// files selected on the PC: a folder (with its inside) and a file
+	sel := t.TempDir()
+	os.MkdirAll(filepath.Join(sel, "Project", "assets"), 0o755)
+	os.WriteFile(filepath.Join(sel, "Project", "assets", "logo.svg"), []byte("<svg/>"), 0o644)
+	os.WriteFile(filepath.Join(sel, "poster.png"), []byte("png"), 0o644)
+	var rels []string
+	for _, it := range c.request(M{"t": "sel.list", "paths": []string{filepath.Join(sel, "Project"), filepath.Join(sel, "poster.png")}}, nil)["items"].([]any) {
+		rels = append(rels, it.(map[string]any)["rel"].(string))
+	}
+	t.Logf("selection bundle: %v", rels)
+	if len(rels) != 2 || !strings.Contains(strings.Join(rels, ","), "Project/assets/logo.svg") {
+		t.Fatal("selection bundle is wrong")
+	}
+
+	// quick actions: browser profiles, installed apps with their logos, a site's icon
+	profs := c.request(M{"t": "qa.profiles"}, nil)["profiles"]
+	t.Logf("browser profiles: %v", profs)
+	if runtime.GOOS == "windows" {
+		apps := c.request(M{"t": "qa.apps"}, nil)["apps"].([]any)
+		t.Logf("installed apps: %d", len(apps))
+		if len(apps) == 0 {
+			t.Fatal("no installed apps listed")
+		}
+		withIcon := 0
+		for _, a := range apps[:min(8, len(apps))] {
+			am := a.(map[string]any)
+			ic, _ := c.request(M{"t": "qa.icon", "app": am["app"]}, nil)["icon"].(string)
+			if strings.HasPrefix(ic, "data:image/png;base64,") {
+				withIcon++
+			}
+			t.Logf("  %v (%v): logo %d bytes", am["name"], am["app"], len(ic))
+		}
+		if withIcon == 0 {
+			t.Error("no app logo could be read")
+		}
+		fav, _ := c.request(M{"t": "qa.favicon", "url": "https://github.com"}, nil)["icon"].(string)
+		t.Logf("github.com icon: %d bytes", len(fav))
+		det := c.ask(M{"t": "qa.detect"})
+		t.Logf("window in front: %v", det)
+	}
+	c.request(M{"t": "refresh"}, nil)
+
+	// sound: capture what the PC plays (CI machines often have no sound device)
+	ar := c.ask(M{"t": "aud", "on": true})
+	t.Logf("sound to phone: ok=%v err=%v", ar["ok"], ar["err"])
+	c.request(M{"t": "aud", "on": false}, nil)
+
+	// recording: three seconds of the screen, as an MP4
+	if os.Getenv("PCR_TEST_RECORD") != "" {
+		rs := c.ask(M{"t": "rec.start", "display": 0})
+		if rs["ok"] != true {
+			t.Fatalf("recording would not start: %v", rs["err"])
+		}
+		time.Sleep(3 * time.Second)
+		stop := c.request(M{"t": "rec.stop"}, nil)
+		mp4 := c.blob(M{"t": "dl", "path": stop["path"], "temp": true})
+		t.Logf("recording: %v seconds, %d KB", stop["secs"], len(mp4)/1024)
+		if len(mp4) < 8 || string(mp4[4:8]) != "ftyp" {
+			t.Fatal("recording is not an MP4")
+		}
+		time.Sleep(300 * time.Millisecond)
+		if _, err := os.Stat(stop["path"].(string)); err == nil {
+			t.Error("the recording was not removed from the PC after sending")
+		}
+	}
 
 	// clipboard, including non-Latin text
 	want := "PC Remote ✓ বাংলা লেখা"

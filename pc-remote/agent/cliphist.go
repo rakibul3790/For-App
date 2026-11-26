@@ -203,7 +203,7 @@ func histThumb(id string) string {
 
 func histList() []clipItem {
 	hist.Lock()
-	items := append([]clipItem(nil), hist.items...)
+	items := append([]clipItem{}, hist.items...)
 	hist.Unlock()
 	for i := range items {
 		if items[i].Kind == "image" {

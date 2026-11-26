@@ -64,7 +64,7 @@ const tunnelBinaryName = "pcr-cloudflared.exe"
 func deviceKind() string { return "pc" }
 func deviceCaps() []string {
 	caps := []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet",
-		"shot", "snip", "cliphist", "climg", "select", "audio", "record"}
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh"}
 	if penAvailable() {
 		caps = append(caps, "ink")
 	}
