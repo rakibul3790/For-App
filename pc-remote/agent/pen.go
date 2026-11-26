@@ -28,6 +28,7 @@ var pen struct {
 	seen    time.Time // last message from the phone
 	owner   *session
 	failed  bool // Windows refused pen input: strokes go as mouse until the tablet is opened again
+	misses  int  // pen strokes after which the pointer was not where the pen went
 }
 
 func init() { go penKeepAlive() }
@@ -130,6 +131,7 @@ func penApply(a string, p penPoint) {
 		if pen.down {
 			if pen.ink {
 				penInject(penUp, p, pen.eraser, pen.barrel)
+				go penCheckDelivered(p)
 			} else {
 				mouseMove(p.x, p.y)
 				mouseButton("l", false)
@@ -159,10 +161,32 @@ func penFallback() {
 	}
 }
 
+// penCheckDelivered: Windows moves the pointer along with a pen it accepted. If after two
+// strokes in a row the pointer is nowhere near where the pen went, the pen input is not
+// arriving on this PC, so strokes switch to the mouse (which always works).
+func penCheckDelivered(p penPoint) {
+	time.Sleep(150 * time.Millisecond)
+	x, y := cursorPos()
+	pen.Lock()
+	defer pen.Unlock()
+	if !pen.ink {
+		return
+	}
+	if iabs(x-p.x) > 40 || iabs(y-p.y) > 40 {
+		pen.misses++
+		log.Printf("pen stroke ended at %d,%d but the pointer is at %d,%d (%d)", p.x, p.y, x, y, pen.misses)
+		if pen.misses >= 2 {
+			penFallback()
+		}
+	} else {
+		pen.misses = 0
+	}
+}
+
 // tabletInfo answers which monitor the program in front is on (the tablet follows it).
 func (s *session) tabletInfo(m M) {
 	pen.Lock()
-	pen.failed = false // a fresh start: try pen input again
+	pen.failed, pen.misses = false, 0 // a fresh start: try pen input again
 	pen.Unlock()
 	d, app, title := foregroundInfo()
 	s.reply(m, M{"display": d, "app": app, "title": title, "displays": len(displays()), "ink": penAvailable()}, nil)
@@ -309,4 +333,11 @@ func releaseHeld(s *session) {
 		keyHold(k, false)
 	}
 	delete(held.keys, s)
+}
+
+func iabs(a int) int {
+	if a < 0 {
+		return -a
+	}
+	return a
 }
