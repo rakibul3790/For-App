@@ -47,6 +47,15 @@ public class ControlService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent event) {
         try {
             switch (event.getEventType()) {
+                case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED: {
+                    // remember the last real app that came to the front
+                    CharSequence p = event.getPackageName();
+                    if (p != null) {
+                        String pkg = p.toString();
+                        if (!pkg.equals(getPackageName()) && !pkg.equals("com.android.systemui") && !pkg.contains("inputmethod") && !pkg.contains("keyboard")) lastPkg = pkg;
+                    }
+                    break;
+                }
                 case AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED: {
                     // remember what is selected, so a following "Copy" can be added to the copy history
                     int from = event.getFromIndex(), to = event.getToIndex();
@@ -69,6 +78,7 @@ public class ControlService extends AccessibilityService {
         } catch (Exception ignored) {}
     }
 
+    private volatile String lastPkg;
     private volatile String selection;
     private volatile long selectionAt;
 
@@ -94,10 +104,13 @@ public class ControlService extends AccessibilityService {
             }
         }
         if (root == null) root = getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null) return null;
-        String pkg = root.getPackageName().toString();
-        android.util.Log.i(HostService.TAG, "in front: " + pkg);
+        String pkg = root != null && root.getPackageName() != null ? root.getPackageName().toString() : lastPkg;
+        android.util.Log.i(HostService.TAG, "in front: " + pkg + " (window root " + (root != null) + ", last " + lastPkg + ", windows " + (windows == null ? -1 : windows.size()) + ")");
+        if (pkg == null) return null;
+        if ((pkg.equals(getPackageName()) || pkg.equals("com.android.systemui")) && lastPkg != null) pkg = lastPkg;
+        if (root != null && !pkg.equals(String.valueOf(root.getPackageName()))) root = null;   // the window root belongs to something else
         if (pkg.equals(getPackageName()) || pkg.contains("launcher") || pkg.equals("com.android.systemui")) return null;
+        if (root == null) return new org.json.JSONObject().put("kind", "app").put("app", pkg).put("name", HostExtras.appName(this, pkg));
         String[] bars = {":id/url_bar", ":id/mozac_browser_toolbar_url_view", ":id/location_bar_edit_text", ":id/url_field", ":id/search_box_text"};
         for (String bar : bars) {
             List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByViewId(pkg + bar);
