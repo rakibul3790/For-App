@@ -20,6 +20,7 @@ adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 
 adb install -r "$1"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant $PKG android.permission.CAMERA || true
+adb shell pm grant $PKG android.permission.RECORD_AUDIO || true
 adb shell appops set $PKG PROJECT_MEDIA allow || true
 adb shell appops set $PKG MANAGE_EXTERNAL_STORAGE allow || true
 

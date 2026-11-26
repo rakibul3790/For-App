@@ -252,7 +252,7 @@ func (s *session) recordStart(m M) error {
 	}
 
 	rc := &recording{s: s, path: filepath.Join(tempDir(), "Recording "+time.Now().Format("2006-01-02 15-04-05")+".mp4"), done: make(chan struct{})}
-	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-thread_queue_size", "512"}
+	args := []string{"-hide_banner", "-loglevel", "error", "-y"}
 	args = append(args, grabArgs(r.Min.X, r.Min.Y, w, h)...)
 
 	// The PC's sound, fed to ffmpeg over a local socket (silence is filled in when nothing plays).
@@ -274,7 +274,7 @@ func (s *session) recordStart(m M) error {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err == nil {
 			rc.audioLn, rc.unsub = ln, unsub
-			args = append(args, "-thread_queue_size", "1024", "-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "2", "-i", "tcp://"+ln.Addr().String())
+			args = append(args, "-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "2", "-i", "tcp://"+ln.Addr().String())
 			go feedAudio(ln, pcmCh, rate, rc.done)
 		} else {
 			unsub()

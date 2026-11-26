@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"os"
 	"strings"
 	"testing"
@@ -186,6 +187,66 @@ func TestHost(t *testing.T) {
 		t.Fatalf("downloaded file differs (%d of %d bytes)", len(got), len(data))
 	}
 	t.Logf("file sent to the phone and read back: %d bytes", len(got))
+
+	// 3.2: screenshots at full resolution, recording, copy history, recent files, apps, refresh, sound
+	for _, req := range []M{{"t": "shot"}, {"t": "shot", "rect": []float64{0.25, 0.25, 0.5, 0.5}}} {
+		b := c.blob(req)
+		img, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatalf("phone screenshot is not a PNG: %v", err)
+		}
+		t.Logf("phone screenshot %v: %dx%d, %d KB", req["rect"], img.Bounds().Dx(), img.Bounds().Dy(), len(b)/1024)
+		if _, part := req["rect"]; !part && img.Bounds().Dx() < 1000 {
+			t.Error("phone screenshot is not at full resolution")
+		}
+	}
+	c.request(M{"t": "rec.start"}, nil)
+	for _, k := range []string{"notifications", "home", "recents", "home"} {
+		time.Sleep(800 * time.Millisecond)
+		c.send(M{"t": "key", "k": k}, nil)
+	}
+	time.Sleep(time.Second)
+	stop := c.request(M{"t": "rec.stop"}, nil)
+	mp4 := c.blob(M{"t": "dl", "path": stop["path"], "temp": true})
+	t.Logf("phone recording: %v s, %d KB", stop["secs"], len(mp4)/1024)
+	if len(mp4) < 8 || string(mp4[4:8]) != "ftyp" {
+		t.Error("phone recording is not an MP4")
+	}
+	c.request(M{"t": "clip.set", "text": "copied for the history"}, nil)
+	hist := c.request(M{"t": "clip.list"}, nil)["items"].([]any)
+	t.Logf("phone copy history: %d items", len(hist))
+	if len(hist) == 0 || hist[0].(map[string]any)["text"] != "copied for the history" {
+		t.Error("copy history is missing the sent text")
+	}
+	recent := c.ask(M{"t": "recent"})
+	if items, ok := recent["items"].([]any); ok {
+		t.Logf("recent files: %d", len(items))
+	} else {
+		t.Logf("recent files: %v", recent["err"])
+	}
+	apps := c.request(M{"t": "qa.apps"}, nil)["apps"].([]any)
+	t.Logf("apps on the phone: %d", len(apps))
+	if len(apps) == 0 {
+		t.Error("no apps listed")
+	}
+	if ic, _ := c.request(M{"t": "qa.icon", "app": "com.android.settings"}, nil)["icon"].(string); !strings.HasPrefix(ic, "data:image/png") {
+		t.Error("no app logo")
+	}
+	if r := c.ask(M{"t": "qa.run", "kind": "app", "app": "com.android.settings"}); r["ok"] != true {
+		t.Errorf("opening an app: %v", r["err"])
+	}
+	time.Sleep(2500 * time.Millisecond)
+	det := c.ask(M{"t": "qa.detect"})
+	t.Logf("app in front: kind=%v app=%v name=%v err=%v", det["kind"], det["app"], det["name"], det["err"])
+	if det["app"] != "com.android.settings" {
+		t.Error("the opened app was not detected in front")
+	}
+	frame("8-settings-opened")
+	c.request(M{"t": "refresh"}, nil)
+	snd := c.ask(M{"t": "aud", "on": true})
+	t.Logf("sound to the main phone: ok=%v err=%v", snd["ok"], snd["err"])
+	c.request(M{"t": "aud", "on": false}, nil)
+	key("home")
 
 	// Reaching the phone through a PC's relay, as when it is on another network.
 	relay, rkeyHex := os.Getenv("PCR_RELAY"), os.Getenv("PCR_RELAY_KEY")

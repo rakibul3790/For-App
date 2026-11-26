@@ -105,6 +105,7 @@ function toast(msg, ms = 2600) {
   const t = $('toast');
   t.hidden = true; void t.offsetWidth;
   t.textContent = msg; t.hidden = false;
+  t.classList.toggle('top', !$('modal').hidden || !$('panel').hidden);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
@@ -1062,8 +1063,6 @@ async function tabletOptions() {
   else if (v === 'rot') { store.set('tab.landscape', !tPref('landscape', true)); applyTabletRotation(); }
   else if (v === 'fit') { S.z = 1; layout(); }
   else if (v === 'shot') shotMenu();
-  else if (v === 'refresh') refreshFront();
-  else if (v === 'tools') customizeToolbar();
   if (v && v !== 'fit' && v !== 'shot') tabletOptions();           // show the new choice
 }
 function applyTabletRotation() {
@@ -1325,7 +1324,9 @@ $('moreBtn').onclick = async () => {
   else if (v === 'fit') { S.z = 1; layout(); }
   else if (v === 'dbl') click('l', 2);
   else if (v === 'full') setImmersive(true);
-  else if (v === 'shot') saveScreenshot();
+  else if (v === 'shot') shotMenu();
+  else if (v === 'refresh') refreshFront();
+  else if (v === 'tools') customizeToolbar();
   else if (v === 'sendtext') {
     const text = await sheet({ title: 'Send text', text: 'It is typed into the field that is selected on the other phone.', input: '', ok: 'Send' });
     if (text) sendText(text);
@@ -1572,7 +1573,7 @@ function pickArea() {
     let drag = null;
     const pt = (e) => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     wrap.onpointerdown = (e) => {
-      if (e.target.closest('.area-bar')) return;
+      if (e.target.closest('.area-bar')) { e.stopPropagation(); return; }   // let its buttons get their click
       e.stopPropagation(); e.preventDefault();
       wrap.setPointerCapture(e.pointerId);
       const [x, y] = pt(e), h = e.target.dataset && e.target.dataset.h;
@@ -1815,6 +1816,8 @@ function toolPrefs() {
 }
 function applyToolbar() {
   const p = toolPrefs(), row = $('toolsRow');
+  for (const b of row.querySelectorAll('[data-tool]')) b.hidden = true;
+  row.scrollLeft = 0;
   for (const id of p.order) {
     const b = row.querySelector(`[data-tool="${id}"]`);
     if (!b) continue;
@@ -2093,6 +2096,7 @@ function clipSelect(id) {
   for (const el of $$('#clipList .citem')) el.classList.remove('sel');
   const it = clipItems.find((x) => x.id === clipSel);
   const bar = $('clipBar');
+  $('v-clip').classList.toggle('barred', !!it);
   if (!it) { bar.hidden = true; return; }
   const idx = clipItems.indexOf(it);
   $$('#clipList .citem')[idx].classList.add('sel');
@@ -2133,7 +2137,7 @@ $('cbSave').onclick = async () => {
 $('cbDel').onclick = async () => {
   if (!clipSel) return;
   try { await rq({ t: 'clip.del', item: clipSel }); } catch (_) {}
-  clipSel = null; $('clipBar').hidden = true;
+  clipSel = null; $('clipBar').hidden = true; $('v-clip').classList.remove('barred');
   clipHistLoad();
 };
 $('clipMenu').onclick = async () => {
@@ -2302,7 +2306,7 @@ enterHooks.clip = () => {
   const hist = caps.includes('cliphist');
   $('clipHistSec').hidden = !hist;
   $('clipOldSec').hidden = hist || !caps.includes('clipboard');
-  $('clipBar').hidden = true; clipSel = null;
+  $('clipBar').hidden = true; clipSel = null; $('v-clip').classList.remove('barred');
   $('clipText').previousElementSibling.classList.toggle('first', !hist && !caps.includes('clipboard'));
   if (hist) { clipHistLoad(); return; }
   const canRead = caps.includes('clipboard');
