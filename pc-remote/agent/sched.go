@@ -65,7 +65,7 @@ func schedList() []schedTask {
 	sched.Lock()
 	defer sched.Unlock()
 	schedLoadLocked()
-	out := append([]schedTask(nil), sched.tasks...)
+	out := append([]schedTask{}, sched.tasks...) // never null: an empty list
 	sort.Slice(out, func(i, j int) bool { return schedNext(out[i]) < schedNext(out[j]) })
 	return out
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"log"
 	"sync"
 )
 
@@ -42,6 +43,10 @@ func (s *session) micStart(m M) (M, error) {
 
 func (s *session) micStop() {
 	if s.mic != nil {
+		s.mic.mu.Lock()
+		n := s.mic.total
+		s.mic.mu.Unlock()
+		log.Printf("phone microphone stopped: %d samples played into %s", n, s.mic.name)
 		close(s.mic.stop)
 		s.mic = nil
 	}

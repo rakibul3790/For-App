@@ -121,7 +121,7 @@ func phonesState() M {
 	trust.Lock()
 	defer trust.Unlock()
 	trustLoadLocked()
-	ph := append([]trustedPhone(nil), trust.f.Phones...)
+	ph := append([]trustedPhone{}, trust.f.Phones...) // never null: an empty list
 	sort.Slice(ph, func(i, j int) bool { return ph[i].Last > ph[j].Last })
 	return M{"ask": !trust.f.AskOff, "phones": ph}
 }

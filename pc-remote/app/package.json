@@ -1,6 +1,6 @@
 {
   "name": "pc-remote",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "description": "মোবাইল থেকে নিজের পিসি দেখা ও নিয়ন্ত্রণ করার অ্যাপ",
   "scripts": {

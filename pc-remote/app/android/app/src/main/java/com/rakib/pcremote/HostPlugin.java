@@ -269,6 +269,91 @@ public class HostPlugin extends Plugin {
         call.resolve();
     }
 
+    /* ── voice typing: speech to text with the phone's own recognizer ── */
+
+    private android.speech.SpeechRecognizer recognizer;
+    private PluginCall listenCall;
+
+    @PluginMethod
+    public void micPermission(PluginCall call) {
+        if (ContextCompat.checkSelfPermission(getContext(), android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            call.resolve(new JSObject().put("granted", true));
+            return;
+        }
+        requestPermissionForAlias("sound", call, "micDone");
+    }
+
+    @PermissionCallback
+    private void micDone(PluginCall call) {
+        boolean ok = ContextCompat.checkSelfPermission(getContext(), android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        call.resolve(new JSObject().put("granted", ok));
+    }
+
+    /** Listens once; partial text arrives as "speech" events, the final text resolves the call. */
+    @PluginMethod
+    public void listen(PluginCall call) {
+        if (ContextCompat.checkSelfPermission(getContext(), android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            call.reject("permission");
+            return;
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(getContext())) {
+            call.reject("unavailable");
+            return;
+        }
+        final String lang = call.getString("lang", "en-US");
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (recognizer != null) recognizer.destroy();
+                if (listenCall != null) listenCall.reject("cancelled");
+                listenCall = call;
+                recognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(getContext());
+                recognizer.setRecognitionListener(new android.speech.RecognitionListener() {
+                    long lastLevel;
+                    @Override public void onReadyForSpeech(android.os.Bundle b) { notifyListeners("speech", new JSObject().put("state", "ready")); }
+                    @Override public void onBeginningOfSpeech() {}
+                    @Override public void onRmsChanged(float rms) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastLevel > 80) { lastLevel = now; notifyListeners("speech", new JSObject().put("level", Math.max(0, Math.min(1, (rms + 2) / 12)))); }
+                    }
+                    @Override public void onBufferReceived(byte[] b) {}
+                    @Override public void onEndOfSpeech() { notifyListeners("speech", new JSObject().put("state", "thinking")); }
+                    @Override public void onError(int error) {
+                        PluginCall c = listenCall; listenCall = null;
+                        if (c == null) return;
+                        if (error == android.speech.SpeechRecognizer.ERROR_NO_MATCH || error == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT) c.resolve(new JSObject().put("text", ""));
+                        else c.reject(error == android.speech.SpeechRecognizer.ERROR_NETWORK || error == android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ? "network" : error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "permission" : "error " + error);
+                    }
+                    @Override public void onResults(android.os.Bundle b) {
+                        PluginCall c = listenCall; listenCall = null;
+                        java.util.ArrayList<String> r = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (c != null) c.resolve(new JSObject().put("text", r != null && !r.isEmpty() ? r.get(0) : ""));
+                    }
+                    @Override public void onPartialResults(android.os.Bundle b) {
+                        java.util.ArrayList<String> r = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (r != null && !r.isEmpty()) notifyListeners("speech", new JSObject().put("partial", r.get(0)));
+                    }
+                    @Override public void onEvent(int t, android.os.Bundle b) {}
+                });
+                Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang);
+                i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+                i.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                i.putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+                recognizer.startListening(i);
+            } catch (Exception e) {
+                PluginCall c = listenCall; listenCall = null;
+                if (c != null) c.reject(e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void stopListening(PluginCall call) {
+        getActivity().runOnUiThread(() -> { try { if (recognizer != null) recognizer.stopListening(); } catch (Exception ignored) {} });
+        call.resolve();
+    }
+
     /* ── the main phone's own save folder (Android's folder picker) ── */
 
     /** Lets the owner choose a folder; Android remembers the permission. Resolves {uri, name}. */

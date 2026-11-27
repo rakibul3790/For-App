@@ -128,13 +128,13 @@ async function refreshPhones() {
     if (sig === phonesSig) return;
     phonesSig = sig;
     $('ask').checked = p.ask;
-    $('phones').innerHTML = p.phones.length ? p.phones.map((x) => `<div class="ph"><span class="ico">${PHONE}</span><span class="who"><b>${esc(x.name)}</b><small>Last connected ${x.last ? when(x.last) : '—'}</small></span>
+    $('phones').innerHTML = (p.phones || []).length ? p.phones.map((x) => `<div class="ph"><span class="ico">${PHONE}</span><span class="who"><b>${esc(x.name)}</b><small>Last connected ${x.last ? when(x.last) : '—'}</small></span>
       <select data-id="${esc(x.id)}"><option value="0"${x.view ? '' : ' selected'}>Full control</option><option value="1"${x.view ? ' selected' : ''}>View only</option></select>
       <button data-rm="${esc(x.id)}">Remove</button></div>`).join('') : '<p class="empty" style="margin-top:10px">No phones yet. The first time a phone connects, this PC asks you to allow it.</p>';
     for (const sel of document.querySelectorAll('#phones select')) sel.onchange = () => post('/api/phone?id=' + encodeURIComponent(sel.dataset.id) + '&view=' + sel.value).then(refreshPhones);
     for (const b of document.querySelectorAll('#phones [data-rm]')) b.onclick = async () => { if (confirm('Remove this phone? It will have to be allowed again next time.')) { await post('/api/phone?id=' + encodeURIComponent(b.dataset.rm) + '&remove=1'); refreshPhones(); } };
     const tag = (h) => h.live ? '<span class="tag live">Connected now</span>' : h.result === 'allowed' ? `<span class="tag ok">${dur(h.secs)}</span>` : h.result === 'view only' ? `<span class="tag">Viewed · ${dur(h.secs)}</span>` : `<span class="tag bad">${h.result === 'no answer' ? 'Not answered' : 'Denied'}</span>`;
-    $('hist').innerHTML = p.history.length ? p.history.map((h) => `<div class="hrow"><b>${esc(h.name)}</b>${tag(h)}<small>${when(h.at)} · over ${esc(h.via)}</small></div>`).join('') : '<p class="empty">No connections yet</p>';
+    $('hist').innerHTML = (p.history || []).length ? p.history.map((h) => `<div class="hrow"><b>${esc(h.name)}</b>${tag(h)}<small>${when(h.at)} · over ${esc(h.via)}</small></div>`).join('') : '<p class="empty">No connections yet</p>';
   } catch (e) {}
 }
 $('ask').onchange = (e) => { if (!e.target.checked && !confirm('Any phone that knows the pairing code will then connect without asking. Continue?')) { e.target.checked = true; return; } post('/api/ask?on=' + (e.target.checked ? 1 : 0)); };

@@ -160,6 +160,7 @@
           <button data-go="files" data-cap="files" type="button"><span class="li-ic" data-i="folder"></span><span><b>Files</b><small>Browse, download and send files</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="clip" data-cap="clipboard" type="button"><span class="li-ic" data-i="clip"></span><span><b>Clipboard</b><small>Copy text between devices</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="procs" data-cap="procs" type="button"><span class="li-ic" data-i="apps"></span><span><b>Running apps</b><small>See what is open and close it</small></span><span class="chev" data-i="chev"></span></button>
+          <button data-go="timers" data-cap="sched" type="button"><span class="li-ic" data-i="timer"></span><span><b>Timers</b><small>Shut down, sleep or lock later — or every day</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="hist" data-cap="hist" type="button"><span class="li-ic" data-i="history"></span><span><b>Connection history</b><small>Which phones connected, and when</small></span><span class="chev" data-i="chev"></span></button>
           <button data-go="term" data-cap="run" type="button"><span class="li-ic" data-i="term"></span><span><b>Command line</b><small>Run a command on the PC</small></span><span class="chev" data-i="chev"></span></button>
         </div>
@@ -184,6 +185,8 @@
     <canvas id="ink"></canvas>
     <div id="cursor"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 3l14 8-6 1.5 3.5 6.5-2.6 1.4L10.5 14 6 18z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
     <div id="ripples"></div>
+    <div id="radial" class="radial" hidden></div>
+    <div id="micPill" class="mic-pill" hidden><i></i><span id="micText">Mic on</span><button id="micStop" type="button">Stop</button></div>
     <div id="viewPill" class="view-pill" hidden><span data-i="eye"></span>View only</div>
     <div id="scrLoading" class="scr-loading"><div class="spin"></div><p>Getting the screen…</p></div>
     <div id="hint" class="hint" hidden></div>
@@ -227,6 +230,8 @@
       <button id="monBtn" data-tool="mon" type="button"><span data-i="monitors"></span><small>Monitor</small></button>
       <button id="clipBtn" data-tool="clip" type="button"><span data-i="clip"></span><small>Clipboard</small></button>
       <button id="refreshBtn" data-tool="refresh" type="button"><span data-i="restart"></span><small>Refresh</small></button>
+      <button id="voiceBtn" data-tool="voice" type="button"><span data-i="mic"></span><small>Voice typing</small></button>
+      <button id="micBtn" data-tool="micpc" type="button"><span data-i="micpc"></span><small>Mic to PC</small></button>
     </div>
     <button id="moreBtn" class="fixed" type="button" aria-label="More"><span data-i="dots"></span></button>
   </nav>
@@ -320,6 +325,18 @@ Each command may run for up to 30 seconds.</span>
   </div>
 </section>
 
+<section id="v-timers" class="view page" hidden>
+  <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Timers</h2>
+    <button id="tmAdd" class="ib" type="button" aria-label="New timer"><span data-i="plus"></span></button></header>
+  <div class="scroll pad">
+    <h4>Quick</h4>
+    <div id="tmQuick" class="tm-quick"></div>
+    <h4>Timers on this PC</h4>
+    <div id="tmList" class="tm-list"></div>
+    <p class="fine">Timers run on the PC itself, even when this phone is not connected. Before shutting down, restarting or sleeping, the PC shows a one-minute warning that can be cancelled there.</p>
+  </div>
+</section>
+
 <section id="v-hist" class="view page" hidden>
   <header class="bar"><button class="ib" data-back type="button" aria-label="Back"><span data-i="back"></span></button><h2>Connection history</h2><span class="ib-sp"></span></header>
   <div class="scroll pad"><p id="histNote" class="fine tight hist-note"></p><div id="histList" class="hist-list"></div></div>
@@ -361,6 +378,9 @@ Each command may run for up to 30 seconds.</span>
       <div class="g-row"><span><b>Picture quality</b><small>Lower is faster and uses less data</small></span>
         <select id="setQuality"><option value="auto">Automatic</option><option value="low">Data saver</option><option value="mid">Balanced</option><option value="high">Sharp</option></select></div>
       <label id="smoothRow" class="g-row"><span><b>Smooth video</b><small>H.264, like a video call — smoother and uses less data</small></span><span class="switch"><input id="setSmooth" type="checkbox"><i></i></span></label>
+      <div id="fpsRow" class="g-row"><span><b>Frame rate</b><small>60 is smoother on a fast Wi-Fi</small></span>
+        <select id="setFps"><option value="30">30 fps</option><option value="60">60 fps</option></select></div>
+      <label class="g-row"><span><b>Show stream details</b><small>Frame rate, data rate and encoder at the top</small></span><span class="switch"><input id="setStats" type="checkbox"><i></i></span></label>
       <label class="g-row"><span><b>Edit screenshots before saving</b><small>Crop, draw, add text or blur first</small></span><span class="switch"><input id="setEditShots" type="checkbox"><i></i></span></label>
       <label class="g-row"><span><b>Vibrate on actions</b><small>A short buzz when you tap or press a key</small></span><span class="switch"><input id="setHaptics" type="checkbox"><i></i></span></label>
     </div>
@@ -379,7 +399,7 @@ Each command may run for up to 30 seconds.</span>
         <button id="setBattery" class="g-row" type="button"><span><b>Allow background activity</b><small>Turn this on if notifications arrive late</small></span><span class="chev" data-i="chev"></span></button>
       </div>
     </div>
-    <p class="fine">PC Remote 3.5 · End-to-end encrypted</p>
+    <p class="fine">PC Remote 3.6 · End-to-end encrypted</p>
   </div>
 </section>
 
@@ -430,6 +450,16 @@ Each command may run for up to 30 seconds.</span>
     <div id="pSearchWrap" class="search-wrap" hidden><span data-i="search"></span><input id="pSearch" type="search" placeholder="Search"></div>
     <div id="pBody" class="panel-body"></div>
     <div id="pFoot" class="panel-foot" hidden><button id="pOk" class="btn primary lg" type="button">Save</button></div>
+  </div>
+</div>
+<div id="voice" class="voice" hidden>
+  <div class="voice-card">
+    <div class="voice-top"><button id="vcLang" class="vc-lang" type="button">English</button><span class="grow"></span><button id="vcClose" class="ib" type="button" aria-label="Close"><span data-i="x"></span></button></div>
+    <div class="voice-orb"><i id="vcRing"></i><span data-i="mic"></span></div>
+    <p id="vcState" class="vc-state">Listening…</p>
+    <p id="vcText" class="vc-text"></p>
+    <p id="vcSent" class="vc-sent"></p>
+    <div class="voice-btns"><button id="vcEnter" class="btn" type="button">Enter</button><button id="vcStop" class="btn primary" type="button">Done</button></div>
   </div>
 </div>
 <div id="snack" class="snack" hidden><span id="snackText"></span><button id="snackOpen" type="button">Open</button><button id="snackShare" type="button">Share</button></div>

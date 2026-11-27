@@ -75,6 +75,10 @@ const ICONS = {
   history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8M12 7.5V12l3 2"/>',
   present: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8.5 20h7M10 8.5l4 1.5-4 1.5z"/>',
   laser: '<circle cx="12" cy="12" r="2.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  micpc: '<rect x="4" y="3" width="5" height="9" rx="2.5"/><path d="M2 9.5a4.5 4.5 0 0 0 9 0M6.5 14v3M13 7h8v9h-8zM15 20h4M17 16v4"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   grip: '<path d="M5 8h14M5 12h14M5 16h14"/>',
   sort: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M14 6h6.5M14 11h4.5M14 16h2.5"/>',
   newfolder: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5"/>',
@@ -223,7 +227,7 @@ applyTheme(false);
 
 /* ═══════════════════════════ navigation ═══════════════════════════ */
 
-const VIEWS = ['home', 'add', 'scan', 'device', 'screen', 'files', 'clip', 'procs', 'term', 'present', 'hist', 'settings', 'host', 'dash'];
+const VIEWS = ['home', 'add', 'scan', 'device', 'screen', 'files', 'clip', 'procs', 'term', 'present', 'timers', 'hist', 'settings', 'host', 'dash'];
 let currentView = '';
 let navDepth = 0;
 const enterHooks = {}, leaveHooks = {};
@@ -251,6 +255,8 @@ window.__pcrBack = () => {
   if (!$('intro').hidden || !$('lock').hidden) return false;
   if (!$('modal').hidden) { $('modal').click(); return true; }
   if (!$('panel').hidden) { $('pClose').click(); return true; }
+  if (!$('voice').hidden) { voiceStop(); return true; }
+  if (!$('radial').hidden) { closeRadial(); return true; }
   if (!$('viewer').hidden) { viewerClose(); return true; }
   if (!$('editor').hidden) { $('edCancel').click(); return true; }
   if (currentView === 'files' && fSel.size) { clearSel(); return true; }
@@ -368,6 +374,7 @@ function setStatus(s) {
 
 function dropConn() {
   clearTimeout(retryTimer);
+  if (MIC.on) micOff();
   if (SND.mode === 'phone') soundReset();
   if (REC.on || REC.starting) recReset();
   if (conn) { const c = conn; conn = null; c.onclose = null; c.close(); }
@@ -614,9 +621,10 @@ function requestStream() {
   if (!conn) return;
   const [maxW, q] = qualityNow();
   const c = conn, m = { t: 'screen', on: true, maxW, q, display: S.display };
-  if (wantH264()) m.codec = 'h264';
+  if (T.on && S.rect) m.rect = S.rect;
+  if (wantH264()) { m.codec = 'h264'; m.fps = +store.get('fps', 30); }
   vidReset();
-  c.request(m, null, 15000).then((r) => { if (c === conn) VID.codec = r.codec || 'jpeg'; }).catch(() => {});
+  c.request(m, null, 15000).then((r) => { if (c === conn) { VID.codec = r.codec || 'jpeg'; STAT.enc = r.codec === 'h264' ? (r.enc ? r.enc.replace('libx264', 'x264').toUpperCase() : 'H.264') + (r.fps ? ' · ' + r.fps + ' fps max' : '') : 'Pictures'; } }).catch(() => {});
 }
 function layout() {
   if (!S.fw) return;
@@ -646,6 +654,7 @@ function followCursor() {                           // touchpad mode: keep the p
 }
 async function onFrame(meta, payload) {
   const c = conn;
+  STAT.bytes += payload.length;
   try {
     const bmp = await createImageBitmap(new Blob([payload], { type: 'image/jpeg' }));
     if (scr.width !== bmp.width || scr.height !== bmp.height) {
@@ -674,7 +683,12 @@ async function measureNet() {
   try { await rq({ t: 'ping' }, null, 5000); } catch (_) { return; }
   const ms = Math.round(performance.now() - t0);
   $('net').dataset.level = ms < 120 ? 3 : ms < 350 ? 2 : 1;
-  $('netText').textContent = `${ms} ms · ${VIA_LABEL[conn.via] || ''}${VID.codec === 'h264' ? ' · HD video' : ''}`;
+  const now = performance.now(), dt = (now - STAT.t) / 1000;
+  const fps = Math.max(0, Math.round((S.frames - STAT.frames) / dt)), mbps = (STAT.bytes * 8 / dt / 1e6).toFixed(1);
+  STAT.t = now; STAT.frames = S.frames; STAT.bytes = 0;
+  $('netText').textContent = store.get('stats', false)
+    ? `${ms} ms · ${fps} fps · ${mbps} Mbps · ${STAT.enc || ''}`
+    : `${ms} ms · ${VIA_LABEL[conn.via] || ''}${VID.codec === 'h264' ? ' · HD video' : ''}`;
   if (store.get('quality', 'auto') !== 'auto') return;
   // Automatic quality: step down when the link is slow, back up when it has been fast for a while.
   if (ms > 450) { slow++; fast = 0; } else if (ms < 140) { fast++; slow = 0; } else { slow = 0; fast = 0; }
@@ -782,7 +796,7 @@ enterHooks.screen = () => {
   if (!conn) { history.back(); return; }
   const android = isAndroid();
   S.z = 1; S.fw = 0; S.frames = 0; S.fpsT = performance.now(); S.mods.clear(); syncMods();
-  S.display = Math.min(Math.max(0, (cur && cur.display) || 0), nDisplays() - 1);
+  S.display = Math.min(Math.max(caps.includes('allmon') && nDisplays() > 1 ? -1 : 0, (cur && cur.display) || 0), nDisplays() - 1);
   scr.width = scr.height = 0;
   $('scrLoading').hidden = false; $('hint').hidden = true; $('echoKeys').textContent = ''; echoText = '';
   $('net').dataset.level = 0; $('netText').textContent = VIA_LABEL[conn.via] || '';
@@ -793,6 +807,7 @@ enterHooks.screen = () => {
   setMode(S.mode, false);
   conn.on('frame', onFrame);
   conn.on('vf', onVideoFrame);
+  STAT.t = performance.now(); STAT.frames = 0; STAT.bytes = 0;
   VID.codec = 'jpeg'; VID.hintPct = -10;
   applyViewOnly();
   conn.on('cur', (m) => { if (penOwnsCursor()) return; S.cx = m.cx; S.cy = m.cy; placeCursor(); followCursor(); });
@@ -810,6 +825,7 @@ leaveHooks.screen = () => {
   if (S.rot && !T.on) setRotation(null);
   $('areaSel').hidden = true;
   tabletLeave();
+  if (VOICE.on) voiceStop();
   if (conn) { conn.send({ t: 'screen', on: false }); conn.on('frame', null); conn.on('vf', null); conn.on('cur', null); conn.on('tap', null); }
   vidReset();
   kb.blur();
@@ -1033,11 +1049,6 @@ const T = {
 };
 const nDisplays = () => (info && info.displays ? info.displays.length : 1);
 const useInk = () => caps.includes('ink') && tPref('ink', true) && !T.inkRefused;
-const PRESETS = {
-  illustrator: { name: 'Illustrator', zoomMod: 'alt', tools: [['brush', 'Brush', 'b'], ['pencil', 'Pencil', 'n'], ['eraser', 'Eraser', 'shift+e'], ['nib', 'Pen', 'p'], ['select', 'Select', 'v'], ['direct', 'Direct', 'a'], ['dropper', 'Picker', 'i'], ['hand', 'Hand', 'h']], redo: 'ctrl+shift+z' },
-  photoshop: { name: 'Photoshop', zoomMod: 'alt', tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Move', 'v'], ['nib', 'Pen', 'p'], ['dropper', 'Picker', 'i'], ['hand', 'Hand', 'h']], redo: 'ctrl+shift+z' },
-  general: { name: 'General', zoomMod: 'ctrl', tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Select', 'v'], ['hand', 'Hand', 'h']], redo: 'ctrl+y' },
-};
 const tPref = (k, d) => store.get('tab.' + k, d);
 // Real pen input does not move the PC's mouse pointer, so in that mode the pointer shown here follows the finger itself.
 function penOwnsCursor() { return T.on && useInk(); }
@@ -1045,7 +1056,7 @@ const combo = (c) => { const parts = c.split('+'); sendKey(parts.pop(), parts); 
 
 function buildRail() {
   const rail = $('rail');
-  const preset = PRESETS[tPref('preset', 'illustrator')] || PRESETS.illustrator;
+  const prof = activeProfile();
   const btn = (ic, label, fn, cls = '') => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = cls;
@@ -1058,7 +1069,8 @@ function buildRail() {
   const sep = () => rail.append(document.createElement('hr'));
   rail.textContent = '';
   btn('x', 'Close', () => history.back());
-  if (nDisplays() > 1) btn('monitors', `Monitor ${S.display + 1}`, () => chooseMonitor(), 'mon');
+  if (nDisplays() > 1) btn('monitors', monLabel(), () => chooseMonitor(), 'mon');
+  if (caps.includes('area')) btn('crop', S.rect ? 'Area' : 'Full', () => chooseArea(), 'mon' + (S.rect ? ' on' : ''));
   if (caps.includes('ink')) {
     const pm = btn(useInk() ? 'nib' : 'cursor', useInk() ? 'Pen' : 'Mouse', () => {
       if (T.inkRefused) { T.inkRefused = false; store.set('tab.ink', true); }
@@ -1071,56 +1083,40 @@ function buildRail() {
   const mv = btn('cursor', 'Move', () => { T.move = !T.move; mv.classList.toggle('on', T.move); showHint(T.move ? 'Move: your finger moves the pointer without drawing.' : 'Draw: your finger draws again.', 2200); });
   mv.classList.toggle('on', T.move);
   sep();
-  btn('undo', 'Undo', () => combo('ctrl+z'));
-  btn('redo', 'Redo', () => combo(preset.redo));
-  sep();
-  for (const [ic, label, keys] of preset.tools) {
-    const b = btn(ic, label, () => { combo(keys); T.tool = label; for (const o of rail.querySelectorAll('.tool')) o.classList.toggle('on', o === b); }, 'tool');
-    b.classList.toggle('on', T.tool === label);
+  for (const it of prof.items) {
+    if (it.type === 'sep') { sep(); continue; }
+    const b = btn(it.icon, it.label, (el) => runItem(it, el), it.type === 'tool' ? 'tool' : '');
+    b.dataset.id = it.id;
+    if (it.type === 'tool') b.classList.toggle('on', T.tool === it.id);
+    if (it.type === 'hold') b.classList.toggle('on', T.held.has(it.keys));
   }
   sep();
-  btn('sizedown', 'Smaller', () => sendKey('['));
-  btn('sizeup', 'Bigger', () => sendKey(']'));
-  sep();
-  btn('zoomout', 'Zoom −', () => combo('ctrl+-'));
-  btn('zoomin', 'Zoom +', () => combo('ctrl+='));
-  btn('expand', 'Fit', () => combo('ctrl+0'));
-  sep();
-  for (const k of ['shift', 'ctrl', 'alt', 'space']) {
-    const b = btn('keys', keyName(k), () => {
-      const down = !T.held.has(k);
-      if (down) T.held.add(k); else T.held.delete(k);
-      b.classList.toggle('on', down);
-      conn && conn.send({ t: 'kd', k, down });
-      echoKey(keyName(k) + (down ? ' held' : ' released'));
-    });
-    b.classList.toggle('on', T.held.has(k));
-  }
-  sep();
-  btn('trash', 'Delete', () => sendKey('delete'));
-  btn('save', 'Save', () => combo('ctrl+s'));
-  btn('kb', 'Keys', () => { if (document.activeElement === kb) kb.blur(); else kb.focus(); });
+  btn('edit', 'Buttons', editButtons);
   btn('sliders', 'Options', tabletOptions);
 }
 
 async function tabletOptions() {
   const ink = caps.includes('ink');
-  const pr = tPref('pressure', 'auto'), dw = tPref('drawWith', 'auto'), preset = tPref('preset', 'illustrator');
+  const pr = tPref('pressure', 'auto'), dw = tPref('drawWith', 'auto');
   const useInk = ink && tPref('ink', true) && !T.inkRefused;
   const v = await sheet({ title: 'Tablet options', options: [
-    { label: 'Shortcuts for: ' + PRESETS[preset].name, value: 'preset', icon: 'apps' },
+    { label: 'Buttons: ' + activeProfile().name + ' (change, add your own)', value: 'buttons', icon: 'apps' },
+    { label: 'Pen feel: pressure and smoothing', value: 'feel', icon: 'brush' },
+    ...(caps.includes('area') ? [{ label: 'Shows: ' + (S.rect ? 'part of the screen' : 'the whole monitor'), value: 'area', icon: 'crop' }] : []),
     { label: 'Draw with: ' + { auto: 'Finger, or stylus once used', finger: 'Finger and stylus', pen: 'Stylus only' }[dw], value: 'drawWith', icon: 'touch' },
-    { label: 'Pressure: ' + { auto: 'Stylus force · finger speed', speed: 'From speed', off: 'Constant' }[pr], value: 'pressure', icon: 'brush' },
+    { label: 'Pressure from: ' + { auto: 'Stylus force · finger speed', speed: 'Speed', off: 'Nothing (constant)' }[pr], value: 'pressure', icon: 'brush' },
     { label: 'Input: ' + (useInk ? 'Pen with pressure (Windows Ink)' : ink ? 'Mouse' : 'Mouse (pen input not available on this PC)'), value: 'ink', icon: 'nib' },
     { label: 'Two fingers: ' + (tPref('gesture', 'pc') === 'pc' ? 'move and zoom the canvas on the PC' : "zoom this phone's picture"), value: 'gesture', icon: 'hand' },
-    ...(nDisplays() > 1 ? [{ label: 'Monitor: ' + (tPref('follow', true) ? 'follow the program in front' : `always Monitor ${S.display + 1}`), value: 'follow', icon: 'monitors' }] : []),
+    ...(nDisplays() > 1 ? [{ label: 'Monitor: ' + (tPref('follow', true) ? 'follow the program in front' : `always ${monLabel()}`), value: 'follow', icon: 'monitors' }] : []),
     { label: 'Screen rotation: ' + (tPref('landscape', true) ? 'Landscape' : 'Free'), value: 'rot', icon: 'restart' },
     { label: 'Fit the picture', value: 'fit', icon: 'collapse' },
     { label: 'Save a screenshot', value: 'shot', icon: 'camera' },
   ] });
   const cycle = (key, list, cur) => store.set('tab.' + key, list[(list.indexOf(cur) + 1) % list.length]);
-  if (v === 'preset') { cycle('preset', Object.keys(PRESETS), preset); T.tool = ''; buildRail(); }
-  else if (v === 'drawWith') cycle('drawWith', ['auto', 'finger', 'pen'], dw);
+  if (v === 'buttons') { editButtons(); return; }
+  if (v === 'feel') { penFeel(); return; }
+  if (v === 'area') { chooseArea(); return; }
+  if (v === 'drawWith') cycle('drawWith', ['auto', 'finger', 'pen'], dw);
   else if (v === 'pressure') cycle('pressure', ['auto', 'speed', 'off'], pr);
   else if (v === 'ink' && ink) { T.inkRefused = false; store.set('tab.ink', !useInk); buildRail(); }
   else if (v === 'gesture') { store.set('tab.gesture', tPref('gesture', 'pc') === 'pc' ? 'phone' : 'pc'); S.z = 1; layout(); }
@@ -1148,22 +1144,37 @@ function tabletEnter() {
   conn.on('pen.mode', (m) => {
     if (m.ink === false && !T.inkRefused) { T.inkRefused = true; buildRail(); toast('Windows did not accept pen input — drawing with the mouse instead (no pressure)', 4500); }
   });
+  S.rect = null; T.lastApp = '';
   tabletFollow();
+  clearInterval(T.followTimer);
+  T.followTimer = setInterval(() => tabletFollow(true), 4000);
 }
-const APP_PRESET = { 'illustrator.exe': 'illustrator', 'photoshop.exe': 'photoshop' };
-const APP_NAME = { 'illustrator.exe': 'Illustrator', 'photoshop.exe': 'Photoshop', 'clipstudiopaint.exe': 'Clip Studio', 'krita.exe': 'Krita', 'coreldrw.exe': 'CorelDRAW', 'figma.exe': 'Figma' };
-async function tabletFollow() {
+const APP_NAME = { 'illustrator.exe': 'Illustrator', 'photoshop.exe': 'Photoshop', 'clipstudiopaint.exe': 'Clip Studio', 'krita.exe': 'Krita', 'coreldrw.exe': 'CorelDRAW', 'figma.exe': 'Figma', 'inkscape.exe': 'Inkscape' };
+// Follows the program in front: its monitor, its set of buttons and (if chosen) its window.
+async function tabletFollow(poll) {
   if (!caps.includes('tabinfo')) return;
   let r;
   try { r = await rq({ t: 'tab.info' }, null, 6000); } catch (_) { return; }
   if (!T.on || currentView !== 'screen') return;
-  if (r.app && APP_PRESET[r.app] && tPref('preset', 'illustrator') !== APP_PRESET[r.app]) { store.set('tab.preset', APP_PRESET[r.app]); T.tool = ''; }
-  if (tPref('follow', true) && r.display >= 0 && r.display < (r.displays || nDisplays()) && r.display !== S.display) {
-    setDisplay(r.display);
+  const appChanged = r.app && r.app !== T.lastApp;
+  if (poll && !appChanged && !(tPref('area', 'screen') === 'window' && S.rect)) return;
+  T.lastApp = r.app || T.lastApp;
+  let rebuild = !poll;
+  const pid = profileForApp(r.app);
+  if (pid && pid !== tPref('profile', tPref('preset', 'illustrator'))) { store.set('tab.profile', pid); T.tool = ''; rebuild = true; if (poll) showHint(`${getProfile(pid).name} buttons`, 1500); }
+  if ((appChanged || !poll) && tPref('follow', true) && S.display >= 0 && r.display >= 0 && r.display < (r.displays || nDisplays()) && r.display !== S.display) {
+    S.display = r.display; if (cur) { cur.display = r.display; saveDevices(); }
+    rebuild = true;
+    if (tPref('area', 'screen') !== 'window') { S.rect = null; requestStream(); }
   }
-  buildRail();
-  const name = APP_NAME[r.app] || '';
-  const where = (r.displays || nDisplays()) > 1 ? `Monitor ${S.display + 1}` : 'the PC';
+  if (tPref('area', 'screen') === 'window' && r.win && r.display === S.display) {
+    const same = S.rect && S.rect.every((v, i) => Math.abs(v - r.win[i]) < 0.02);
+    if (!same) { S.rect = r.win; S.z = 1; requestStream(); rebuild = true; }
+  }
+  if (rebuild) buildRail();
+  if (poll) return;
+  const name = APP_NAME[r.app] || (pid ? getProfile(pid).name : '');
+  const where = (r.displays || nDisplays()) > 1 ? monLabel() : 'the PC';
   const text = name ? `Drawing on ${where} · ${name}` : `Drawing on ${where}. Tip: click into Illustrator on the PC first, then open the tablet.`;
   setTimeout(() => { if (T.on) showHint(text, 3800); }, $('hint').hidden ? 0 : 5600);       // after the first-time tip, if one is showing
 }
@@ -1177,18 +1188,22 @@ function setDisplay(d) {
 async function chooseMonitor() {
   const ds = (info && info.displays) || [];
   if (ds.length < 2) return;
-  const v = await sheet({ title: 'Draw on which monitor?', options: [
+  const v = await sheet({ title: T.on ? 'Draw on which monitor?' : 'Which monitor?', options: [
     ...ds.map((d, i) => ({ label: `Monitor ${i + 1} · ${d.w}×${d.h}${d.x === 0 && d.y === 0 ? ' · main' : ''}`, value: 'm' + i, icon: 'monitors', selected: i === S.display })),
-    { label: tPref('follow', true) ? 'Follow the program in front: on' : 'Follow the program in front: off', value: 'follow', icon: 'restart' },
+    ...(caps.includes('allmon') ? [{ label: 'Both side by side', value: 'm-1', icon: 'monitors', selected: S.display < 0 }] : []),
+    ...(T.on ? [{ label: tPref('follow', true) ? 'Follow the program in front: on' : 'Follow the program in front: off', value: 'follow', icon: 'restart' }] : []),
   ] });
   if (!v) return;
   if (v === 'follow') { store.set('tab.follow', !tPref('follow', true)); if (tPref('follow', true)) tabletFollow(); return; }
   const d = +v.slice(1);
-  if (d !== S.display) { setDisplay(d); showHint(`Drawing on Monitor ${d + 1}`, 1800); }
+  if (d !== S.display) { S.rect = null; setDisplay(d); showHint(d < 0 ? 'Both monitors' : `${T.on ? 'Drawing on ' : ''}Monitor ${d + 1}`, 1800); }
 }
 function tabletLeave() {
   if (!T.on) return;
-  if (T.cg && T.cg.mode === 'pan') conn && conn.send({ t: 'tg', a: 'pan.end', x: 0.5, y: 0.5, display: S.display });
+  clearInterval(T.followTimer);
+  closeRadial();
+  S.rect = null;
+  if (T.cg && T.cg.mode === 'pan') conn && conn.send({ t: 'tg', a: 'pan.end', x: 0.5, y: 0.5, display: S.display, ...areaMsg() });
   T.cg = null;
   if (conn) conn.on('pen.mode', null);
   if (T.stroke) penSend('up', []);
@@ -1205,7 +1220,7 @@ function tabletLeave() {
 /* sending pen input: points are batched once per screen refresh */
 function penSend(a, pts, extra) {
   if (!conn) return;
-  conn.send({ t: 'pen', a, pts, display: S.display, ink: useInk(), ...(extra || {}) });
+  conn.send({ t: 'pen', a, pts, display: S.display, ...areaMsg(), ink: useInk(), ...(extra || {}) });
 }
 function penFlush() {
   T.raf = 0;
@@ -1219,7 +1234,9 @@ function penQueue(pt) { T.queue.push(pt); if (!T.raf) T.raf = requestAnimationFr
 // (slow = heavier), which gives strokes a natural taper.
 function penPressure(e, x, y, t, st) {
   const mode = tPref('pressure', 'auto');
-  if (mode === 'off') return 0.5;
+  return mode === 'off' ? 0.5 : shapePressure(rawPressure(e, x, y, t, st, mode));
+}
+function rawPressure(e, x, y, t, st, mode) {
   if (mode === 'auto' && e.pointerType === 'pen' && e.pressure > 0) return Math.min(1, e.pressure);
   let target = 0.55;
   if (st && st.last) {
@@ -1227,8 +1244,10 @@ function penPressure(e, x, y, t, st) {
     const v = Math.hypot(x - st.last[0], y - st.last[1]) / dt;        // px per ms
     target = Math.max(0.12, Math.min(0.95, 0.95 - v * 0.42));
   } else target = 0.25;
-  const prev = st && st.p !== undefined ? st.p : target;
-  return prev + (target - prev) * 0.25;
+  const prev = st && st.rp !== undefined ? st.rp : target;
+  const v = prev + (target - prev) * 0.25;
+  if (st) st.rp = v;
+  return v;
 }
 const fingerDraws = () => { const dw = tPref('drawWith', 'auto'); return dw === 'finger' || (dw === 'auto' && !T.penSeen); };
 
@@ -1252,7 +1271,7 @@ function inkClearSoon() {
 
 function strokeStart(e, x, y) {
   const t = performance.now();
-  const st = { id: e.pointerId, pen: e.pointerType === 'pen', last: null, p: undefined };
+  const st = { id: e.pointerId, pen: e.pointerType === 'pen', last: null, p: undefined, sx: x, sy: y };
   st.p = penPressure(e, x, y, t, st);
   st.last = [x, y, t];
   T.stroke = st; T.queue = [];
@@ -1265,15 +1284,26 @@ function strokePoint(e, x, y) {
   const st = T.stroke, t = performance.now();
   if (Math.hypot(x - st.last[0], y - st.last[1]) < 0.6) return;
   const p = penPressure(e, x, y, t, st);
-  inkSegment(st.last[0], st.last[1], x, y, p);
+  const a = 1 - feel().smooth * 0.08;                  // smoothing: the line follows the finger a little behind
+  const sx = st.sx + (x - st.sx) * a, sy = st.sy + (y - st.sy) * a;
+  inkSegment(st.sx, st.sy, sx, sy, p);
+  st.sx = sx; st.sy = sy;
   st.p = p; st.last = [x, y, t];
-  const [nx, ny] = toNorm(x, y);
+  const [nx, ny] = toNorm(sx, sy);
   penQueue([+nx.toFixed(5), +ny.toFixed(5), +p.toFixed(3)]);
   S.cx = nx; S.cy = ny; placeCursor();
 }
 function strokeEnd() {
   if (!T.stroke) return;
   cancelAnimationFrame(T.raf); T.raf = 0;
+  const st0 = T.stroke;
+  if (st0.last && !st0.cancelled && feel().smooth > 0) {      // catch up with where the finger ended
+    for (let i = 1; i <= 4; i++) {
+      const x = st0.sx + (st0.last[0] - st0.sx) * i / 4, y = st0.sy + (st0.last[1] - st0.sy) * i / 4;
+      const [nx, ny] = toNorm(x, y);
+      T.queue.push([+nx.toFixed(5), +ny.toFixed(5), +st0.p.toFixed(3)]);
+    }
+  }
   const pts = T.queue; T.queue = [];
   if (pts.length) penSend('move', pts);
   penSend('up', []);
@@ -1288,6 +1318,7 @@ function hoverTo(x, y) {
 }
 
 function tabDown(e, x, y) {
+  if (!$('radial').hidden) { closeRadial(); return; }
   if (e.pointerType === 'pen') {
     T.penSeen = true;
     if (T.pending) { clearTimeout(T.pending.timer); T.pending = null; }
@@ -1305,6 +1336,13 @@ function tabDown(e, x, y) {
     const g = { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
     if (tPref('gesture', 'pc') === 'pc' && caps.includes('canvas')) T.cg = { ...g, mode: null, ref: g.dist, raf: 0, last: null };
     else T.pinch = g;
+    clearTimeout(T.radialTimer);
+    T.radialTimer = setTimeout(() => {
+      if (T.touches.size !== 2 || (T.cg && T.cg.mode) || (T.multi && T.multi.moved)) return;
+      const [p1, p2] = [...T.touches.values()];
+      T.cg = null; T.pinch = null; if (T.multi) T.multi.moved = true;
+      openRadial((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+    }, 480);
     inkCtx.clearRect(0, 0, inkCv.width, inkCv.height);
     return;
   }
@@ -1351,14 +1389,15 @@ function tabUp(e) {
     return;
   }
   if (!T.touches.delete(e.pointerId)) return;
+  if (T.touches.size < 2) clearTimeout(T.radialTimer);
   if (T.touches.size < 2) {
     T.pinch = null;
-    if (T.cg) { if (T.cg.mode === 'pan' && conn) { const [nx, ny] = toNorm(T.cg.last ? T.cg.last[0] : T.cg.mx, T.cg.last ? T.cg.last[1] : T.cg.my); conn.send({ t: 'tg', a: 'pan.end', x: nx, y: ny, display: S.display }); } T.cg = null; }
+    if (T.cg) { if (T.cg.mode === 'pan' && conn) { const [nx, ny] = toNorm(T.cg.last ? T.cg.last[0] : T.cg.mx, T.cg.last ? T.cg.last[1] : T.cg.my); conn.send({ t: 'tg', a: 'pan.end', x: nx, y: ny, display: S.display, ...areaMsg() }); } T.cg = null; }
   }
   if (T.touches.size === 0 && T.multi) {                         // a quick two/three-finger tap
     const m = T.multi; T.multi = null;
     if (m.n >= 2 && !m.moved && performance.now() - m.t0 < 320) {
-      const preset = PRESETS[tPref('preset', 'illustrator')] || PRESETS.illustrator;
+      const preset = activeProfile();
       if (m.n === 2) { combo('ctrl+z'); showHint('Undo', 700); } else { combo(preset.redo); showHint('Redo', 700); }
       buzz(15);
       return;
@@ -1383,21 +1422,21 @@ function canvasMove() {
     else if (Math.hypot(mx - g.mx, my - g.my) > 16) {
       g.mode = 'pan';
       const [nx, ny] = toNorm(g.mx, g.my);
-      conn && conn.send({ t: 'tg', a: 'pan.start', x: nx, y: ny, display: S.display });
+      conn && conn.send({ t: 'tg', a: 'pan.start', x: nx, y: ny, display: S.display, ...areaMsg() });
     } else return;
     if (T.multi) T.multi.moved = true;
   }
   g.last = [mx, my];
   if (g.mode === 'pan') {
-    if (!g.raf) g.raf = requestAnimationFrame(() => { g.raf = 0; if (T.cg !== g || !g.last) return; const [nx, ny] = toNorm(g.last[0], g.last[1]); conn && conn.send({ t: 'tg', a: 'pan.move', x: nx, y: ny, display: S.display }); });
+    if (!g.raf) g.raf = requestAnimationFrame(() => { g.raf = 0; if (T.cg !== g || !g.last) return; const [nx, ny] = toNorm(g.last[0], g.last[1]); conn && conn.send({ t: 'tg', a: 'pan.move', x: nx, y: ny, display: S.display, ...areaMsg() }); });
   } else {
     let steps = 0;
     while (d / g.ref > 1.16) { steps++; g.ref *= 1.16; }
     while (d / g.ref < 1 / 1.16) { steps--; g.ref /= 1.16; }
     if (steps) {
       const [nx, ny] = toNorm(mx, my);
-      const preset = PRESETS[tPref('preset', 'illustrator')] || PRESETS.illustrator;
-      conn && conn.send({ t: 'tg', a: 'zoom', x: nx, y: ny, steps, mod: preset.zoomMod, display: S.display });
+      const preset = activeProfile();
+      conn && conn.send({ t: 'tg', a: 'zoom', x: nx, y: ny, steps, mod: preset.zoomMod, display: S.display, ...areaMsg() });
     }
   }
 }
@@ -1462,7 +1501,7 @@ $('scrBar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-nav]');
   if (b && conn) { conn.send({ t: 'key', k: b.dataset.nav }); echoKey(b.dataset.nav); buzz(8); }
 });
-$('monBtn').onclick = () => { const n = nDisplays(); if (n > 1) { setDisplay((S.display + 1) % n); showHint(`Monitor ${S.display + 1} of ${n}`, 1400); } };
+$('monBtn').onclick = () => chooseMonitor();
 $('modeBtn').onclick = () => setMode(S.mode === 'touch' ? 'pad' : 'touch', true);
 $('rclickBtn').onclick = () => { click('r'); echoKey('Right click'); buzz(18); };
 $('moreBtn').onclick = async () => {
@@ -1997,16 +2036,16 @@ const TOOLS = {
   back: { label: 'Back', phone: true }, home: { label: 'Home', phone: true }, recents: { label: 'Recent apps', phone: true },
   sound: { label: 'Sound', cap: 'audio' }, shot: { label: 'Screenshot' }, rec: { label: 'Record', cap: 'record' },
   save: { label: 'Save to phone', cap: ['select', 'recent'] }, addqa: { label: 'Add to quick actions', cap: 'qa' }, rotate: { label: 'Rotate' },
-  mon: { label: 'Next monitor', pc: true, multi: true }, clip: { label: 'Clipboard', cap: ['cliphist', 'clipset', 'clipboard'] }, refresh: { label: 'Refresh', cap: 'refresh' },
+  mon: { label: 'Monitor', pc: true, multi: true }, voice: { label: 'Voice typing', native: true }, micpc: { label: 'Mic to PC', cap: 'mic', native: true }, clip: { label: 'Clipboard', cap: ['cliphist', 'clipset', 'clipboard'] }, refresh: { label: 'Refresh', cap: 'refresh' },
 };
-const TOOL_ICON = { kb: 'kb', keys: 'keys', mode: 'touch', rclick: 'rclick', back: 'nav-back', home: 'nav-home', recents: 'nav-recents', sound: 'speaker', shot: 'camera', rec: 'record', save: 'download', addqa: 'bolt', rotate: 'rotate', mon: 'monitors', clip: 'clip', refresh: 'restart' };
+const TOOL_ICON = { kb: 'kb', keys: 'keys', mode: 'touch', rclick: 'rclick', back: 'nav-back', home: 'nav-home', recents: 'nav-recents', sound: 'speaker', shot: 'camera', rec: 'record', save: 'download', addqa: 'bolt', rotate: 'rotate', mon: 'monitors', voice: 'mic', micpc: 'micpc', clip: 'clip', refresh: 'restart' };
 const TOOL_DEFAULT = {
-  pc: { order: ['kb', 'keys', 'mode', 'rclick', 'sound', 'shot', 'rec', 'save', 'addqa', 'rotate', 'mon', 'clip', 'refresh'], off: ['clip', 'refresh'] },
-  android: { order: ['back', 'home', 'recents', 'kb', 'sound', 'shot', 'rec', 'save', 'addqa', 'rotate', 'clip', 'refresh'], off: ['clip', 'refresh'] },
+  pc: { order: ['kb', 'keys', 'mode', 'rclick', 'voice', 'sound', 'shot', 'rec', 'save', 'addqa', 'rotate', 'mon', 'micpc', 'clip', 'refresh'], off: ['clip', 'refresh', 'micpc'] },
+  android: { order: ['back', 'home', 'recents', 'kb', 'voice', 'sound', 'shot', 'rec', 'save', 'addqa', 'rotate', 'clip', 'refresh'], off: ['clip', 'refresh'] },
 };
 function toolAvailable(id) {
   const t = TOOLS[id], android = isAndroid();
-  if (!t || (t.pc && android) || (t.phone && !android)) return false;
+  if (!t || (t.pc && android) || (t.phone && !android) || (t.native && !HostP())) return false;
   if (t.multi && monitors() < 2) return false;
   if (t.cap) return [].concat(t.cap).some((c) => caps.includes(c));
   return true;
@@ -2016,7 +2055,9 @@ function toolPrefs() {
   const saved = store.get('tools.' + kind, null), def = TOOL_DEFAULT[kind];
   const order = saved ? saved.order.filter((id) => def.order.includes(id)) : [...def.order];
   for (const id of def.order) if (!order.includes(id)) order.push(id);
-  return { kind, order, off: saved ? saved.off : [...def.off] };
+  const off = saved ? [...saved.off] : [...def.off];
+  if (saved && !(saved.order || []).includes('micpc') && !off.includes('micpc')) off.push('micpc');   // new buttons start switched off where it makes sense
+  return { kind, order, off };
 }
 function applyToolbar() {
   const p = toolPrefs(), row = $('toolsRow');
@@ -2445,6 +2486,459 @@ $('clipMenu').onclick = async () => {
   }
 };
 
+/* ═══════════════════════════ 3.6 ═══════════════════════════ */
+
+/* ── tablet profiles: the rail's buttons, per drawing program ── */
+
+const PROFILE_BASE = {
+  illustrator: { name: 'Illustrator', apps: ['illustrator.exe'], zoomMod: 'alt', redo: 'ctrl+shift+z', fit: 'ctrl+0',
+    tools: [['brush', 'Brush', 'b'], ['pencil', 'Pencil', 'n'], ['eraser', 'Eraser', 'shift+e'], ['nib', 'Pen', 'p'], ['select', 'Select', 'v'], ['direct', 'Direct', 'a'], ['dropper', 'Picker', 'i'], ['hand', 'Hand', 'h']] },
+  photoshop: { name: 'Photoshop', apps: ['photoshop.exe'], zoomMod: 'alt', redo: 'ctrl+shift+z', fit: 'ctrl+0',
+    tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Move', 'v'], ['nib', 'Pen', 'p'], ['dropper', 'Picker', 'i'], ['hand', 'Hand', 'h']] },
+  figma: { name: 'Figma', apps: ['figma.exe'], zoomMod: 'ctrl', redo: 'ctrl+shift+z', fit: 'shift+1',
+    tools: [['select', 'Move', 'v'], ['nib', 'Pen', 'p'], ['pencil', 'Pencil', 'shift+p'], ['square', 'Rectangle', 'r'], ['type', 'Text', 't'], ['hand', 'Hand', 'h']] },
+  coreldraw: { name: 'CorelDRAW', apps: ['coreldrw.exe'], zoomMod: 'ctrl', redo: 'ctrl+shift+z', fit: 'shift+f4',
+    tools: [['select', 'Pick', 'space'], ['pencil', 'Freehand', 'f5'], ['square', 'Rectangle', 'f6'], ['type', 'Text', 'f8'], ['hand', 'Pan', 'h']] },
+  krita: { name: 'Krita', apps: ['krita.exe'], zoomMod: 'ctrl', redo: 'ctrl+shift+z', fit: '1',
+    tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Move', 't'], ['dropper', 'Picker', 'p']] },
+  general: { name: 'General', apps: [], zoomMod: 'ctrl', redo: 'ctrl+y', fit: 'ctrl+0',
+    tools: [['brush', 'Brush', 'b'], ['eraser', 'Eraser', 'e'], ['select', 'Select', 'v'], ['hand', 'Hand', 'h']] },
+};
+const ACTS = {
+  undo: ['undo', 'Undo'], redo: ['redo', 'Redo'], smaller: ['sizedown', 'Smaller'], bigger: ['sizeup', 'Bigger'],
+  zoomout: ['zoomout', 'Zoom −'], zoomin: ['zoomin', 'Zoom +'], fit: ['expand', 'Fit'], delete: ['trash', 'Delete'], save: ['save', 'Save'], kb: ['kb', 'Keys'], radial: ['grid', 'Menu'],
+};
+const uid = () => Math.random().toString(36).slice(2, 9);
+function defaultProfile(id) {
+  const b = PROFILE_BASE[id] || PROFILE_BASE.general;
+  const act = (a, r) => ({ id: uid(), type: 'act', act: a, icon: ACTS[a][0], label: ACTS[a][1], r: !!r });
+  const sep = () => ({ id: uid(), type: 'sep' });
+  const items = [act('undo', true), act('redo', true), sep()];
+  b.tools.forEach(([ic, label, keys], i) => items.push({ id: uid(), type: 'tool', icon: ic, label, keys, r: i < 6 }));
+  items.push(sep(), act('smaller'), act('bigger'), sep(), act('zoomout'), act('zoomin'), act('fit'), sep());
+  for (const k of ['shift', 'ctrl', 'alt', 'space']) items.push({ id: uid(), type: 'hold', icon: 'keys', label: keyName(k), keys: k });
+  items.push(sep(), act('delete'), act('save'), act('kb'));
+  return { id, name: b.name, apps: [...b.apps], zoomMod: b.zoomMod, redo: b.redo, fit: b.fit, items };
+}
+function profileIds() { return [...new Set([...Object.keys(PROFILE_BASE), ...Object.keys(store.get('tab.profiles', {}))])]; }
+function getProfile(id) { const saved = store.get('tab.profiles', {}); return saved[id] || defaultProfile(id); }
+function saveProfile(p) { const saved = store.get('tab.profiles', {}); saved[p.id] = p; store.set('tab.profiles', saved); }
+function activeProfile() { return getProfile(tPref('profile', tPref('preset', 'illustrator'))); }
+function profileForApp(exe) { return exe ? profileIds().find((id) => getProfile(id).apps.includes(exe)) : null; }
+
+function runItem(it, b) {
+  const p = activeProfile();
+  if (it.type === 'tool' || it.type === 'key') {
+    combo(it.keys);
+    if (it.type === 'tool') { T.tool = it.id; for (const o of $('rail').querySelectorAll('.tool')) o.classList.toggle('on', o === b); }
+    echoKey(it.label);
+  } else if (it.type === 'hold') {
+    const k = it.keys, down = !T.held.has(k);
+    if (down) T.held.add(k); else T.held.delete(k);
+    if (b) b.classList.toggle('on', down);
+    conn && conn.send({ t: 'kd', k, down });
+    echoKey(it.label + (down ? ' held' : ' released'));
+  } else if (it.type === 'act') {
+    ({ undo: () => combo('ctrl+z'), redo: () => combo(p.redo), smaller: () => sendKey('['), bigger: () => sendKey(']'),
+      zoomout: () => combo('ctrl+-'), zoomin: () => combo('ctrl+='), fit: () => combo(p.fit || 'ctrl+0'), delete: () => sendKey('delete'), save: () => combo('ctrl+s'),
+      kb: () => { if (document.activeElement === kb) kb.blur(); else kb.focus(); }, radial: () => openRadial(stage.clientWidth / 2, stage.clientHeight / 2) })[it.act]();
+  }
+}
+
+const ICON_CHOICES = ['brush', 'pencil', 'eraser', 'nib', 'select', 'direct', 'dropper', 'hand', 'square', 'type', 'crop', 'layers', 'blur', 'zoomin', 'zoomout', 'undo', 'redo', 'save', 'trash', 'copy', 'paste', 'keys', 'bolt', 'grid', 'diag', 'rotate', 'expand', 'camera', 'check', 'edit'];
+function chooseIcon(current) {
+  const pr = sheet({ title: 'Choose an icon', options: ICON_CHOICES.map((ic) => ({ label: ic, value: ic, icon: ic, selected: ic === current })) });
+  $('mBody').classList.add('icon-opts');             // shown as a grid of icons
+  return pr;
+}
+async function newButton() {
+  const type = await sheet({ title: 'Add a button', options: [
+    { label: 'Tool (a shortcut that stays selected)', value: 'tool', icon: 'brush' }, { label: 'Shortcut', value: 'key', icon: 'keys' },
+    { label: 'Hold a key (Shift, Ctrl, Alt, Space…)', value: 'hold', icon: 'keys' }, { label: 'Built-in action', value: 'act', icon: 'bolt' }, { label: 'Divider', value: 'sep', icon: 'grip' }] });
+  if (!type) return null;
+  if (type === 'sep') return { id: uid(), type: 'sep' };
+  if (type === 'act') {
+    const a = await sheet({ title: 'Which action?', options: Object.entries(ACTS).map(([k, [ic, label]]) => ({ label, value: k, icon: ic })) });
+    return a ? { id: uid(), type: 'act', act: a, icon: ACTS[a][0], label: ACTS[a][1] } : null;
+  }
+  if (type === 'hold') {
+    const k = await sheet({ title: 'Which key?', options: ['shift', 'ctrl', 'alt', 'space', 'win'].map((k) => ({ label: keyName(k), value: k, icon: 'keys' })) });
+    return k ? { id: uid(), type: 'hold', icon: 'keys', label: keyName(k), keys: k } : null;
+  }
+  const label = await sheet({ title: 'Name of the button', input: '', ok: 'Next' });
+  if (!label) return null;
+  const keys = await sheet({ title: 'Its shortcut', text: 'For example b, shift+e, ctrl+shift+z or f5', input: '', ok: 'Next' });
+  if (!keys) return null;
+  const ic = (await chooseIcon('')) || (type === 'tool' ? 'brush' : 'keys');
+  return { id: uid(), type, icon: ic, label: label.slice(0, 14), keys: keys.toLowerCase().replace(/\s+/g, '') };
+}
+async function editButtons() {
+  let prof = activeProfile();
+  await panel({ title: 'Tablet buttons', build: (body) => {
+    const render = () => {
+      body.textContent = '';
+      const top = document.createElement('div'); top.className = 'feel-row'; top.style.cssText = 'display:flex;gap:8px;margin:0 8px 10px';
+      top.innerHTML = `<button class="btn" type="button" data-a="prof">${icon('apps')}<span></span></button><button class="btn primary" type="button" data-a="add">${icon('plus')}Add</button>`;
+      top.querySelector('[data-a="prof"] span').textContent = prof.name + (prof.apps.length ? '' : '');
+      top.querySelector('[data-a="prof"]').onclick = async () => {
+        const v = await sheet({ title: 'Buttons for…', options: [...profileIds().map((id) => ({ label: getProfile(id).name, value: id, icon: 'apps', selected: id === prof.id })), { label: 'New set for the program in front', value: '+', icon: 'plus' }] });
+        if (!v) return;
+        if (v === '+') {
+          let app = '';
+          try { app = (await rq({ t: 'tab.info' }, null, 5000)).app || ''; } catch (_) {}
+          const name = await sheet({ title: 'Name of the set', text: app ? `It switches on by itself when ${app} is in front.` : '', input: app ? app.replace(/\.exe$/, '') : '', ok: 'Create' });
+          if (!name) return;
+          const p = defaultProfile('general'); p.id = 'p' + uid(); p.name = name; p.apps = app ? [app] : [];
+          saveProfile(p); prof = p;
+        } else prof = getProfile(v);
+        store.set('tab.profile', prof.id); T.tool = ''; buildRail(); render();
+      };
+      top.querySelector('[data-a="add"]').onclick = async () => { const it = await newButton(); if (it) { prof.items.push(it); saveProfile(prof); buildRail(); render(); } };
+      body.append(top);
+      const note = document.createElement('p'); note.className = 'fine tight'; note.style.cssText = 'margin:0 12px 10px;text-align:left';
+      note.textContent = 'Hold ≡ to reorder. ★ puts a button in the round menu (hold two fingers on the picture). Tap a name to change it.';
+      body.append(note);
+      const list = document.createElement('div'); list.className = 'drag-list'; body.append(list);
+      for (const it of prof.items) {
+        const row = document.createElement('div');
+        row.className = 'prow drow'; row.dataset.id = it.id;
+        const sub = it.type === 'sep' ? '' : it.type === 'act' ? 'Action' : it.type === 'hold' ? 'Hold ' + keyName(it.keys) : it.keys;
+        row.innerHTML = `<span class="grip">${icon('grip')}</span><span class="pic">${icon(it.type === 'sep' ? 'grip' : it.icon)}</span><span><b></b><small></small></span>${it.type === 'sep' ? '' : `<button class="star${it.r ? ' on' : ''}" type="button" aria-label="In the round menu">${icon('star')}</button>`}<button class="ib" data-del type="button" aria-label="Remove">${icon('trash')}</button>`;
+        row.querySelector('b').textContent = it.type === 'sep' ? '— Divider —' : it.label;
+        row.querySelector('small').textContent = sub;
+        const star = row.querySelector('.star');
+        if (star) star.onclick = () => { it.r = !it.r; star.classList.toggle('on', it.r); saveProfile(prof); };
+        row.querySelector('[data-del]').onclick = () => { prof.items = prof.items.filter((x) => x !== it); saveProfile(prof); buildRail(); render(); };
+        if (it.type !== 'sep') row.querySelector('b').parentElement.onclick = async () => {
+          const label = await sheet({ title: 'Name', input: it.label, ok: it.type === 'tool' || it.type === 'key' ? 'Next' : 'Save' });
+          if (!label) return;
+          it.label = label.slice(0, 14);
+          if (it.type === 'tool' || it.type === 'key') { const k = await sheet({ title: 'Shortcut', input: it.keys, ok: 'Next' }); if (k) it.keys = k.toLowerCase().replace(/\s+/g, ''); const ic = await chooseIcon(it.icon); if (ic) it.icon = ic; }
+          saveProfile(prof); buildRail(); render();
+        };
+        dragRow(row, list, (order) => { prof.items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)); saveProfile(prof); buildRail(); });
+        list.append(row);
+      }
+      const reset = document.createElement('button');
+      reset.type = 'button'; reset.className = 'btn ghost'; reset.textContent = PROFILE_BASE[prof.id] ? 'Reset these buttons' : 'Delete this set'; reset.style.marginTop = '8px';
+      reset.onclick = async () => {
+        const saved = store.get('tab.profiles', {}); delete saved[prof.id]; store.set('tab.profiles', saved);
+        if (!PROFILE_BASE[prof.id]) store.set('tab.profile', 'general');
+        prof = activeProfile(); T.tool = ''; buildRail(); render();
+      };
+      body.append(reset);
+    };
+    render();
+  } });
+}
+
+/* ── the round menu: hold two fingers still on the picture ── */
+
+function openRadial(x, y) {
+  const prof = activeProfile();
+  let items = prof.items.filter((it) => it.r && it.type !== 'sep');
+  if (!items.length) items = prof.items.filter((it) => it.type === 'tool' || it.type === 'act').slice(0, 8);
+  items = items.slice(0, 10);
+  const el = $('radial');
+  const R = 86;
+  x = Math.max(120, Math.min(stage.clientWidth - 120, x)); y = Math.max(120, Math.min(stage.clientHeight - 120, y));
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+  el.innerHTML = '<div class="r-ring"></div>';
+  items.forEach((it, i) => {
+    const a = -Math.PI / 2 + (i / items.length) * Math.PI * 2;
+    const b = document.createElement('button');
+    b.type = 'button'; b.style.left = Math.cos(a) * R + 'px'; b.style.top = Math.sin(a) * R + 'px'; b.style.setProperty('--i', i);
+    b.innerHTML = icon(it.icon) + '<span></span>'; b.lastChild.textContent = it.label;
+    b.onpointerdown = (e) => e.stopPropagation();
+    b.onclick = (e) => { e.stopPropagation(); closeRadial(); runItem(it, $('rail').querySelector(`[data-id="${it.id}"]`)); buzz(10); };
+    el.append(b);
+  });
+  const mid = document.createElement('button');
+  mid.type = 'button'; mid.className = 'r-mid'; mid.style.left = '0px'; mid.style.top = '0px'; mid.innerHTML = icon('x');
+  mid.onpointerdown = (e) => e.stopPropagation();
+  mid.onclick = (e) => { e.stopPropagation(); closeRadial(); };
+  el.append(mid);
+  el.hidden = false;
+  buzz(20);
+}
+function closeRadial() { $('radial').hidden = true; $('radial').textContent = ''; }
+
+/* ── pen feel: pressure curve and smoothing ── */
+
+const feel = () => ({ curve: tPref('curve', 50), smooth: tPref('smooth', 2), min: tPref('pmin', 0) });
+function shapePressure(p) {
+  const f = feel();
+  const g = 2 ** ((f.curve - 50) / 25);                 // 0 = soft (light touch is strong) … 100 = firm
+  const v = Math.pow(Math.min(1, Math.max(0, p)), g);
+  return f.min / 100 + v * (1 - f.min / 100);
+}
+async function penFeel() {
+  await panel({ title: 'Pen feel', build: (body) => {
+    const f = feel();
+    body.innerHTML = `<div class="feel">
+      <label><span><b>Pressure</b><em id="pfCurveV"></em></span><input id="pfCurve" type="range" min="0" max="100" value="${f.curve}"></label>
+      <label><span><b>Lightest line</b><em id="pfMinV"></em></span><input id="pfMin" type="range" min="0" max="50" value="${f.min}"></label>
+      <label><span><b>Smoothing</b><em id="pfSmoothV"></em></span><input id="pfSmooth" type="range" min="0" max="10" value="${f.smooth}"></label>
+      <canvas id="pfPad"></canvas>
+      <div class="feel-row"><button id="pfClear" class="btn" type="button">Clear</button><button id="pfReset" class="btn ghost" type="button">Default</button></div>
+      <p class="fine tight" style="margin:0">Draw on the white pad to try it. A stylus uses its real pressure; a finger uses its speed.</p></div>`;
+    const lbl = () => {
+      $('pfCurveV').textContent = (v => (v < 40 ? 'Soft' : v > 60 ? 'Firm' : 'Normal'))(+$('pfCurve').value);
+      $('pfMinV').textContent = $('pfMin').value + '%';
+      $('pfSmoothV').textContent = +$('pfSmooth').value ? $('pfSmooth').value : 'Off';
+    };
+    for (const [id, key] of [['pfCurve', 'curve'], ['pfMin', 'pmin'], ['pfSmooth', 'smooth']]) $(id).oninput = () => { store.set('tab.' + key, +$(id).value); lbl(); };
+    lbl();
+    const cv = $('pfPad'), ctx = cv.getContext('2d');
+    requestAnimationFrame(() => { const r = cv.getBoundingClientRect(); cv.width = r.width * 2; cv.height = r.height * 2; ctx.scale(2, 2); });
+    let st = null;
+    const at = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); const [x, y] = at(e); st = { last: null, p: undefined, sx: x, sy: y }; st.p = penPressure(e, x, y, performance.now(), st); st.last = [x, y, performance.now()]; };
+    cv.onpointermove = (e) => {
+      if (!st) return;
+      for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) {
+        const [x, y] = at(c), t = performance.now();
+        const p = penPressure(c, x, y, t, st);
+        const a = 1 - feel().smooth * 0.08;
+        const nx = st.sx + (x - st.sx) * a, ny = st.sy + (y - st.sy) * a;
+        ctx.strokeStyle = '#16171b'; ctx.lineCap = 'round'; ctx.lineWidth = 0.6 + shapePressure(p) * 9;
+        ctx.beginPath(); ctx.moveTo(st.sx, st.sy); ctx.lineTo(nx, ny); ctx.stroke();
+        st.sx = nx; st.sy = ny; st.p = p; st.last = [x, y, t];
+      }
+    };
+    cv.onpointerup = cv.onpointercancel = () => { st = null; };
+    $('pfClear').onclick = () => ctx.clearRect(0, 0, cv.width, cv.height);
+    $('pfReset').onclick = () => { for (const k of ['curve', 'pmin', 'smooth']) store.del('tab.' + k); $('pfCurve').value = 50; $('pfMin').value = 0; $('pfSmooth').value = 2; lbl(); };
+  } });
+}
+
+/* ── showing only part of the screen: the program's window, or an area you choose ── */
+
+S.rect = null;
+const areaMsg = () => (S.rect ? { rect: S.rect } : {});
+async function chooseArea() {
+  const opts = [{ label: 'The whole monitor', value: 'screen', icon: 'monitors', selected: !S.rect }];
+  if (caps.includes('tabinfo')) opts.push({ label: 'Only the program in front (its window)', value: 'window', icon: 'apps', selected: tPref('area', 'screen') === 'window' && !!S.rect });
+  opts.push({ label: 'Choose an area…', value: 'pick', icon: 'crop' });
+  const v = await sheet({ title: 'What the tablet shows', text: 'A smaller area means more detail on this phone.', options: opts });
+  if (!v) return;
+  if (v === 'screen') { store.set('tab.area', 'screen'); setArea(null); }
+  else if (v === 'window') {
+    store.set('tab.area', 'window');
+    try {
+      const r = await rq({ t: 'tab.info' }, null, 5000);
+      if (!r.win) { toast('No window in front — click into the program on the PC first'); return; }
+      if (r.display >= 0 && r.display !== S.display) S.display = r.display;
+      setArea(r.win);
+    } catch (_) { toast('Could not ask the PC'); }
+  } else {
+    const r = await pickArea();
+    if (!r) return;
+    const base = S.rect || [0, 0, 1, 1];
+    store.set('tab.area', 'pick');
+    setArea([base[0] + r[0] * base[2], base[1] + r[1] * base[3], r[2] * base[2], r[3] * base[3]].map((x) => +x.toFixed(5)));
+  }
+}
+function setArea(rect) {
+  S.rect = rect; S.z = 1;
+  requestStream();
+  if (T.on) buildRail();
+  showHint(rect ? 'Showing only that area — draw anywhere on the picture' : 'Showing the whole monitor', 1800);
+}
+
+/* ── monitors: one, the other, or both side by side ── */
+
+const monLabel = () => (S.display < 0 ? 'Both' : `Monitor ${S.display + 1}`);
+
+/* ── stream details ── */
+
+const STAT = { bytes: 0, t: performance.now(), frames: 0, enc: '' };
+
+/* ── voice typing ── */
+
+const VOICE = { on: false, lang: store.get('voiceLang', 'en-US'), sub: null };
+function voiceLangLabel() { return VOICE.lang === 'bn-BD' ? 'Bangla' : 'English'; }
+async function voiceStart() {
+  const H = HostP();
+  if (!H || !H.listen) { toast('Voice typing works in the installed app'); return; }
+  try { const p = await H.micPermission(); if (!p.granted) { toast('Allow the microphone to type by voice'); return; } } catch (_) {}
+  VOICE.on = true;
+  $('voice').hidden = false; $('vcLang').textContent = voiceLangLabel(); $('vcText').textContent = ''; $('vcSent').textContent = '';
+  $('voiceBtn').classList.add('on');
+  if (!VOICE.sub) VOICE.sub = await H.addListener('speech', (m) => {
+    if (m.partial) $('vcText').textContent = m.partial;
+    if (m.level !== undefined) $('vcRing').parentElement.style.setProperty('--lv', m.level);
+    if (m.state === 'ready') { $('vcState').textContent = `Listening · ${voiceLangLabel()}`; $('voice').classList.remove('thinking'); }
+    if (m.state === 'thinking') { $('vcState').textContent = 'Writing…'; $('voice').classList.add('thinking'); }
+  });
+  while (VOICE.on && conn) {
+    $('vcState').textContent = 'Starting…';
+    let text = '';
+    try { text = (await H.listen({ lang: VOICE.lang })).text || ''; }
+    catch (e) {
+      const why = { permission: 'Allow the microphone for PC Remote in Android settings', unavailable: 'This phone has no speech recognition (install Google app)', network: 'Voice typing needs the internet' }[e.message];
+      if (why || e.message !== 'cancelled') toast(why || 'Voice typing stopped', 3500);
+      break;
+    }
+    $('voice').classList.remove('thinking');
+    if (text && VOICE.on) {
+      sendText(text + ' ');
+      $('vcSent').textContent = '✓ ' + text;
+      $('vcText').textContent = '';
+    }
+  }
+  voiceStop();
+}
+function voiceStop() {
+  VOICE.on = false;
+  $('voice').hidden = true; $('voiceBtn').classList.remove('on');
+  const H = HostP(); if (H && H.stopListening) H.stopListening().catch(() => {});
+}
+$('voiceBtn').onclick = () => (VOICE.on ? voiceStop() : voiceStart());
+$('vcStop').onclick = voiceStop;
+$('vcClose').onclick = voiceStop;
+$('vcEnter').onclick = () => { sendKey('enter'); buzz(8); };
+$('vcLang').onclick = () => {
+  VOICE.lang = VOICE.lang === 'bn-BD' ? 'en-US' : 'bn-BD'; store.set('voiceLang', VOICE.lang);
+  $('vcLang').textContent = voiceLangLabel();
+  const H = HostP(); if (H) H.stopListening().catch(() => {});        // the next round listens in the new language
+};
+
+/* ── this phone as the PC's microphone ── */
+
+const MIC = { on: false, ctx: null, stream: null, node: null, buf: [], c: null };
+async function micToggle() {
+  if (MIC.on) { micOff(); return; }
+  if (!conn) return;
+  const H = HostP();
+  if (H && H.micPermission) { try { const p = await H.micPermission(); if (!p.granted) { toast('Allow the microphone first'); return; } } catch (_) {} }
+  let r;
+  try { r = await rq({ t: 'mic.start', rate: 48000 }, null, 10000); }
+  catch (e) {
+    if (e.message === 'no virtual cable') {
+      const v = await sheet({ title: 'One thing to install on the PC', text: 'To use this phone as the PC\'s microphone, install the free "VB-Audio Virtual Cable" on the PC, then restart PC Remote there. In your call or recording app, choose "CABLE Output" as the microphone.', options: [{ label: 'Open the download page on the PC', value: 'open', icon: 'globe' }, { label: 'Not now', value: 'no', icon: 'x' }] });
+      if (v === 'open') { try { await rq({ t: 'qa.run', kind: 'url', url: 'https://vb-audio.com/Cable/' }); toast('Opened on the PC'); } catch (_) {} }
+    } else toast(e.message === 'view only' ? 'This phone may only watch that PC' : 'Could not start the microphone');
+    return;
+  }
+  try {
+    MIC.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    MIC.ctx = new AudioContext({ sampleRate: 48000 });
+    const src = MIC.ctx.createMediaStreamSource(MIC.stream);
+    const code = `class P extends AudioWorkletProcessor { process(i) { const c = i[0] && i[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } } registerProcessor('pcr-mic', P);`;
+    await MIC.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+    MIC.node = new AudioWorkletNode(MIC.ctx, 'pcr-mic');
+    MIC.c = conn; MIC.buf = []; let n = 0, lv = 0;
+    MIC.node.port.onmessage = (e) => {
+      const f = e.data; MIC.buf.push(f); n += f.length;
+      for (let i = 0; i < f.length; i += 16) lv = Math.max(lv * 0.995, Math.abs(f[i]));
+      if (n < 960) return;                                // send every 20 ms
+      const out = new Int16Array(n); let o = 0;
+      for (const b of MIC.buf) for (let i = 0; i < b.length; i++) out[o++] = Math.max(-32768, Math.min(32767, b[i] * 32767));
+      MIC.buf = []; n = 0;
+      if (MIC.c && MIC.c === conn) MIC.c.send({ t: 'mic' }, new Uint8Array(out.buffer)); else micOff();
+      $('micPill').style.setProperty('--lv', Math.min(1, lv * 3).toFixed(2));
+    };
+    src.connect(MIC.node);
+    MIC.on = true;
+    $('micText').textContent = 'Mic on · ' + (r.device || 'PC');
+    $('micPill').hidden = false; $('micBtn').classList.add('on');
+    toast('This phone is now the PC\'s microphone ("CABLE Output")', 3500);
+  } catch (e) {
+    console.warn(e);
+    rq({ t: 'mic.stop' }).catch(() => {});
+    micOff();
+    toast('The microphone could not be opened on this phone');
+  }
+}
+function micOff() {
+  const was = MIC.on;
+  MIC.on = false;
+  try { MIC.node && MIC.node.disconnect(); } catch (_) {}
+  try { MIC.stream && MIC.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+  try { MIC.ctx && MIC.ctx.close(); } catch (_) {}
+  MIC.node = MIC.stream = MIC.ctx = null;
+  if (was && MIC.c && MIC.c === conn) MIC.c.request({ t: 'mic.stop' }).catch(() => {});
+  MIC.c = null;
+  $('micPill').hidden = true; $('micBtn').classList.remove('on');
+}
+$('micBtn').onclick = micToggle;
+$('micStop').onclick = micOff;
+$('micPill').addEventListener('pointerdown', (e) => e.stopPropagation());     // the live screen must not take this touch
+
+/* ═══════════════════════════ timers ═══════════════════════════ */
+
+const TM_ACT = { shutdown: ['power', 'Shut down'], restart: ['restart', 'Restart'], sleep: ['sleep', 'Sleep'], lock: ['lock', 'Lock'], screenoff: ['displayoff', 'Display off'] };
+const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+let tmOffset = 0;                                       // PC clock minus phone clock
+function tmWhen(t) {
+  if (t.kind === 'once') {
+    const d = new Date(t.at - tmOffset), mins = Math.round((t.at - Date.now() - tmOffset) / 60000);
+    const clock = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return mins < 60 ? `In ${Math.max(0, mins)} min · ${clock}` : `${d.toDateString() === new Date().toDateString() ? 'Today' : 'Tomorrow'} ${clock}`;
+  }
+  const days = t.days && t.days.length && t.days.length < 7 ? (t.days.join() === '1,2,3,4,5' ? 'Weekdays' : t.days.join() === '0,6' ? 'Weekends' : t.days.map((d) => DAY[d]).join(' ')) : 'Every day';
+  return `${days} at ${t.time}`;
+}
+async function tmLoad() {
+  const box = $('tmList');
+  let r;
+  try { r = await rq({ t: 'sched.list' }); } catch (_) { box.innerHTML = '<div class="empty">Could not load the timers</div>'; return; }
+  tmOffset = r.now - Date.now();
+  r.tasks = r.tasks || [];
+  if (!r.tasks.length) { box.innerHTML = '<div class="empty">No timers yet</div>'; return; }
+  box.textContent = '';
+  r.tasks.forEach((t, n) => {
+    const row = document.createElement('div');
+    row.className = 'tm-row' + (t.on ? '' : ' off'); row.style.animationDelay = n * 40 + 'ms';
+    row.innerHTML = `<span class="tm-ic">${icon(TM_ACT[t.action][0])}</span><span><b>${TM_ACT[t.action][1]}</b><small>${esc(tmWhen(t))}</small></span><label class="switch"><input type="checkbox"${t.on ? ' checked' : ''}><i></i></label><button class="ib" type="button" aria-label="Remove">${icon('trash')}</button>`;
+    row.querySelector('input').onchange = async (e) => { try { await rq({ t: 'sched.set', task: { ...t, on: e.target.checked } }); } catch (err) { toast(err.message); } tmLoad(); };
+    row.querySelector('.ib').onclick = async () => { await rq({ t: 'sched.del', item: t.id }).catch(() => {}); tmLoad(); };
+    box.append(row);
+  });
+}
+async function tmAddOnce(action, minutes) {
+  try {
+    await rq({ t: 'sched.set', task: { action, kind: 'once', at: Date.now() + tmOffset + minutes * 60000, on: true } });
+    toast(`${TM_ACT[action][1]} in ${minutes >= 60 ? minutes / 60 + (minutes === 60 ? ' hour' : ' hours') : minutes + ' min'}`);
+  } catch (e) { toast(e.message === 'view only' ? 'This phone may only watch that PC' : e.message); }
+  tmLoad();
+}
+async function tmNew() {
+  const action = await sheet({ title: 'What should the PC do?', options: Object.entries(TM_ACT).map(([k, [ic, l]]) => ({ label: l, value: k, icon: ic })) });
+  if (!action) return;
+  const when = await sheet({ title: TM_ACT[action][1] + '…', options: [
+    { label: 'In 15 minutes', value: '15', icon: 'timer' }, { label: 'In 30 minutes', value: '30', icon: 'timer' }, { label: 'In 1 hour', value: '60', icon: 'timer' },
+    { label: 'In 2 hours', value: '120', icon: 'timer' }, { label: 'At a time…', value: 'at', icon: 'timer' }, { label: 'Every day / on chosen days…', value: 'daily', icon: 'restart' }] });
+  if (!when) return;
+  if (/^\d+$/.test(when)) return tmAddOnce(action, +when);
+  const res = await panel({ title: when === 'at' ? 'At what time?' : 'When, every week?', ok: 'Save', build: (body, api) => {
+    const days = new Set([0, 1, 2, 3, 4, 5, 6]);
+    body.innerHTML = `<div class="tm-form"><label>Time on the PC<input id="tmTime" type="time" value="23:00"></label>${when === 'daily' ? `<label>Days<div class="tm-days">${DAY.map((d, i) => `<button type="button" data-d="${i}" class="on">${d.slice(0, 2)}</button>`).join('')}</div></label>` : ''}</div>`;
+    for (const b of body.querySelectorAll('[data-d]')) b.onclick = () => { const d = +b.dataset.d; if (days.has(d)) days.delete(d); else days.add(d); b.classList.toggle('on', days.has(d)); api.setOk(days.size ? 'Save' : 'Choose a day', days.size > 0); };
+    api.onOk = () => api.done({ time: $('tmTime').value, days: [...days].sort() });
+  } });
+  if (!res || !res.time) return;
+  let task;
+  if (when === 'at') {
+    const [h, m] = res.time.split(':').map(Number);
+    const now = new Date(Date.now() + tmOffset), at = new Date(now); at.setHours(h, m, 0, 0);
+    if (at <= now) at.setDate(at.getDate() + 1);
+    task = { action, kind: 'once', at: at.getTime() - 0, on: true };
+  } else task = { action, kind: 'daily', time: res.time, days: res.days.length === 7 ? [] : res.days, on: true };
+  try { await rq({ t: 'sched.set', task }); toast('Timer saved'); } catch (e) { toast(e.message === 'view only' ? 'This phone may only watch that PC' : e.message); }
+  tmLoad();
+}
+enterHooks.timers = () => {
+  if (!conn) { history.back(); return; }
+  const q = $('tmQuick');
+  q.innerHTML = [['shutdown', 30], ['shutdown', 60], ['sleep', 30], ['sleep', 120]].map(([a, m]) => `<button type="button" data-a="${a}" data-m="${m}">${icon(TM_ACT[a][0])}${TM_ACT[a][1]} in ${m >= 60 ? m / 60 + ' h' : m + ' min'}</button>`).join('');
+  for (const b of q.querySelectorAll('button')) b.onclick = () => tmAddOnce(b.dataset.a, +b.dataset.m);
+  $('tmList').innerHTML = '<div class="empty">Loading…</div>';
+  tmLoad();
+};
+$('tmAdd').onclick = tmNew;
+
 /* ═══════════════════════════ 3.4 ═══════════════════════════ */
 
 /* ── who this phone is (a PC asks before a phone it does not know may connect) ── */
@@ -2510,6 +3004,7 @@ function drawVideo(frame) {
 }
 function onVideoFrame(meta, payload) {
   const c = conn;
+  STAT.bytes += payload.length;
   if (c) c.send({ t: 'ack' });
   S.sw = meta.sw;
   if (!penOwnsCursor()) { S.cx = meta.cx; S.cy = meta.cy; }
@@ -2532,6 +3027,8 @@ function onCodecNote(m) {
   } else if (m.state === 'ready') {
     VID.hintPct = -10;
     if (currentView === 'screen' && VID.codec !== 'h264' && wantH264()) { showHint('Smooth video is on', 1800); requestStream(); }
+  } else if (m.state === 'retry') {
+    if (currentView === 'screen') requestStream();                 // the graphics card's encoder failed: the processor's takes over
   } else if (m.state === 'stopped' || m.state === 'failed') {
     VID.pcFailed = true;
     if (currentView === 'screen' && VID.codec === 'h264') requestStream();
@@ -3594,6 +4091,8 @@ enterHooks.settings = () => {
   $('setHaptics').checked = store.get('haptics', false);
   $('setEditShots').checked = store.get('editShots', true);
   $('setSmooth').checked = store.get('smooth', true);
+  $('setFps').value = String(store.get('fps', 30));
+  $('setStats').checked = store.get('stats', false);
   $('setLock').checked = store.get('lock', false);
   $('lockGroup').hidden = !native();
   showFolderSetting();
@@ -3605,6 +4104,8 @@ $('setQuality').onchange = (e) => store.set('quality', e.target.value);
 $('setHaptics').onchange = (e) => { store.set('haptics', e.target.checked); buzz(12); };
 $('setEditShots').onchange = (e) => store.set('editShots', e.target.checked);
 $('setSmooth').onchange = (e) => { store.set('smooth', e.target.checked); VID.failed = false; };
+$('setFps').onchange = (e) => store.set('fps', +e.target.value);
+$('setStats').onchange = (e) => store.set('stats', e.target.checked);
 $('setLock').onchange = async (e) => {
   const want = e.target.checked;
   const H = plugin('Host');
