@@ -387,6 +387,61 @@ func TestSmoke(t *testing.T) {
 		t.Errorf("canvas gesture: pointer at %d,%d", px, py)
 	}
 
+	// 3.6: part of a monitor, and all monitors together
+	c.request(M{"t": "screen", "on": true, "maxW": 4000, "q": 50, "display": 0, "rect": []float64{0.25, 0.25, 0.5, 0.5}}, nil)
+	fm, _ = c.until(func(m M) bool { return m["t"] == "frame" })
+	c.send(M{"t": "ack"}, nil)
+	if int(fm["sw"].(float64)) != ds[0].W/2 {
+		t.Errorf("area stream: %v wide, expected %d", fm["sw"], ds[0].W/2)
+	}
+	c.request(M{"t": "screen", "on": true, "maxW": 4000, "q": 50, "display": -1}, nil)
+	fm, _ = c.until(func(m M) bool { return m["t"] == "frame" && m["display"] == -1.0 })
+	c.send(M{"t": "ack"}, nil)
+	t.Logf("all monitors: %vx%v (screens: %v)", fm["sw"], fm["sh"], ds)
+	c.request(M{"t": "screen", "on": false}, nil)
+	if os.Getenv("PCR_TEST_RECORD") != "" {
+		r := c.request(M{"t": "screen", "on": true, "maxW": 1280, "q": 55, "display": 0, "codec": "h264", "fps": 60, "rect": []float64{0, 0, 0.5, 0.5}}, nil)
+		t.Logf("smooth video, 60 fps, part of the screen: %v", r)
+		if r["codec"] != "h264" || r["fps"] != 60.0 {
+			t.Errorf("60 fps area video did not start: %v", r)
+		} else {
+			n := 0
+			end := time.Now().Add(3 * time.Second)
+			for time.Now().Before(end) {
+				c.until(func(m M) bool { return m["t"] == "vf" })
+				c.send(M{"t": "ack"}, nil)
+				n++
+			}
+			t.Logf("encoder %v: %d frames in 3 s", r["enc"], n)
+		}
+		c.request(M{"t": "screen", "on": false}, nil)
+	}
+
+	// 3.6: timers (set, list, remove — not run: that would shut the test machine down)
+	if r := c.ask(M{"t": "sched.set", "task": M{"action": "shutdown", "kind": "once", "at": time.Now().Add(-time.Hour).UnixMilli(), "on": true}}); r["ok"] == true {
+		t.Error("a timer in the past was accepted")
+	}
+	tk := c.request(M{"t": "sched.set", "task": M{"action": "sleep", "kind": "daily", "time": "03:30", "days": []int{1, 2, 3, 4, 5}, "on": true}}, nil)["task"].(map[string]any)
+	c.request(M{"t": "sched.set", "task": M{"action": "shutdown", "kind": "once", "at": time.Now().Add(time.Hour).UnixMilli(), "on": false}}, nil)
+	tasks := c.request(M{"t": "sched.list"}, nil)["tasks"].([]any)
+	if len(tasks) != 2 {
+		t.Fatalf("timers: %v", tasks)
+	}
+	c.request(M{"t": "sched.del", "item": tk["id"]}, nil)
+	if n := len(c.request(M{"t": "sched.list"}, nil)["tasks"].([]any)); n != 1 {
+		t.Errorf("timer was not removed: %d left", n)
+	}
+
+	// 3.6: the phone's microphone (needs a virtual cable on the PC)
+	mr := c.ask(M{"t": "mic.start", "rate": 48000})
+	t.Logf("microphone: ok=%v device=%v err=%v", mr["ok"], mr["device"], mr["err"])
+	if mr["ok"] == true {
+		c.send(M{"t": "mic"}, make([]byte, 4800))
+		c.request(M{"t": "mic.stop"}, nil)
+	} else if mr["err"] != "no virtual cable" {
+		t.Errorf("microphone: unexpected error %v", mr["err"])
+	}
+
 	// 3.4: laser pointer
 	c.request(M{"t": "laser", "a": "move", "x": 0.5, "y": 0.5, "display": 0}, nil)
 	time.Sleep(300 * time.Millisecond)

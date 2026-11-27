@@ -53,6 +53,7 @@ type session struct {
 	histAt     int64
 	laserOn    bool
 	panning    bool
+	mic        *micStream
 }
 
 var (
@@ -198,6 +199,7 @@ func (s *session) close() {
 			laserOff()
 		}
 		s.histClose()
+		s.micStop()
 		inputMu.Lock()
 		s.panEnd()
 		inputMu.Unlock()
@@ -302,11 +304,11 @@ func (s *session) dispatch(m M, payload []byte) {
 			s.reply(m, nil, nil)
 			return
 		}
-		display, maxW, q := int(num(m, "display")), int(num(m, "maxW")), int(num(m, "q"))
+		display, maxW, q, rect := int(num(m, "display")), int(num(m, "maxW")), int(num(m, "q")), floats(m, "rect")
 		if str(m, "codec") == "h264" && hasCap("h264") {
 			if !ffmpegAvailable() {
 				s.ffmpegFetchInBackground() // smooth video from the next start; pictures meanwhile
-			} else if v, res, err := startVideo(s, display, maxW, q); err == nil {
+			} else if v, res, err := startVideo(s, display, rect, maxW, q, int(num(m, "fps"))); err == nil {
 				s.video = v
 				s.reply(m, res, nil)
 				return
@@ -314,7 +316,7 @@ func (s *session) dispatch(m M, payload []byte) {
 				log.Printf("smooth video unavailable: %v", err)
 			}
 		}
-		s.stream = startStream(s, display, maxW, q)
+		s.stream = startStream(s, display, rect, maxW, q)
 		s.reply(m, M{"codec": "jpeg"}, nil)
 	case "ack":
 		if s.stream != nil {
@@ -349,6 +351,27 @@ func (s *session) dispatch(m M, payload []byte) {
 		inputMu.Unlock()
 	case "tab.info":
 		s.tabletInfo(m)
+	case "mic.start":
+		res, err := s.micStart(m)
+		s.reply(m, res, err)
+	case "mic":
+		if s.mic != nil {
+			s.mic.push(payload)
+		}
+	case "mic.stop":
+		s.micStop()
+		s.reply(m, nil, nil)
+	case "sched.list":
+		s.reply(m, M{"tasks": schedList(), "now": time.Now().UnixMilli(), "tz": time.Now().Format("-07:00")}, nil)
+	case "sched.set":
+		var t schedTask
+		b, _ := json.Marshal(m["task"])
+		json.Unmarshal(b, &t)
+		t, err := schedSet(t)
+		s.reply(m, M{"task": t}, err)
+	case "sched.del":
+		schedDel(str(m, "item"))
+		s.reply(m, nil, nil)
 	case "kd":
 		inputMu.Lock()
 		s.holdKey(str(m, "k"), boolv(m, "down"))
@@ -470,16 +493,9 @@ func (s *session) mouse(m M) {
 	lastInput.Store(time.Now().UnixMilli())
 	switch str(m, "a") {
 	case "move":
-		ds := displays()
-		d := int(num(m, "display"))
-		if d < 0 || d >= len(ds) {
-			d = 0
+		if x, y, ok := areaPoint(m, num(m, "x"), num(m, "y")); ok {
+			mouseMove(x, y)
 		}
-		if len(ds) == 0 {
-			return
-		}
-		b := ds[d]
-		mouseMove(b.X+int(num(m, "x")*float64(b.W)), b.Y+int(num(m, "y")*float64(b.H)))
 	case "rel":
 		x, y := cursorPos()
 		mouseMove(x+int(num(m, "dx")), y+int(num(m, "dy")))
@@ -517,17 +533,10 @@ func (s *session) laser(m M) {
 		s.laserOn = false
 		return
 	}
-	ds := displays()
-	d := int(num(m, "display"))
-	if d < 0 || d >= len(ds) {
-		d = 0
+	if x, y, ok := areaPoint(m, num(m, "x"), num(m, "y")); ok {
+		s.laserOn = true
+		laserMove(x, y)
 	}
-	if len(ds) == 0 {
-		return
-	}
-	b := ds[d]
-	s.laserOn = true
-	laserMove(b.X+int(num(m, "x")*float64(b.W)), b.Y+int(num(m, "y")*float64(b.H)))
 }
 
 // snap answers with a small picture of the screen (for the devices overview).

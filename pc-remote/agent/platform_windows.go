@@ -68,7 +68,7 @@ func deviceKind() string { return "pc" }
 func deviceCaps() []string {
 	caps := []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet",
 		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh",
-		"fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap", "tabinfo", "canvas"}
+		"fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap", "tabinfo", "canvas", "sched", "allmon", "area", "fps60", "mic"}
 	if penAvailable() {
 		caps = append(caps, "ink")
 	}
@@ -745,14 +745,14 @@ func childAttrs(cmd *exec.Cmd) { hidden(cmd) }
 
 const ffmpegBinaryName = "pcr-ffmpeg.exe"
 
-func grabArgs(x, y, w, h int) []string { return grabArgsFor(x, y, w, h, true) }
+func grabArgs(x, y, w, h int) []string { return grabArgsFor(x, y, w, h, true, 30) }
 
-func grabArgsFor(x, y, w, h int, mouse bool) []string {
+func grabArgsFor(x, y, w, h int, mouse bool, fps int) []string {
 	dm := "0"
 	if mouse {
 		dm = "1"
 	}
-	return []string{"-f", "gdigrab", "-framerate", "30", "-draw_mouse", dm,
+	return []string{"-f", "gdigrab", "-framerate", strconv.Itoa(fps), "-draw_mouse", dm,
 		"-offset_x", strconv.Itoa(x), "-offset_y", strconv.Itoa(y), "-video_size", fmt.Sprintf("%dx%d", w, h), "-i", "desktop"}
 }
 

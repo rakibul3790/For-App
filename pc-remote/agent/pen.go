@@ -35,15 +35,10 @@ func init() { go penKeepAlive() }
 
 // penInput handles {t:"pen", a: hover|down|move|up|out, pts:[[x,y,p],…], display, ink, er, barrel}.
 func (s *session) penInput(m M) {
-	ds := displays()
-	if len(ds) == 0 {
+	area, err := screenBounds(int(num(m, "display")), floats(m, "rect"))
+	if err != nil {
 		return
 	}
-	d := int(num(m, "display"))
-	if d < 0 || d >= len(ds) {
-		d = 0
-	}
-	b := ds[d]
 	var pts []penPoint
 	if raw, ok := m["pts"].([]any); ok {
 		for _, r := range raw {
@@ -57,7 +52,7 @@ func (s *session) penInput(m M) {
 			if len(p) > 2 {
 				pr, _ = p[2].(float64)
 			}
-			pts = append(pts, penPoint{b.X + int(clamp01(x)*float64(b.W-1)), b.Y + int(clamp01(y)*float64(b.H-1)), clamp01(pr)})
+			pts = append(pts, penPoint{area.Min.X + int(clamp01(x)*float64(area.Dx()-1)), area.Min.Y + int(clamp01(y)*float64(area.Dy()-1)), clamp01(pr)})
 		}
 	}
 	a := str(m, "a")
@@ -188,23 +183,17 @@ func (s *session) tabletInfo(m M) {
 	pen.Lock()
 	pen.failed, pen.misses = false, 0 // a fresh start: try pen input again
 	pen.Unlock()
-	d, app, title := foregroundInfo()
-	s.reply(m, M{"display": d, "app": app, "title": title, "displays": len(displays()), "ink": penAvailable()}, nil)
+	d, app, title, win := foregroundInfo()
+	s.reply(m, M{"display": d, "app": app, "title": title, "win": win, "displays": len(displays()), "ink": penAvailable()}, nil)
 }
 
 // canvasGesture: two fingers move or zoom the drawing program's canvas, as on a
 // real tablet — Space + drag pans (the Hand tool), Alt/Ctrl + wheel zooms at the fingers.
 func (s *session) canvasGesture(m M) {
-	ds := displays()
-	if len(ds) == 0 {
+	x, y, ok := areaPoint(m, num(m, "x"), num(m, "y"))
+	if !ok {
 		return
 	}
-	d := int(num(m, "display"))
-	if d < 0 || d >= len(ds) {
-		d = 0
-	}
-	b := ds[d]
-	x, y := b.X+int(clamp01(num(m, "x"))*float64(b.W-1)), b.Y+int(clamp01(num(m, "y"))*float64(b.H-1))
 	lastInput.Store(time.Now().UnixMilli())
 	switch str(m, "a") {
 	case "pan.start":

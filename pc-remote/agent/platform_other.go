@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"log"
 	"os"
@@ -49,7 +50,7 @@ func deviceCaps() []string {
 		return []string{"screen", "touch", "live", "nav", "text", "clipset", "files", "relay", "shot", "cliphist", "recent", "audio", "record", "qa", "refresh", "fsops", "thumbs", "share", "snap"}
 	}
 	return []string{"screen", "pointer", "keys", "power", "media", "files", "clipboard", "procs", "run", "tablet", "ink",
-		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh", "fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap", "tabinfo", "canvas"}
+		"shot", "snip", "cliphist", "climg", "select", "audio", "record", "qa", "refresh", "fsops", "thumbs", "pathqa", "share", "h264", "laser", "present", "trust", "hist", "snap", "tabinfo", "canvas", "sched", "allmon", "area", "fps60", "mic"}
 }
 
 // The stand-in "draws" pen strokes onto its test picture.
@@ -285,11 +286,19 @@ var fakeClipSeq uint32
 var fakeClipPNG []byte
 
 func captureArea(r image.Rectangle) (*image.RGBA, error) {
-	img, err := capture(0)
-	if err != nil {
-		return nil, err
+	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	for i, d := range displays() { // each monitor's picture where it overlaps the area
+		dr := image.Rect(d.X, d.Y, d.X+d.W, d.Y+d.H).Intersect(r)
+		if dr.Empty() {
+			continue
+		}
+		img, err := capture(i)
+		if err != nil {
+			return nil, err
+		}
+		draw.Draw(out, dr.Sub(r.Min), img, dr.Min.Sub(image.Pt(d.X, d.Y)), draw.Src)
 	}
-	return cropRGBA(img, r), nil
+	return out, nil
 }
 func clipSeq() uint32 { fake.Lock(); defer fake.Unlock(); return fakeClipSeq }
 func clipRead() clipContent {
@@ -325,9 +334,9 @@ func explorerSelection() ([]string, error) {
 
 const ffmpegBinaryName = "ffmpeg"
 
-func grabArgs(x, y, w, h int) []string { return grabArgsFor(x, y, w, h, true) }
-func grabArgsFor(x, y, w, h int, mouse bool) []string {
-	return []string{"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=30", w, h)}
+func grabArgs(x, y, w, h int) []string { return grabArgsFor(x, y, w, h, true, 30) }
+func grabArgsFor(x, y, w, h int, mouse bool, fps int) []string {
+	return []string{"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=%dx%d:rate=%d", w, h, fps)}
 }
 func ffmpegPrepare(string) {}
 
@@ -395,6 +404,6 @@ func knownDir(name string) string {
 func platformThumb(path string, size int) image.Image { return nil }
 
 // foregroundInfo (stand-in): the window in front is on the first monitor.
-func foregroundInfo() (display int, app, title string) {
-	return len(displays()) - 1, "illustrator.exe", "Untitled-1 @ 66% (RGB/Preview)"
+func foregroundInfo() (display int, app, title string, win []float64) {
+	return len(displays()) - 1, "illustrator.exe", "Untitled-1 @ 66% (RGB/Preview)", []float64{0.2, 0.1, 0.6, 0.78}
 }

@@ -263,5 +263,5 @@ var viewOnlyOK = map[string]bool{
 	"ping": true, "info": true, "screen": true, "ack": true, "shot": true, "snip": true, "clip.list": true, "clip.img": true,
 	"sel.list": true, "qa.profiles": true, "qa.apps": true, "qa.icon": true, "qa.favicon": true, "qa.detect": true,
 	"thumbs": true, "known": true, "fs.find": true, "recent": true, "aud": true, "rec.start": true, "rec.stop": true,
-	"ps": true, "ls": true, "tab.info": true, "dl": true, "dl.ack": true, "hist": true, "hi": true, "snap": true,
+	"ps": true, "ls": true, "tab.info": true, "sched.list": true, "dl": true, "dl.ack": true, "hist": true, "hi": true, "snap": true,
 }

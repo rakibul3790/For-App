@@ -158,6 +158,9 @@ func main() {
 		}
 	}
 	go clipWatch()
+	if deviceKind() == "pc" {
+		go schedLoop()
+	}
 	killOrphans()
 	if c.Tunnel && !*noTunnel {
 		go runTunnel(c.Port)

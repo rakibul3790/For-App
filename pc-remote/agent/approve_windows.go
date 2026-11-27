@@ -27,3 +27,12 @@ func askApproval(name, via string) string {
 	}
 	return "deny"
 }
+
+// confirmCountdown shows a warning that goes ahead by itself after secs unless Cancel is chosen.
+func confirmCountdown(text string, secs int) bool {
+	title, _ := windows.UTF16PtrFromString("PC Remote — timer")
+	t, _ := windows.UTF16PtrFromString(text)
+	const flags = 0x00000001 | 0x00000030 | 0x00010000 | 0x00040000 // OK/Cancel, warning icon, set foreground, topmost
+	r, _, _ := pMessageBoxTimeoutW.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(title)), flags, 0, uintptr(secs*1000))
+	return r != 2 // IDCANCEL
+}

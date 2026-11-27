@@ -15,6 +15,8 @@ import (
 type streamer struct {
 	s        *session
 	display  int
+	area     image.Rectangle // what is shown: a monitor, all monitors, or part of one
+	whole    bool            // area is exactly one monitor (captured the fast way)
 	maxW     int
 	quality  int
 	quit     chan struct{}
@@ -22,7 +24,7 @@ type streamer struct {
 	lastAck  atomic.Int64
 }
 
-func startStream(s *session, display, maxW, q int) *streamer {
+func startStream(s *session, display int, rect []float64, maxW, q int) *streamer {
 	if maxW < 320 {
 		maxW = 1280
 	}
@@ -30,6 +32,8 @@ func startStream(s *session, display, maxW, q int) *streamer {
 		q = 60
 	}
 	st := &streamer{s: s, display: display, maxW: maxW, quality: q, quit: make(chan struct{})}
+	st.area, _ = screenBounds(display, rect)
+	st.whole = display >= 0 && len(rect) != 4
 	st.lastAck.Store(time.Now().UnixMilli())
 	go st.run()
 	return st
@@ -74,7 +78,13 @@ func (st *streamer) run() {
 			continue
 		}
 		t0 := time.Now()
-		img, err := capture(st.display)
+		var img *image.RGBA
+		var err error
+		if st.whole {
+			img, err = capture(st.display)
+		} else {
+			img, err = captureArea(st.area)
+		}
 		if err != nil || img == nil {
 			time.Sleep(500 * time.Millisecond)
 			continue
@@ -92,14 +102,7 @@ func (st *streamer) run() {
 			out = scaled
 		}
 
-		cx, cy := -1.0, -1.0
-		if ds := displays(); st.display < len(ds) {
-			d := ds[st.display]
-			x, y := cursorPos()
-			if x >= d.X && x < d.X+d.W && y >= d.Y && y < d.Y+d.H {
-				cx, cy = float64(x-d.X)/float64(d.W), float64(y-d.Y)/float64(d.H)
-			}
-		}
+		cx, cy := cursorIn(st.area)
 
 		same := prev != nil && bytes.Equal(prev, out.Pix)
 		if same && time.Since(lastSent) < 5*time.Second {
@@ -133,4 +136,23 @@ func (st *streamer) run() {
 			time.Sleep(d)
 		}
 	}
+}
+
+// cursorIn gives the pointer's position inside an area as 0..1, or -1,-1 when it is elsewhere.
+func cursorIn(a image.Rectangle) (float64, float64) {
+	x, y := cursorPos()
+	if a.Dx() <= 0 || x < a.Min.X || x >= a.Max.X || y < a.Min.Y || y >= a.Max.Y {
+		return -1, -1
+	}
+	return float64(x-a.Min.X) / float64(a.Dx()), float64(y-a.Min.Y) / float64(a.Dy())
+}
+
+// areaPoint turns 0..1 coordinates in the area a message refers to (display, optional
+// rect; display -1 = all monitors) into a screen pixel.
+func areaPoint(m M, x, y float64) (int, int, bool) {
+	r, err := screenBounds(int(num(m, "display")), floats(m, "rect"))
+	if err != nil {
+		return 0, 0, false
+	}
+	return r.Min.X + int(clamp01(x)*float64(r.Dx()-1)), r.Min.Y + int(clamp01(y)*float64(r.Dy()-1)), true
 }
