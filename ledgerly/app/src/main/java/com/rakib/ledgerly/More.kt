@@ -1,0 +1,449 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.rakib.ledgerly
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import java.time.LocalDate
+
+/* ---------------------------------------------------------------- assistant */
+
+data class ChatMsg(val fromUser: Boolean, val text: String, val error: Boolean = false)
+
+/** Kept while the app is open, so switching tabs doesn't lose the conversation. */
+object ChatState { val messages = mutableStateListOf<ChatMsg>() }
+
+/** Light Markdown → styled text: **bold**, "* " / "- " bullets, "#" headings. */
+fun formatReply(md: String): AnnotatedString = buildAnnotatedString {
+    val lines = md.replace("\r", "").lines()
+    lines.forEachIndexed { li, raw ->
+        var line = raw
+        var heading = false
+        val trimmed = line.trimStart()
+        if (trimmed.startsWith("#")) { line = trimmed.trimStart('#').trim(); heading = true }
+        else if (trimmed.startsWith("* ") || trimmed.startsWith("- ")) line = "• " + trimmed.drop(2)
+        if (heading) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.replace("**", "")) }
+        else {
+            val parts = line.split("**")
+            parts.forEachIndexed { i, p -> if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(p) } else append(p) }
+        }
+        if (li < lines.lastIndex) append("\n")
+    }
+}
+
+@Composable
+fun AssistantScreen(today: LocalDate, a: Actions) {
+    val msgs = ChatState.messages
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    fun send(q: String) {
+        val text = q.trim()
+        if (text.isEmpty() || busy) return
+        msgs.add(ChatMsg(true, text))
+        input = ""
+        busy = true
+        scope.launch {
+            try {
+                val contents = JSONArray()
+                msgs.filter { !it.error }.takeLast(16).forEach { m ->
+                    contents.put(if (m.fromUser) Gemini.userText(m.text) else Gemini.modelText(m.text))
+                }
+                val reply = Gemini.generate(contents, system = Gemini.assistantSystem(today))
+                msgs.add(ChatMsg(false, reply.ifBlank { S.errGeneric }, reply.isBlank()))
+            } catch (e: GeminiException) {
+                msgs.add(ChatMsg(false, e.userMessage(), true))
+            } catch (e: Exception) {
+                msgs.add(ChatMsg(false, S.errGeneric, true))
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(msgs.size, busy) {
+        val count = msgs.size + (if (busy) 1 else 0) + 1
+        listState.animateScrollToItem((count - 1).coerceAtLeast(0))
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(S.assistantTitle, trailing = {
+            if (msgs.isNotEmpty()) IconButton(onClick = { msgs.clear() }) { Icon(Icons.Outlined.DeleteSweep, contentDescription = S.clearChat, tint = P.muted) }
+        })
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                if (msgs.isEmpty()) {
+                    Column {
+                        Text(S.assistantIntro, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                        Spacer(Modifier.height(16.dp))
+                        S.suggestions.forEach { s ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(P.card)
+                                    .border(1.dp, P.line, RoundedCornerShape(12.dp)).clickable { send(s) }.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(s, style = MaterialTheme.typography.bodyMedium, color = P.text, modifier = Modifier.weight(1f))
+                                Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            items(msgs) { m ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromUser) Arrangement.End else Arrangement.Start) {
+                    Box(
+                        Modifier.widthIn(max = 320.dp)
+                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (m.fromUser) 16.dp else 4.dp, bottomEnd = if (m.fromUser) 4.dp else 16.dp))
+                            .background(if (m.fromUser) P.accent else P.card)
+                            .then(if (m.fromUser) Modifier else Modifier.border(1.dp, P.line, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        if (m.fromUser) Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimary)
+                        else SelectionContainer {
+                            Text(formatReply(m.text), style = MaterialTheme.typography.bodyLarge, color = if (m.error) P.danger else P.text)
+                        }
+                    }
+                }
+            }
+            if (busy) item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
+                    CircularProgressIndicator(color = P.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(S.thinking, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().background(P.card).imePadding()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(P.line))
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(P.bg).border(1.dp, P.line, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                ) {
+                    if (input.isEmpty()) Text(S.askHint, style = MaterialTheme.typography.bodyLarge, color = P.faint)
+                    BasicTextField(
+                        value = input, onValueChange = { input = it },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = P.text),
+                        cursorBrush = SolidColor(P.accent),
+                        maxLines = 5,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { send(input) }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(if (input.isNotBlank() && !busy) P.accent else P.line).clickable { send(input) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp)) }
+            }
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- settings */
+
+private val voiceLanguages = listOf(
+    "auto" to "",
+    "bn-BD" to "বাংলা (বাংলাদেশ)", "bn-IN" to "বাংলা (ভারত)",
+    "en-US" to "English (US)", "en-GB" to "English (UK)", "en-IN" to "English (India)",
+    "hi-IN" to "हिन्दी", "ur-PK" to "اردو", "ar-SA" to "العربية", "es-ES" to "Español", "fr-FR" to "Français",
+    "de-DE" to "Deutsch", "pt-BR" to "Português", "ru-RU" to "Русский", "tr-TR" to "Türkçe", "id-ID" to "Bahasa Indonesia",
+    "ms-MY" to "Bahasa Melayu", "zh-CN" to "中文", "ja-JP" to "日本語", "ko-KR" to "한국어",
+)
+
+private fun voiceLabel(code: String) = if (code == "auto") S.voiceAuto else voiceLanguages.firstOrNull { it.first == code }?.second ?: code
+
+private val currencies = listOf("৳", "$", "₹", "€", "£", "Rs ", "AED ", "SAR ", "RM ", "¥")
+
+@Composable
+private fun SettingRow(title: String, value: String? = null, color: androidx.compose.ui.graphics.Color = P.text, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f))
+        if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = P.muted, modifier = Modifier.padding(start = 12.dp))
+        if (trailing != null) trailing()
+        else if (onClick != null) Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+    }
+}
+
+@Composable
+fun SettingsScreen(a: Actions) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showVoiceLang by remember { mutableStateOf(false) }
+    var showKey by remember { mutableStateOf(false) }
+    var confirmWipe by remember { mutableStateOf(false) }
+    var confirmRemoveKey by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) try {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(("﻿" + Store.toCsv()).toByteArray(Charsets.UTF_8)) }
+            a.toast(S.exported(Store.expenses.size))
+        } catch (_: Exception) { a.toast(S.failed) }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            a.toast(S.imported(Store.importCsv(text)))
+        } catch (_: Exception) { a.toast(S.failed) }
+    }
+    val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(S.tabSettings)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            SectionLabel(S.language)
+            Segmented(listOf("বাংলা", "English"), if (isBn) 0 else 1) { Prefs.updateLang(if (it == 0) "bn" else "en") }
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel(S.appearance)
+            Segmented(listOf(S.themeSystem, S.themeLight, S.themeDark), when (Prefs.theme) { "light" -> 1; "dark" -> 2; else -> 0 }) {
+                Prefs.updateTheme(when (it) { 1 -> "light"; 2 -> "dark"; else -> "system" })
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel(S.voice)
+            Panel(padding = 0.dp) {
+                SettingRow(S.voiceLanguage, voiceLabel(Prefs.voiceLang), onClick = { showVoiceLang = true })
+                if (Prefs.hasKey) {
+                    Divider(16.dp)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(S.smartVoice, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                            Text(S.smartVoiceDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = Prefs.smartVoice, onCheckedChange = { Prefs.updateSmartVoice(it) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = P.accent, checkedThumbColor = MaterialTheme.colorScheme.onPrimary),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel(S.aiSection)
+            Panel(padding = 0.dp) {
+                SettingRow(
+                    if (Prefs.hasKey) S.changeKey else S.addKey,
+                    if (Prefs.hasKey) S.keySet else S.keyNotSet,
+                    onClick = { showKey = true },
+                )
+                if (Prefs.hasKey) {
+                    Divider(16.dp)
+                    SettingRow(S.removeKey, color = P.danger, onClick = { confirmRemoveKey = true }, trailing = {})
+                }
+                Divider(16.dp)
+                SettingRow(S.getFreeKey, color = P.accent, onClick = {
+                    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) } catch (_: Exception) {}
+                })
+            }
+            if (!Prefs.hasKey) {
+                Text(S.smartVoiceNeedsKey, style = MaterialTheme.typography.bodyMedium, color = P.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp))
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel(S.currency)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                currencies.forEach { c ->
+                    val sel = Prefs.currency == c
+                    Box(
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) P.accentSoft else P.card)
+                            .border(1.dp, if (sel) P.accent else P.line, RoundedCornerShape(10.dp))
+                            .clickable { Prefs.updateCurrency(c) }.padding(horizontal = 14.dp, vertical = 9.dp),
+                    ) { Text(c.trim(), style = MaterialTheme.typography.labelLarge, color = if (sel) P.accent else P.text) }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel(S.data)
+            Panel(padding = 0.dp) {
+                SettingRow(S.totalEntries, digits(Store.expenses.size))
+                Divider(16.dp)
+                SettingRow(S.exportCsv, onClick = { exportLauncher.launch("ledgerly-backup-${LocalDate.now()}.csv") })
+                Divider(16.dp)
+                SettingRow(S.importCsv, onClick = { importLauncher.launch(arrayOf("text/*", "application/csv", "application/octet-stream", "*/*")) })
+                Divider(16.dp)
+                SettingRow(S.deleteAll, color = P.danger, onClick = { confirmWipe = true }, trailing = {})
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel(S.about)
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ledgerly", style = MaterialTheme.typography.titleMedium, color = P.accent, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(S.version + " " + digits(version), style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(S.aboutBody, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+
+    if (showVoiceLang) {
+        AlertDialog(
+            onDismissRequest = { showVoiceLang = false },
+            containerColor = P.card,
+            title = { Text(S.voiceLanguage) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    voiceLanguages.forEach { (code, _) ->
+                        val sel = Prefs.voiceLang == code
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { Prefs.updateVoiceLang(code); showVoiceLang = false }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(voiceLabel(code), style = MaterialTheme.typography.bodyLarge, color = if (sel) P.accent else P.text, modifier = Modifier.weight(1f))
+                            if (sel) Icon(Icons.Filled.Check, null, tint = P.accent, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showVoiceLang = false }) { Text(S.cancel) } },
+        )
+    }
+
+    if (showKey) {
+        var key by remember { mutableStateOf(Prefs.apiKey) }
+        var checking by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!checking) showKey = false },
+            containerColor = P.card,
+            title = { Text(S.aiSection) },
+            text = {
+                Column {
+                    Text(S.keyDialogBody, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = key, onValueChange = { key = it.trim(); err = null },
+                        singleLine = true, placeholder = { Text("AIza…") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = err != null,
+                        supportingText = {
+                            val e = err
+                            if (e != null) Text(e) else if (checking) Text(S.checking)
+                        },
+                        colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(onClick = {
+                        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) } catch (_: Exception) {}
+                    }) { Text(S.getFreeKey, color = P.accent) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = key.isNotBlank() && !checking, onClick = {
+                    checking = true
+                    scope.launch {
+                        try {
+                            Gemini.testKey(key)
+                            Prefs.updateKey(key)
+                            a.toast(S.keyWorks)
+                            showKey = false
+                        } catch (e: GeminiException) {
+                            if (e.kind == GeminiException.Kind.BAD_KEY) err = e.userMessage()
+                            else {
+                                // Can't verify right now (offline / busy) — keep it; it'll be used when possible.
+                                Prefs.updateKey(key)
+                                a.toast(e.userMessage())
+                                showKey = false
+                            }
+                        } catch (e: Exception) {
+                            Prefs.updateKey(key); showKey = false
+                        } finally {
+                            checking = false
+                        }
+                    }
+                }) { Text(S.save) }
+            },
+            dismissButton = { TextButton(enabled = !checking, onClick = { showKey = false }) { Text(S.cancel) } },
+        )
+    }
+
+    if (confirmRemoveKey) {
+        ConfirmDialog(S.removeKey, S.smartVoiceNeedsKey, S.removeKey, onConfirm = { Prefs.updateKey(""); ChatState.messages.clear() }, onDismiss = { confirmRemoveKey = false })
+    }
+    if (confirmWipe) {
+        ConfirmDialog(S.deleteAll, S.deleteAllBody, S.delete, onConfirm = { Store.clear() }, onDismiss = { confirmWipe = false })
+    }
+}

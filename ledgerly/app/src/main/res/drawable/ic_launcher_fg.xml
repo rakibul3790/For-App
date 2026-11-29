@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A ledger book: cover, spine and three ruled lines, with a small total underline. 108dp adaptive canvas, art inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- book body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,32h30a4,4 0,0 1,4 4v36a4,4 0,0 1,-4 4h-30a4,4 0,0 1,-4 -4v-36a4,4 0,0 1,4 -4z" />
+    <!-- spine -->
+    <path
+        android:fillColor="#FF0F6E56"
+        android:pathData="M40,32h3v44h-3z" />
+    <!-- ruled lines -->
+    <path
+        android:fillColor="#FF0F6E56"
+        android:pathData="M49,43h16v3h-16zM49,51h16v3h-16zM49,59h10v3h-10z" />
+    <!-- total underline -->
+    <path
+        android:fillColor="#FF0F6E56"
+        android:pathData="M49,66h16v2h-16zM49,69.5h16v1.5h-16z" />
+</vector>
