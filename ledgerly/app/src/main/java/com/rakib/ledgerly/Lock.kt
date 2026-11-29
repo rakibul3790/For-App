@@ -96,6 +96,8 @@ object AppLock {
 
     fun onColdStart() { locked = Prefs.lockType != "none" }
     fun onStop() { stoppedAt = System.currentTimeMillis() }
+    /** Translucent system screens (permission popups) only pause us; clear the flag when we're back. */
+    fun onResume() { external = false }
     fun onStart() {
         if (external) { external = false; return }
         if (Prefs.lockType != "none" && stoppedAt != 0L && System.currentTimeMillis() - stoppedAt > 30_000) locked = true

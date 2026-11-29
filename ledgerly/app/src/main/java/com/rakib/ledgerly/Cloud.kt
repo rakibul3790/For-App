@@ -47,8 +47,8 @@ data class Profile(
 
 /** Account + cloud sync. Data always lives on the phone first; the cloud is a synced copy. */
 object Cloud {
-    /** The Ledgerly API on Vercel (production alias of the ledgerly-api project). */
-    const val BASE = "https://ledgerly-api-rakibul3790s-projects.vercel.app/api/"
+    /** The Ledgerly API on Vercel (production domain of the ledgerly-api project). */
+    const val BASE = "https://ledgerly-api-tawny.vercel.app/api/"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val syncLock = Mutex()

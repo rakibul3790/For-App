@@ -55,6 +55,7 @@ class SpeechSession(
         private set
     private var startedAt = 0L
     private var silentRounds = 0
+    private var failures = 0      // consecutive client/busy errors, to avoid a restart loop
 
     val text: String get() = (parts + listOfNotNull(partial.takeIf { it.isNotBlank() })).joinToString(", ")
 
@@ -99,7 +100,7 @@ class SpeechSession(
         rec = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() { silentRounds = 0 }
+            override fun onBeginningOfSpeech() { silentRounds = 0; failures = 0 }
             override fun onRmsChanged(rmsdB: Float) { listener.onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { listener.onLevel(0f) }
@@ -110,6 +111,7 @@ class SpeechSession(
             override fun onResults(b: Bundle?) {
                 val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().ifBlank { partial }
                 if (t.isNotBlank()) parts.add(t.trim())
+                failures = 0
                 partial = ""
                 listener.onText(parts.joinToString(", "), "")
                 next()
@@ -119,7 +121,7 @@ class SpeechSession(
                 if (partial.isNotBlank()) { parts.add(partial.trim()); partial = "" }
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { silentRounds++; next() }
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> main.postDelayed({ begin() }, 350)
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> retry(error, 400)
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> {
                         if (!offline && !finishing) {
                             offline = true
@@ -127,7 +129,7 @@ class SpeechSession(
                             main.postDelayed({ begin() }, 200)
                         } else { listener.onProblem(error); finish() }
                     }
-                    SpeechRecognizer.ERROR_CLIENT -> if (finishing) finish() else main.postDelayed({ begin() }, 300)
+                    SpeechRecognizer.ERROR_CLIENT -> if (finishing) finish() else retry(error, 300)
                     else -> { listener.onProblem(error); finish() }
                 }
             }
@@ -138,6 +140,12 @@ class SpeechSession(
         } catch (_: Exception) {
             listener.onProblem(SpeechRecognizer.ERROR_CLIENT); finish()
         }
+    }
+
+    private fun retry(error: Int, delayMs: Long) {
+        failures++
+        if (failures > 4) { listener.onProblem(error); finish(); return }
+        main.postDelayed({ begin() }, delayMs * failures)
     }
 
     private fun next() {

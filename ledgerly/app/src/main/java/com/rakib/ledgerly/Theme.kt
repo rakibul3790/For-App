@@ -8,7 +8,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -103,7 +103,7 @@ fun Category.icon(): ImageVector = when (this) {
     Category.GROCERY -> Icons.Rounded.ShoppingBasket
     Category.FOOD -> Icons.Rounded.Restaurant
     Category.TRANSPORT -> Icons.Rounded.DirectionsBus
-    Category.BILLS -> Icons.Rounded.ReceiptLong
+    Category.BILLS -> Icons.AutoMirrored.Rounded.ReceiptLong
     Category.MOBILE -> Icons.Rounded.PhoneAndroid
     Category.HEALTH -> Icons.Rounded.MedicalServices
     Category.SHOPPING -> Icons.Rounded.ShoppingBag

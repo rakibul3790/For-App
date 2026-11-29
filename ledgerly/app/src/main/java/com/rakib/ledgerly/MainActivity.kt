@@ -135,6 +135,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStart() { super.onStart(); AppLock.onStart() }
+    override fun onResume() { super.onResume(); AppLock.onResume() }
     override fun onStop() { super.onStop(); AppLock.onStop() }
 }
 
