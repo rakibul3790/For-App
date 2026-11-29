@@ -33,6 +33,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -620,7 +621,7 @@ fun AssistantScreen(today: LocalDate, a: Actions) {
                         if (busy) item(key = "typing") { Box(Modifier.animateItem()) { TypingBubble() } }
                     }
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     Prefs.assistantAvatar, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 4.dp),
                     enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(), exit = scaleOut() + fadeOut(),
                 ) { AssistantAvatar(mood, dictLevel, Modifier.size(78.dp)) }
@@ -1027,7 +1028,7 @@ fun AssistantAvatar(mood: AvatarMood, level: Float, modifier: Modifier = Modifie
     val glow = P.accent2
     Canvas(
         modifier.pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectTapGestures {
+            detectTapGestures {
                 scope.launch { hop.animateTo(1f, tween(140)); hop.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 260f)) }
             }
         },
