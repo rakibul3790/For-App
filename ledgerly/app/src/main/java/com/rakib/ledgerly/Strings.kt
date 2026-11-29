@@ -153,7 +153,7 @@ class Strings private constructor(private val bn: Boolean) {
     val themeLight = t("লাইট", "Light")
     val themeDark = t("ডার্ক", "Dark")
     val voice = t("ভয়েস", "Voice")
-    val voiceLanguage = t("ভয়েসের ভাষা (সাধারণ ভয়েস)", "Voice language (standard voice)")
+    val voiceLanguage = t("ভয়েসের ভাষা", "Voice language")
     val voiceAuto = t("বাংলা + English (অটো)", "Bangla + English (auto)")
     val smartVoice = t("স্মার্ট ভয়েস (Gemini)", "Smart voice (Gemini)")
     val smartVoiceDesc = t("যেকোনো ভাষা বা মিশিয়ে বলা কথা বোঝে। চালু না থাকলে ফোনের ফ্রি ভয়েস ব্যবহার হয়।", "Understands any language, even mixed. When off, the phone's free voice is used.")
@@ -358,6 +358,27 @@ class Strings private constructor(private val bn: Boolean) {
     val transactions = t("আজকের লেনদেন", "Today's transactions")
     val askAi = t("AI কে জিজ্ঞেস", "Ask AI")
     val tapToSpeak = t("বলতে চাপুন", "Tap to speak")
+
+    // ---------- v3.1 ----------
+    val colorTheme = t("অ্যাপের রং", "App colour")
+    val colorThemeDesc = t("পুরো অ্যাপ, লোগো ও হোম-স্ক্রিন আইকনের রং বদলাবে", "Changes the whole app, the logo and the home-screen icon")
+    fun paletteName(k: String) = when (k) {
+        "gold" -> t("গোল্ড", "Gold"); "emerald" -> t("এমেরাল্ড", "Emerald"); "indigo" -> t("ইন্ডিগো", "Indigo")
+        "coral" -> t("কোরাল", "Coral"); "plum" -> t("প্লাম", "Plum"); else -> k
+    }
+    val iconChangeNote = t("হোম-স্ক্রিনের আইকন বদলাতে কয়েক সেকেন্ড লাগতে পারে", "The home-screen icon may take a few seconds to update")
+    val others = t("অন্যান্য", "Others")
+    val chooseCurrency = t("মুদ্রা বেছে নিন", "Choose currency")
+    val searchCurrency = t("দেশ, মুদ্রা বা কোড খুঁজুন", "Search country, currency or code")
+    val currencyNote = t("শুধু চিহ্ন বদলায় — টাকার পরিমাণ রূপান্তর হয় না", "Only the symbol changes — amounts aren't converted")
+    val noResults = t("কিছু পাওয়া যায়নি", "No results")
+    val yesterday = t("গতকাল", "Yesterday")
+    val history = t("লেনদেনের ইতিহাস", "Transaction history")
+    fun selectedCount(c: Int) = if (bn) "${n(c)}টি নির্বাচিত" else "$c selected"
+    val selectAll = t("সব নির্বাচন", "Select all")
+    fun deleteSelectedTitle(c: Int) = if (bn) "${n(c)}টি খরচ মুছবেন?" else "Delete $c expenses?"
+    fun deletedCount(c: Int) = if (bn) "${n(c)}টি খরচ মুছে ফেলা হয়েছে" else "$c expenses deleted"
+    val longPressHint = t("একসাথে কয়েকটি মুছতে চেপে ধরে রাখুন", "Press and hold to select several")
 
     fun categoryName(c: Category): String = when (c) {
         Category.GROCERY -> t("বাজার-সদাই", "Groceries")

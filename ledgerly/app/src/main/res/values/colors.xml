@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_bg">#FFFFFFFF</color>
+    <color name="bg">#FFF7F5F0</color>
+    <color name="accent">#FF1F3A6E</color>
+    <color name="logo_emerald_1">#FF0B8457</color>
+    <color name="logo_emerald_2">#FF2FAE7E</color>
+    <color name="logo_emerald_3">#FF8ADBB8</color>
+    <color name="logo_indigo_1">#FF4F46E5</color>
+    <color name="logo_indigo_2">#FF7C74F0</color>
+    <color name="logo_indigo_3">#FFC3BFFA</color>
+    <color name="logo_gold_1">#FF1F3A6E</color>
+    <color name="logo_gold_2">#FFD9A441</color>
+    <color name="logo_gold_3">#FFF0D9A6</color>
+    <color name="logo_coral_1">#FFE85D3F</color>
+    <color name="logo_coral_2">#FFF28B6F</color>
+    <color name="logo_coral_3">#FFF9C7B8</color>
+    <color name="logo_plum_1">#FF7C3AED</color>
+    <color name="logo_plum_2">#FFA274F2</color>
+    <color name="logo_plum_3">#FFD9C6FA</color>
+</resources>

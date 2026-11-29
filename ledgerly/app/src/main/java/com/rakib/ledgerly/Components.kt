@@ -1,8 +1,20 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 
 package com.rakib.ledgerly
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -125,13 +137,35 @@ fun EmptyState(title: String, body: String? = null, modifier: Modifier = Modifie
 /* ---------------------------------------------------------------- expense row */
 
 @Composable
-fun ExpenseRow(e: Expense, showDate: Boolean = false, onClick: () -> Unit) {
+fun ExpenseRow(
+    e: Expense,
+    showDate: Boolean = false,
+    selected: Boolean? = null,          // null = not in selection mode
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val c = Category.of(e.category)
+    val bg by androidx.compose.animation.animateColorAsState(if (selected == true) P.accentSoft else Color.Transparent, label = "rowsel")
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().background(bg)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryBadge(c)
+        androidx.compose.animation.AnimatedContent(selected != null, label = "selmode") { selecting ->
+            if (selecting) {
+                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(24.dp).clip(CircleShape)
+                            .background(if (selected == true) P.accent else Color.Transparent)
+                            .border(2.dp, if (selected == true) P.accent else P.faint, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected == true) Icon(Icons.Filled.Check, null, tint = P.onAccent, modifier = Modifier.size(16.dp))
+                    }
+                }
+            } else CategoryBadge(c)
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(e.item.ifBlank { S.categoryName(c) }, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -429,4 +463,99 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 @Composable
 fun Dot(color: Color, size: Dp = 8.dp) {
     Box(Modifier.size(size).clip(CircleShape).background(color))
+}
+
+/* ---------------------------------------------------------------- snackbar */
+
+/** Bottom message that can be swiped away sideways. */
+@Composable
+fun AppSnackbarHost(state: SnackbarHostState) {
+    SnackbarHost(state) { data ->
+        androidx.compose.runtime.key(data) {
+            val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+                if (v != SwipeToDismissBoxValue.Settled) { data.dismiss(); true } else false
+            })
+            SwipeToDismissBox(
+                state = swipe,
+                backgroundContent = {},
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                val inverseBg = P.text
+                val inverseFg = P.bg
+                Row(
+                    Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(inverseBg)
+                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(P.accent2.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Check, null, tint = P.accent2, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    val lines = data.visuals.message.split("\n")
+                    Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                        Text(lines.first(), style = MaterialTheme.typography.bodyMedium, color = inverseFg, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        if (lines.size > 1) Text(lines.drop(1).joinToString(" "), style = MaterialTheme.typography.labelMedium, color = inverseFg.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    val action = data.visuals.actionLabel
+                    if (action != null) {
+                        TextButton(onClick = { data.performAction() }) { Text(action, color = P.accent2, fontWeight = FontWeight.Bold) }
+                    } else {
+                        IconButton(onClick = { data.dismiss() }) { Icon(Icons.Filled.Close, null, tint = inverseFg.copy(alpha = 0.6f), modifier = Modifier.size(18.dp)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- currency picker */
+
+@Composable
+fun CurrencyPickerSheet(onDismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var q by remember { mutableStateOf("") }
+    val list = Currencies.search(q)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = P.bg) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            Text(S.chooseCurrency, style = MaterialTheme.typography.titleLarge, color = P.text)
+            Text(S.currencyNote, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = q, onValueChange = { q = it }, singleLine = true,
+                placeholder = { Text(S.searchCurrency) },
+                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = P.muted) },
+                shape = RoundedCornerShape(14.dp), colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        if (list.isEmpty()) {
+            Text(S.noResults, color = P.muted, modifier = Modifier.padding(24.dp))
+        }
+        androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.fillMaxWidth().imePadding(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 10.dp, end = 10.dp, bottom = 30.dp),
+        ) {
+            items(list.size) { i ->
+                val c = list[i]
+                val sel = c.code == Prefs.currencyCode
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (sel) P.accentSoft else Color.Transparent)
+                        .clickable { Prefs.updateCurrency(c.symbol, c.code); onDismiss() }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(c.flag, fontSize = 28.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.country, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(c.name + " · " + c.code, style = MaterialTheme.typography.bodyMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                        c.symbol.trim(), style = MaterialTheme.typography.titleMedium, color = if (sel) P.accent else P.text,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) P.card else P.line.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
 }

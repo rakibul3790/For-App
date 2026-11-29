@@ -308,6 +308,26 @@ object Store {
     }
 }
 
+/** Sample expenses on the 5 days before today, so the day-by-day history can be tried out. */
+fun seedDemoData() {
+    val today = LocalDate.now()
+    val samples = listOf(
+        listOf(Triple("চাল ৫ কেজি", 380.0, "grocery"), Triple("রিকশা", 40.0, "transport"), Triple("চা ও বিস্কুট", 35.0, "food")),
+        listOf(Triple("মোবাইল রিচার্জ", 100.0, "mobile"), Triple("মুরগি", 320.0, "grocery")),
+        listOf(Triple("ওষুধ", 150.0, "health"), Triple("দুপুরের খাবার", 120.0, "food"), Triple("বাস ভাড়া", 30.0, "transport"), Triple("ডিম ১ ডজন", 145.0, "grocery")),
+        listOf(Triple("বিদ্যুৎ বিল", 850.0, "bills"), Triple("কফি", 80.0, "food")),
+        listOf(Triple("শার্ট", 650.0, "shopping"), Triple("সবজি", 90.0, "grocery"), Triple("সিএনজি", 120.0, "transport")),
+    )
+    val list = ArrayList<Expense>()
+    samples.forEachIndexed { i, day ->
+        val d = today.minusDays((i + 1).toLong())
+        day.forEachIndexed { j, (name, amt, cat) ->
+            list.add(Expense(Store.newId(), name, amt, cat, millisOf(d, LocalTime.of(9 + j * 3, 15 + j * 7)), "Demo"))
+        }
+    }
+    Store.addAll(list)
+}
+
 /* ---------------------------------------------------------------- quick notes */
 
 data class Note(val id: Long, val text: String, val time: Long, val updated: Long = time, val pinned: Boolean = false)
@@ -416,6 +436,10 @@ object Prefs {
         private set
     var workingModel by mutableStateOf("")
         private set
+    var palette by mutableStateOf("gold")
+        private set
+    var currencyCode by mutableStateOf("BDT")
+        private set
     var chartType by mutableStateOf("bar")   // "bar" | "line"
         private set
 
@@ -450,6 +474,8 @@ object Prefs {
         smartVoice = sp.getBoolean("smartVoice", true)
         workingModel = sp.getString("model", "") ?: ""
         chartType = sp.getString("chartType", "bar") ?: "bar"
+        palette = sp.getString("palette", "gold") ?: "gold"
+        currencyCode = sp.getString("currencyCode", null) ?: Currencies.codeForSymbol(currency)
         apiKey = sp.getString("key", null)?.let { KeyCipher.decrypt(it) } ?: ""
         token = sp.getString("token", null)?.let { KeyCipher.decrypt(it) } ?: ""
         accountEmail = sp.getString("accountEmail", "") ?: ""
@@ -463,7 +489,14 @@ object Prefs {
     fun updateLang(v: String) { lang = v; sp.edit().putString("lang", v).apply() }
     fun updateTheme(v: String) { theme = v; sp.edit().putString("theme", v).apply() }
     fun updateVoiceLang(v: String) { voiceLang = v; sp.edit().putString("voiceLang", v).apply() }
-    fun updateCurrency(v: String) { currency = v; sp.edit().putString("currency", v).apply() }
+    fun updateCurrency(symbol: String, code: String) {
+        currency = symbol; currencyCode = code
+        sp.edit().putString("currency", symbol).putString("currencyCode", code).apply()
+    }
+    fun updatePalette(v: String) { palette = v; sp.edit().putString("palette", v).apply() }
+    var demoSeeded: Boolean
+        get() = sp.getBoolean("demoSeeded3", false)
+        set(v) { sp.edit().putBoolean("demoSeeded3", v).apply() }
     fun updateSmartVoice(v: Boolean) { smartVoice = v; sp.edit().putBoolean("smartVoice", v).apply() }
     fun updateModel(v: String) { workingModel = v; sp.edit().putString("model", v).apply() }
     fun updateAutoConfirm(v: Boolean) { autoConfirm = v; sp.edit().putBoolean("autoConfirm", v).apply() }

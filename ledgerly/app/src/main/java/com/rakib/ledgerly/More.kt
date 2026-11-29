@@ -231,18 +231,40 @@ private val voiceLanguages = listOf(
 
 private fun voiceLabel(code: String) = if (code == "auto") S.voiceAuto else voiceLanguages.firstOrNull { it.first == code }?.second ?: code
 
-private val currencies = listOf("৳", "$", "₹", "€", "£", "Rs ", "AED ", "SAR ", "RM ", "¥")
 
 @Composable
 private fun SettingRow(title: String, value: String? = null, color: androidx.compose.ui.graphics.Color = P.text, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+    // Title on top, value underneath — long titles and values never squeeze each other.
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 15.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.weight(1f))
-        if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = P.muted, modifier = Modifier.padding(start = 12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = color)
+            if (value != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            }
+        }
         if (trailing != null) trailing()
-        else if (onClick != null) Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+        else if (onClick != null) Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.padding(start = 8.dp).size(20.dp))
+    }
+}
+
+/** One switch row: title, explanation underneath, switch on the right. */
+@Composable
+private fun SwitchRow(title: String, desc: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = P.text)
+            Spacer(Modifier.height(2.dp))
+            Text(desc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+        }
+        Spacer(Modifier.width(14.dp))
+        Switch(
+            checked = checked, enabled = enabled, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = P.accent, checkedThumbColor = P.onAccent, uncheckedTrackColor = P.line, uncheckedBorderColor = P.line),
+        )
     }
 }
 
@@ -254,6 +276,7 @@ fun SettingsScreen(a: Actions) {
     var showKey by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var confirmRemoveKey by remember { mutableStateOf(false) }
+    var showCurrency by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) try {
@@ -314,6 +337,34 @@ fun SettingsScreen(a: Actions) {
             Segmented(listOf("বাংলা", "English"), if (isBn) 0 else 1) { Prefs.updateLang(if (it == 0) "bn" else "en") }
 
             Spacer(Modifier.height(20.dp))
+            SectionLabel(S.colorTheme)
+            Panel(padding = 14.dp) {
+                Text(S.colorThemeDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    paletteKeys.forEach { k ->
+                        val pal = paletteFor(k, false)
+                        val sel = Prefs.palette == k
+                        val ring by androidx.compose.animation.core.animateDpAsState(if (sel) 2.5.dp else 0.dp, label = "ring")
+                        Column(
+                            Modifier.clip(RoundedCornerShape(14.dp)).clickable {
+                                if (!sel) { Prefs.updatePalette(k); AppIcon.apply(ctx, k); a.toast(S.paletteName(k) + " · " + S.iconChangeNote) }
+                            }.padding(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).border(ring, pal.accent, RoundedCornerShape(16.dp))
+                                    .border(1.dp, P.line, RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Color.White),
+                                contentAlignment = Alignment.Center,
+                            ) { LogoMark(44.dp, palette = pal, tile = false) }
+                            Spacer(Modifier.height(6.dp))
+                            Text(S.paletteName(k), style = MaterialTheme.typography.labelMedium, color = if (sel) P.accent else P.muted, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
             SectionLabel(S.appearance)
             Segmented(listOf(S.themeSystem, S.themeLight, S.themeDark), when (Prefs.theme) { "light" -> 1; "dark" -> 2; else -> 0 }) {
                 Prefs.updateTheme(when (it) { 1 -> "light"; 2 -> "dark"; else -> "system" })
@@ -337,30 +388,10 @@ fun SettingsScreen(a: Actions) {
                     Icon(Icons.Outlined.Download, null, tint = P.accent, modifier = Modifier.padding(start = 8.dp).size(22.dp))
                 }
                 Divider(16.dp)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(S.autoConfirm, style = MaterialTheme.typography.bodyLarge, color = P.text)
-                        Text(S.autoConfirmDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = Prefs.autoConfirm, onCheckedChange = { Prefs.updateAutoConfirm(it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = P.accent, checkedThumbColor = MaterialTheme.colorScheme.onPrimary),
-                    )
-                }
+                SwitchRow(S.autoConfirm, S.autoConfirmDesc, Prefs.autoConfirm) { Prefs.updateAutoConfirm(it) }
                 if (Prefs.hasKey) {
                     Divider(16.dp)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(S.smartVoice, style = MaterialTheme.typography.bodyLarge, color = P.text)
-                            Text(S.smartVoiceDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = Prefs.smartVoice, onCheckedChange = { Prefs.updateSmartVoice(it) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = P.accent, checkedThumbColor = MaterialTheme.colorScheme.onPrimary),
-                        )
-                    }
+                    SwitchRow(S.smartVoice, S.smartVoiceDesc, Prefs.smartVoice) { Prefs.updateSmartVoice(it) }
                 }
             }
 
@@ -388,13 +419,31 @@ fun SettingsScreen(a: Actions) {
             Spacer(Modifier.height(20.dp))
             SectionLabel(S.currency)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                currencies.forEach { c ->
-                    val sel = Prefs.currency == c
-                    Box(
-                        Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) P.accentSoft else P.card)
-                            .border(1.dp, if (sel) P.accent else P.line, RoundedCornerShape(10.dp))
-                            .clickable { Prefs.updateCurrency(c) }.padding(horizontal = 14.dp, vertical = 9.dp),
-                    ) { Text(c.trim(), style = MaterialTheme.typography.labelLarge, color = if (sel) P.accent else P.text) }
+                Currencies.presets.mapNotNull { Currencies.byCode(it) }.forEach { c ->
+                    val sel = Prefs.currencyCode == c.code
+                    Row(
+                        Modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) P.accentSoft else P.card)
+                            .border(1.dp, if (sel) P.accent else P.line, RoundedCornerShape(12.dp))
+                            .clickable { Prefs.updateCurrency(c.symbol, c.code) }.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(c.flag)
+                        Spacer(Modifier.width(6.dp))
+                        Text(c.symbol.trim() + " " + c.code, style = MaterialTheme.typography.labelLarge, color = if (sel) P.accent else P.text)
+                    }
+                }
+                val custom = Currencies.presets.none { it == Prefs.currencyCode }
+                Row(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(if (custom) P.accentSoft else P.card)
+                        .border(1.dp, if (custom) P.accent else P.line, RoundedCornerShape(12.dp))
+                        .clickable { showCurrency = true }.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (custom) {
+                        Currencies.byCode(Prefs.currencyCode)?.let { Text(it.flag); Spacer(Modifier.width(6.dp)) }
+                        Text(Prefs.currency.trim() + " " + Prefs.currencyCode, style = MaterialTheme.typography.labelLarge, color = P.accent)
+                    } else Text(S.others, style = MaterialTheme.typography.labelLarge, color = P.text)
+                    Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.size(18.dp))
                 }
             }
 
@@ -504,6 +553,8 @@ fun SettingsScreen(a: Actions) {
             dismissButton = { TextButton(enabled = !checking, onClick = { showKey = false }) { Text(S.cancel) } },
         )
     }
+
+    if (showCurrency) CurrencyPickerSheet(onDismiss = { showCurrency = false })
 
     if (confirmRemoveKey) {
         ConfirmDialog(S.removeKey, S.smartVoiceNeedsKey, S.removeKey, onConfirm = { Prefs.updateKey(""); ChatState.messages.clear() }, onDismiss = { confirmRemoveKey = false })

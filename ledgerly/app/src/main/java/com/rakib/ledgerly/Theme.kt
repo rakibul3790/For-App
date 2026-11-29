@@ -102,15 +102,18 @@ private val palettes: Map<String, Pair<Palette, Palette>> = mapOf(
         to dark(0xFFA78BFA, 0xFF150A2E, 0xFFF472B6, 0xFF2C1F4A, 0xFF100C18, 0xFF191422, 0xFF2B2438, 0xFFEFEAF7, 0xFFAFA5C2, 0xFF6D28D9, 0xFF4C1D95, 0xFFA78BFA, 0xFF8B5CF6, 0xFFD9C6FA)),
 )
 
-private val current: Pair<Palette, Palette> get() = palettes[BuildConfig.PALETTE] ?: palettes.getValue("emerald")
+/** Theme keys in the order shown in Settings. Gold is the default. */
+val paletteKeys = listOf("gold", "emerald", "indigo", "coral", "plum")
 
-val LocalPalette = staticCompositionLocalOf { current.first }
+fun paletteFor(key: String, dark: Boolean): Palette = (palettes[key] ?: palettes.getValue("gold")).let { if (dark) it.second else it.first }
+
+val LocalPalette = staticCompositionLocalOf { palettes.getValue("gold").first }
 
 val P: Palette @Composable get() = LocalPalette.current
 
 @Composable
 fun LedgerlyTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val p = if (dark) current.second else current.first
+    val p = paletteFor(Prefs.palette, dark)
     val scheme = if (dark) darkColorScheme(
         primary = p.accent, onPrimary = p.onAccent, primaryContainer = p.accentSoft, onPrimaryContainer = p.accent,
         secondary = p.accent2, background = p.bg, onBackground = p.text, surface = p.card, onSurface = p.text,
@@ -182,8 +185,8 @@ fun Category.color(): Color = when (this) {
  * Same drawing as the launcher icon. [progress] 0→1 animates the bars growing in (used by the intro).
  */
 @Composable
-fun LogoMark(size: Dp, progress: Float = 1f, tile: Boolean = true) {
-    val p = P
+fun LogoMark(size: Dp, progress: Float = 1f, tile: Boolean = true, palette: Palette? = null) {
+    val p = palette ?: P
     Canvas(Modifier.size(size)) {
         val u = this.size.width / 108f
         if (tile) drawRoundRect(Color.White, cornerRadius = CornerRadius(26f * u))
@@ -194,10 +197,25 @@ fun LogoMark(size: Dp, progress: Float = 1f, tile: Boolean = true) {
             val width = (12f + (w - 12f) * t) * u
             drawRoundRect(
                 c.copy(alpha = c.alpha * (0.25f + 0.75f * t)),
-                topLeft = Offset(30f * u, y * u),
+                topLeft = Offset(32f * u, y * u),
                 size = Size(width, 12f * u),
                 cornerRadius = CornerRadius(6f * u),
             )
         }
+    }
+}
+
+/** Switches the home-screen icon to the chosen theme's colours (one launcher alias per theme). */
+object AppIcon {
+    fun apply(ctx: android.content.Context, key: String) {
+        val pm = ctx.packageManager
+        fun cn(k: String) = android.content.ComponentName(ctx.packageName, "com.rakib.ledgerly.Launcher" + k.replaceFirstChar { it.uppercase() })
+        try {
+            // enable the new one first, so there is never a moment without a launcher icon
+            pm.setComponentEnabledSetting(cn(key), android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+            for (k in paletteKeys) if (k != key) {
+                pm.setComponentEnabledSetting(cn(k), android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+            }
+        } catch (_: Exception) {}
     }
 }

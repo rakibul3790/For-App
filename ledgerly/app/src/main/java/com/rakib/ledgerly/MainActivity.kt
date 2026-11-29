@@ -120,6 +120,7 @@ class MainActivity : FragmentActivity() {
         Prefs.init(applicationContext)
         Store.init(applicationContext)
         Notes.init(applicationContext)
+        if (!Prefs.demoSeeded) { seedDemoData(); Prefs.demoSeeded = true }
         Cloud.start()
         val coldStart = savedInstanceState == null
         if (coldStart) AppLock.onColdStart()
@@ -174,6 +175,7 @@ class Actions(
     val openReports: () -> Unit,
     val back: () -> Unit,
     val toast: (String) -> Unit,
+    val toastUndo: (String, () -> Unit) -> Unit,
 )
 
 /** What is on screen: a tab, or a pushed page on top of the tabs. */
@@ -385,6 +387,12 @@ fun App(showIntro: Boolean = false) {
         openReports = { stack.clear(); tab = Tab.REPORTS },
         back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) },
         toast = { toast(it) },
+        toastUndo = { msg, undo ->
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                if (snackbar.showSnackbar(msg, actionLabel = S.undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
+            }
+        },
     )
 
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
@@ -405,7 +413,7 @@ fun App(showIntro: Boolean = false) {
     Scaffold(
         containerColor = P.bg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar) },
         bottomBar = {
             AnimatedVisibility(
                 visible = stack.isEmpty() && !imeOpen,

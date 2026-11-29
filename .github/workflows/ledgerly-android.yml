@@ -36,20 +36,15 @@ jobs:
         if: failure()
         run: |
           grep -E "^e: |error:|What went wrong" -A3 build.log | head -80 || true
-      - name: Collect APKs
-        run: |
-          mkdir -p out
-          for f in emerald indigo gold coral plum; do
-            cp app/build/outputs/apk/$f/release/app-$f-release.apk out/ledgerly-$f.apk
-          done
-          ls -la out
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk ledgerly.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: ledgerly-apks
-          path: ledgerly/out/*.apk
+          name: ledgerly-apk
+          path: ledgerly/ledgerly.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ledgerly-latest --yes --cleanup-tag || true
-          gh release create ledgerly-latest out/*.apk --target "$GITHUB_SHA" --title "Ledgerly 3 — 5 colour versions (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Five colour versions of the same app; each installs separately. ledgerly-emerald.apk updates the existing Ledgerly app and keeps its data."
+          gh release create ledgerly-latest ledgerly.apk --target "$GITHUB_SHA" --title "Ledgerly (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. One app with 5 colour themes inside (Settings → App colour). Gold by default."

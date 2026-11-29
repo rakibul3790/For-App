@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -253,6 +257,8 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
     val yesterday = Store.expenses.filter { it.date == today.minusDays(1) }.total()
     val todayTotal = list.total()
     val avg = monthTotal / today.dayOfMonth
+    var pickCurrency by remember { mutableStateOf(false) }
+    if (pickCurrency) CurrencyPickerSheet(onDismiss = { pickCurrency = false })
     Box(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
             .shadow(14.dp, RoundedCornerShape(28.dp), ambientColor = P.hero, spotColor = P.hero)
@@ -271,6 +277,17 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
                 Text(S.todaySpending, style = MaterialTheme.typography.bodyMedium, color = P.heroMuted, modifier = Modifier.weight(1f))
                 if (Prefs.signedIn && Cloud.syncing) {
                     androidx.compose.material3.CircularProgressIndicator(color = P.heroText, strokeWidth = 1.5.dp, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                // currency chip: tap to change the currency
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.16f)).clickable { pickCurrency = true }
+                        .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Currencies.byCode(Prefs.currencyCode)?.let { Text(it.flag, fontSize = 13.sp); Spacer(Modifier.width(5.dp)) }
+                    Text(Prefs.currency.trim() + " " + Prefs.currencyCode, style = MaterialTheme.typography.labelMedium, color = P.heroText)
+                    Icon(Icons.Filled.ArrowDropDown, null, tint = P.heroText, modifier = Modifier.size(18.dp))
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -384,80 +401,184 @@ private fun NotesPreview(a: Actions) {
 }
 
 @Composable
-private fun EntryCard(e: Expense, first: Boolean, last: Boolean, a: Actions, showDate: Boolean = false, modifier: Modifier = Modifier) {
+private fun EntryCard(
+    e: Expense, first: Boolean, last: Boolean, a: Actions, showDate: Boolean = false,
+    selected: Boolean? = null, onLongClick: (() -> Unit)? = null, onTap: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(
         topStart = if (first) 20.dp else 0.dp, topEnd = if (first) 20.dp else 0.dp,
         bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
     )
     Column(modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(P.card)) {
         if (first) Spacer(Modifier.height(4.dp))
-        ExpenseRow(e, showDate) { a.openEditor(EditorRequest(e, e.date)) }
+        ExpenseRow(e, showDate, selected, onLongClick) { onTap?.invoke() ?: a.openEditor(EditorRequest(e, e.date)) }
         if (!last) Divider() else Spacer(Modifier.height(4.dp))
     }
 }
 
+/** Sticky day title in the transaction history: stays pinned until that day's rows have scrolled past. */
+@Composable
+private fun DayHeader(date: LocalDate, today: LocalDate, total: Double, count: Int) {
+    val label = when (date) { today -> S.today; today.minusDays(1) -> S.yesterday; else -> dayName(date.dayOfWeek) + ", " + dateShort(date) }
+    Row(
+        Modifier.fillMaxWidth().background(P.bg).padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleMedium, color = P.text)
+            if (date != today && date != today.minusDays(1)) Text(dateMedium(date), style = MaterialTheme.typography.labelMedium, color = P.muted)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(money(total), style = MaterialTheme.typography.titleMedium, color = P.text)
+            Text(S.entries(count), style = MaterialTheme.typography.labelMedium, color = P.muted)
+        }
+    }
+}
+
+/** Fades, slows and slightly shrinks a top block as it scrolls away (parallax). */
+private fun Modifier.parallax(state: androidx.compose.foundation.lazy.LazyListState, index: Int): Modifier = this.graphicsLayer {
+    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (info != null && info.offset < 0 && info.size > 0) {
+        val f = (-info.offset.toFloat() / info.size).coerceIn(0f, 1f)
+        alpha = (1f - f * 1.25f).coerceIn(0f, 1f)
+        translationY = -info.offset * 0.45f
+        scaleX = 1f - 0.05f * f; scaleY = 1f - 0.05f * f
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TodayScreen(today: LocalDate, a: Actions) {
-    val list = Store.expenses.filter { it.date == today }.sortedByDescending { it.time }
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
-            item { Reveal(0) { HomeHeader(today, a) } }
-            item { Reveal(1) { HeroCard(today, list, a) } }
-            item {
-                Reveal(2) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp)) {
-                        QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f)) { a.openEditor(EditorRequest(null, today)) }
-                        QuickAction(Icons.Filled.Mic, S.voice, Modifier.weight(1f)) { a.startVoice(today) }
-                        QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.weight(1f)) { a.openNotes() }
-                        QuickAction(Icons.Outlined.Insights, S.tabReports, Modifier.weight(1f)) { a.openReports() }
-                    }
-                }
-            }
-            if (list.isNotEmpty()) {
-                item {
-                    Reveal(3) {
-                        Column {
-                            Text(S.todayCategories, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
-                            CategoryChips(list)
-                            Spacer(Modifier.height(18.dp))
+    val all = Store.expenses.sortedByDescending { it.time }
+    val list = all.filter { it.date == today }
+    val byDay = all.groupBy { it.date }.toSortedMap(Comparator.reverseOrder())
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val selected = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
+    val selecting = selected.isNotEmpty()
+    var confirmDelete by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear() }
+
+    fun toggle(id: Long) { if (id in selected) selected.remove(id) else selected.add(id) }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // statusBarsPadding on the list itself: rows and sticky headers never slide under the status bar
+            LazyColumn(Modifier.weight(1f).statusBarsPadding(), state = listState, contentPadding = PaddingValues(bottom = 20.dp)) {
+                item(key = "header") { Box(Modifier.parallax(listState, 0)) { Reveal(0) { HomeHeader(today, a) } } }
+                item(key = "hero") { Box(Modifier.parallax(listState, 1)) { Reveal(1) { HeroCard(today, list, a) } } }
+                item(key = "actions") {
+                    Box(Modifier.parallax(listState, 2)) {
+                        Reveal(2) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp)) {
+                                QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f)) { a.openEditor(EditorRequest(null, today)) }
+                                QuickAction(Icons.Filled.Mic, S.voice, Modifier.weight(1f)) { a.startVoice(today) }
+                                QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.weight(1f)) { a.openNotes() }
+                                QuickAction(Icons.Outlined.Insights, S.tabReports, Modifier.weight(1f)) { a.openReports() }
+                            }
                         }
                     }
                 }
-            }
-            if (Notes.list.isNotEmpty()) {
-                item { Reveal(4) { Column { NotesPreview(a); Spacer(Modifier.height(18.dp)) } } }
-            }
-            item {
-                Reveal(5) {
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(S.transactions, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.weight(1f))
-                        Text(S.entries(list.size), style = MaterialTheme.typography.labelMedium, color = P.muted)
+                if (list.isNotEmpty()) {
+                    item(key = "cats") {
+                        Reveal(3) {
+                            Column {
+                                Text(S.todayCategories, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
+                                CategoryChips(list)
+                                Spacer(Modifier.height(18.dp))
+                            }
+                        }
                     }
                 }
-            }
-            if (list.isEmpty()) {
-                item {
-                    Reveal(6) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.graphicsLayer { alpha = 0.55f }) { LogoMark(64.dp, tile = false) }
-                            Spacer(Modifier.height(10.dp))
+                if (Notes.list.isNotEmpty()) {
+                    item(key = "notes") { Reveal(4) { Column { NotesPreview(a); Spacer(Modifier.height(10.dp)) } } }
+                }
+                item(key = "histTitle") {
+                    Reveal(5) {
+                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(S.history, style = MaterialTheme.typography.titleLarge, color = P.text, modifier = Modifier.weight(1f))
+                        }
+                        if (all.isNotEmpty()) Text(S.longPressHint, style = MaterialTheme.typography.labelMedium, color = P.faint, modifier = Modifier.padding(start = 20.dp, top = 2.dp))
+                    }
+                }
+                if (list.isEmpty()) {
+                    stickyHeader(key = "h-today") { DayHeader(today, today, 0.0, 0) }
+                    item(key = "empty") {
+                        Column(
+                            Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(P.card).padding(horizontal = 24.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(Modifier.graphicsLayer { alpha = 0.6f }) { LogoMark(52.dp, tile = false) }
+                            Spacer(Modifier.height(8.dp))
                             Text(S.noSpendYet, style = MaterialTheme.typography.bodyMedium, color = P.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Spacer(Modifier.height(4.dp))
                             Text(S.currencyHint, style = MaterialTheme.typography.labelMedium, color = P.faint, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }
-            } else {
-                itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
-                    EntryCard(e, i == 0, i == list.lastIndex, a, modifier = Modifier.animateItem())
+                byDay.forEach { (date, dayList) ->
+                    stickyHeader(key = "h-$date") { DayHeader(date, today, dayList.total(), dayList.size) }
+                    itemsIndexed(dayList, key = { _, e -> e.id }) { i, e ->
+                        EntryCard(
+                            e, i == 0, i == dayList.lastIndex, a,
+                            selected = if (selecting) e.id in selected else null,
+                            onLongClick = { toggle(e.id) },
+                            onTap = { if (selecting) toggle(e.id) else a.openEditor(EditorRequest(e, e.date)) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
                 }
             }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !selecting,
+                enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
+            ) {
+                EntryBar(
+                    onSend = { a.quickAdd(it, today) },
+                    onMic = { a.startVoice(today) },
+                    onPlus = { a.openEditor(EditorRequest(null, today)) },
+                    coverNavBar = false,
+                )
+            }
         }
-        EntryBar(
-            onSend = { a.quickAdd(it, today) },
-            onMic = { a.startVoice(today) },
-            onPlus = { a.openEditor(EditorRequest(null, today)) },
-            coverNavBar = false,
+
+        // selection bar slides down from the top
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selecting,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut(),
+        ) {
+            Row(
+                Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()
+                    .shadow(10.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(P.card)
+                    .border(1.dp, P.line, RoundedCornerShape(20.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { selected.clear() }) { Icon(Icons.Filled.Close, S.cancel, tint = P.text) }
+                Column(Modifier.weight(1f)) {
+                    Text(S.selectedCount(selected.size), style = MaterialTheme.typography.titleMedium, color = P.text)
+                    Text(money(all.filter { it.id in selected }.total()), style = MaterialTheme.typography.labelMedium, color = P.muted)
+                }
+                TextButton(onClick = { val ids = all.map { it.id }; if (selected.size == ids.size) selected.clear() else { selected.clear(); selected.addAll(ids) } }) {
+                    Text(S.selectAll, color = P.accent)
+                }
+                IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, S.delete, tint = P.danger) }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            S.deleteSelectedTitle(selected.size), S.deleteConfirmBody, S.delete,
+            onConfirm = {
+                val gone = all.filter { it.id in selected }
+                Store.deleteAll(gone.map { it.id })
+                selected.clear()
+                a.toastUndo(S.deletedCount(gone.size)) { gone.forEach { Store.restore(it) } }
+            },
+            onDismiss = { confirmDelete = false },
         )
     }
 }
