@@ -24,7 +24,12 @@ fun digits(n: Int): String = digits(n.toString())
 private val moneyFormat: DecimalFormat
     get() = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }
 
-fun money(a: Double): String = digits(Prefs.currency + moneyFormat.format(a))
+/** Big amounts (10,000 and up) drop the decimals — they only add noise in weak currencies. */
+fun amountText(a: Double): String =
+    if (kotlin.math.abs(a) >= 10_000) DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(a)
+    else moneyFormat.format(a)
+
+fun money(a: Double): String = digits(Prefs.currency + amountText(a))
 
 /** Number for an input field (no grouping, no currency, always Latin digits). */
 fun plainAmount(a: Double): String = java.math.BigDecimal.valueOf(a).stripTrailingZeros().toPlainString()

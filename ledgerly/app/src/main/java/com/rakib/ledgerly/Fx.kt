@@ -177,6 +177,5 @@ object Fx {
 /** Formats an amount in a specific currency (its own symbol), e.g. an entry's original amount. */
 fun moneyIn(a: Double, code: String): String {
     val sym = Currencies.byCode(code)?.symbol ?: "$code "
-    val df = java.text.DecimalFormat("#,##0.##", java.text.DecimalFormatSymbols(java.util.Locale.US))
-    return digits(sym + df.format(a))
+    return digits(sym + amountText(a))
 }

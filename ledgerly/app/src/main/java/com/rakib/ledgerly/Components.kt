@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,7 +112,7 @@ fun StatBlock(label: String, value: String, modifier: Modifier = Modifier, value
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium, color = valueColor, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        FitText(value, MaterialTheme.typography.titleMedium, valueColor, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -177,11 +178,11 @@ fun ExpenseRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(money(e.shown), style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.widthIn(max = 160.dp), horizontalAlignment = Alignment.End) {
+            FitText(money(e.shown), MaterialTheme.typography.titleMedium, P.text, fontWeight = FontWeight.SemiBold)
             if (e.currency != Prefs.currencyCode) {
                 // the original amount, as spent
-                Text((if (Fx.approximate(e)) "≈ " else "") + moneyIn(e.amount, e.currency), style = MaterialTheme.typography.labelMedium, color = P.muted)
+                FitText((if (Fx.approximate(e)) "≈ " else "") + moneyIn(e.amount, e.currency), MaterialTheme.typography.labelMedium, P.muted, minSize = 9.sp)
             }
         }
     }
@@ -215,7 +216,7 @@ fun CategoryBreakdown(list: List<Expense>) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(S.categoryName(c), style = MaterialTheme.typography.bodyMedium, color = P.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(money(v), style = MaterialTheme.typography.bodyMedium, color = P.text, fontWeight = FontWeight.SemiBold)
+                    FitText(money(v), MaterialTheme.typography.bodyMedium, P.text, Modifier.widthIn(max = 150.dp), fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -649,5 +650,65 @@ fun RateSourceLine(onRefresh: () -> Unit) {
         }
         if (Fx.fetching) androidx.compose.material3.CircularProgressIndicator(color = P.accent, strokeWidth = 2.dp, modifier = Modifier.padding(12.dp).size(18.dp))
         else IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, S.refreshRates, tint = P.accent, modifier = Modifier.size(20.dp)) }
+    }
+}
+
+/* ---------------------------------------------------------------- fit-to-width text */
+
+/**
+ * One line of text that shrinks its font until it fits the available width (down to [minSize]),
+ * and only then ends with "…". Text that already fits is left exactly as styled.
+ * [measureAs] lets an animating number size itself by its final value, so it doesn't jitter.
+ */
+@Composable
+fun FitText(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+    minSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+    measureAs: String = text,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val maxW = constraints.maxWidth
+        val base = style.fontSize.value
+        val size = remember(measureAs, style, maxW, fontWeight) {
+            if (maxW == androidx.compose.ui.unit.Constraints.Infinity) base
+            else {
+                var fs = base
+                val min = minSize.value
+                while (fs > min) {
+                    val w = measurer.measure(
+                        measureAs, style.copy(fontSize = fs.sp, fontWeight = fontWeight ?: style.fontWeight),
+                        maxLines = 1, softWrap = false,
+                    ).size.width
+                    if (w <= maxW) break
+                    fs -= 1f
+                }
+                fs.coerceAtLeast(min)
+            }
+        }
+        Text(
+            text, style = style.copy(fontSize = size.sp), color = color, fontWeight = fontWeight,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/* ---------------------------------------------------------------- voice toast (merged with the mic) */
+
+data class VoiceToast(val id: Long, val title: String, val sub: String, val undo: (() -> Unit)?)
+
+/** The message that grows out of the mic button after something is added by voice. */
+object VoiceToasts {
+    var current by mutableStateOf<VoiceToast?>(null)
+    /** How many entry bars are on screen (the toast needs one to grow out of). */
+    var bars by mutableStateOf(0)
+    fun show(title: String, sub: String, undo: (() -> Unit)?): Boolean {
+        if (bars <= 0) return false
+        current = VoiceToast(System.nanoTime(), title, sub, undo)
+        return true
     }
 }

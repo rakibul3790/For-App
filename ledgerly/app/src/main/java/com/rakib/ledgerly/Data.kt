@@ -452,6 +452,8 @@ object Prefs {
         private set
     var rateLock by mutableStateOf(false)
         private set
+    var micLeft by mutableStateOf(false)
+        private set
     var palette by mutableStateOf("gold")
         private set
     var currencyCode by mutableStateOf("BDT")
@@ -492,6 +494,7 @@ object Prefs {
         chartType = sp.getString("chartType", "bar") ?: "bar"
         palette = sp.getString("palette", "gold") ?: "gold"
         rateLock = sp.getBoolean("rateLock", false)
+        micLeft = sp.getBoolean("micLeft", false)
         currencyCode = sp.getString("currencyCode", null) ?: Currencies.codeForSymbol(currency)
         apiKey = sp.getString("key", null)?.let { KeyCipher.decrypt(it) } ?: ""
         token = sp.getString("token", null)?.let { KeyCipher.decrypt(it) } ?: ""
@@ -510,6 +513,7 @@ object Prefs {
         currency = symbol; currencyCode = code
         sp.edit().putString("currency", symbol).putString("currencyCode", code).apply()
     }
+    fun updateMicLeft(v: Boolean) { micLeft = v; sp.edit().putBoolean("micLeft", v).apply() }
     fun updateRateLock(v: Boolean) { rateLock = v; sp.edit().putBoolean("rateLock", v).apply() }
     fun updatePalette(v: String) { palette = v; sp.edit().putString("palette", v).apply() }
     var demoSeeded: Boolean

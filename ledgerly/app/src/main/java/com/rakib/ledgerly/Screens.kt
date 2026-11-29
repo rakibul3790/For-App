@@ -27,6 +27,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Delete
@@ -117,65 +122,161 @@ fun PeriodSwitcher(title: String, canPrev: Boolean, canNext: Boolean, onPrev: ()
     }
 }
 
-/** Typing + mic bar used to add expenses. The mic softly pulses to invite speaking. */
+/**
+ * Typing + mic bar. The mic softly pulses to invite speaking.
+ *
+ * After something is added by voice, the message grows out of the mic button. Swipe it right and
+ * it shrinks back into the mic on the right; swipe it left and the mic moves to the left side (the
+ * + button swaps to the right). The chosen side is remembered.
+ */
 @Composable
 fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, coverNavBar: Boolean) {
     var text by remember { mutableStateOf("") }
     val insets = if (coverNavBar) Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)) else Modifier.imePadding()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.DisposableEffect(Unit) { VoiceToasts.bars++; onDispose { VoiceToasts.bars-- } }
+
+    val micLeft = Prefs.micLeft
+    val toast = VoiceToasts.current
+    val sending = text.isNotBlank()
     val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
     val ring by pulse.animateFloat(
         0f, 1f,
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1800), androidx.compose.animation.core.RepeatMode.Restart),
         label = "ring",
     )
-    Row(
-        Modifier.fillMaxWidth().then(insets).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val expand = remember { androidx.compose.animation.core.Animatable(0f) }        // 0 = mic circle, 1 = full-width message
+    val side = remember { androidx.compose.animation.core.Animatable(if (micLeft) 0f else 1f) }   // 0 = left, 1 = right
+    val drag = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(micLeft) { side.animateTo(if (micLeft) 0f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.8f)) }
+
+    fun collapse(toLeft: Boolean) {
+        scope.launch {
+            if (toLeft != Prefs.micLeft) Prefs.updateMicLeft(toLeft)
+            launch { drag.animateTo(0f, androidx.compose.animation.core.tween(380)) }
+            launch { side.animateTo(if (toLeft) 0f else 1f, androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            expand.animateTo(0f, androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            VoiceToasts.current = null
+        }
+    }
+
+    LaunchedEffect(toast?.id) {
+        if (toast != null) {
+            drag.snapTo(0f)
+            expand.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f))
+            kotlinx.coroutines.delay(6500)
+            if (VoiceToasts.current?.id == toast.id) collapse(Prefs.micLeft)
+        } else if (expand.value > 0f) expand.animateTo(0f)
+    }
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().then(insets).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp).height(58.dp),
     ) {
-        Row(
-            Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(27.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(27.dp)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onPlus) {
-                Box(Modifier.size(32.dp).clip(CircleShape).background(P.accentSoft), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Add, contentDescription = S.addExpense, tint = P.accent, modifier = Modifier.size(20.dp))
+        val micSize = 58.dp
+        val fullPx = with(density) { maxWidth.toPx() }
+        val micPx = with(density) { micSize.toPx() }
+
+        // the typing pill (+ button sits on the side away from the mic)
+        androidx.compose.animation.AnimatedContent(
+            micLeft, label = "sides",
+            transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) },
+        ) { left ->
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                if (left) Spacer(Modifier.width(micSize + 10.dp))
+                Row(
+                    Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(27.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(27.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val plus = @Composable {
+                        IconButton(onClick = onPlus) {
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Add, contentDescription = S.addExpense, tint = P.accent, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                    if (!left) plus() else Spacer(Modifier.width(16.dp))
+                    Box(Modifier.weight(1f).padding(end = if (left) 0.dp else 12.dp)) {
+                        if (text.isEmpty()) Text(S.typeHint, style = MaterialTheme.typography.bodyLarge, color = P.faint, maxLines = 1)
+                        BasicTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = P.text),
+                            cursorBrush = SolidColor(P.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) { onSend(text); text = "" } }),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (left) plus()
                 }
-            }
-            Box(Modifier.weight(1f).padding(end = 12.dp)) {
-                if (text.isEmpty()) Text(S.typeHint, style = MaterialTheme.typography.bodyLarge, color = P.faint, maxLines = 1)
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = P.text),
-                    cursorBrush = SolidColor(P.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) { onSend(text); text = "" } }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (!left) Spacer(Modifier.width(10.dp + micSize))
             }
         }
-        Spacer(Modifier.width(10.dp))
-        val sending = text.isNotBlank()
-        Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-            if (!sending) {
-                Box(
-                    Modifier.size(58.dp).graphicsLayer { scaleX = 0.8f + ring * 0.45f; scaleY = 0.8f + ring * 0.45f; alpha = (1f - ring) * 0.45f }
-                        .clip(CircleShape).background(P.accent),
+
+        // the mic — which can stretch into the message pill
+        val e = expand.value
+        val widthPx = micPx + (fullPx - micPx) * e
+        val x = side.value * (fullPx - widthPx) + drag.value
+        val onRight = side.value >= 0.5f
+        if (e < 0.02f && !sending) {
+            Box(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToInt(), 0) }.size(micSize)
+                    .graphicsLayer { scaleX = 0.8f + ring * 0.45f; scaleY = 0.8f + ring * 0.45f; alpha = (1f - ring) * 0.45f }
+                    .clip(CircleShape).background(P.accent),
+            )
+        }
+        Box(
+            Modifier
+                .offset { androidx.compose.ui.unit.IntOffset(x.roundToInt(), 0) }
+                .width(with(density) { widthPx.toDp() }).height(micSize)
+                .shadow(8.dp, RoundedCornerShape(29.dp), ambientColor = P.accent, spotColor = P.accent)
+                .clip(RoundedCornerShape(29.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(P.hero, P.heroEnd)))
+                .draggable(
+                    orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
+                    enabled = toast != null,
+                    state = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { drag.snapTo(drag.value + d) } },
+                    onDragStopped = { v ->
+                        val threshold = fullPx * 0.18f
+                        when {
+                            drag.value > threshold || v > 1400f -> collapse(toLeft = false)
+                            drag.value < -threshold || v < -1400f -> collapse(toLeft = true)
+                            else -> drag.animateTo(0f, androidx.compose.animation.core.spring())
+                        }
+                    },
                 )
+                .clickable(enabled = toast == null) { if (sending) { onSend(text); text = "" } else onMic() },
+        ) {
+            // message text fades with the stretch
+            if (toast != null && e > 0.05f) {
+                Row(
+                    Modifier.fillMaxSize().padding(start = if (onRight) 20.dp else micSize + 2.dp, end = if (onRight) micSize + 2.dp else 8.dp)
+                        .graphicsLayer { alpha = ((e - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(toast.title, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (toast.sub.isNotBlank()) Text(toast.sub, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (toast.undo != null) {
+                        TextButton(onClick = { toast.undo.invoke(); collapse(Prefs.micLeft) }) {
+                            Text(S.undo, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
             Box(
-                Modifier.size(54.dp).shadow(8.dp, CircleShape, ambientColor = P.accent, spotColor = P.accent).clip(CircleShape)
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(P.hero, P.heroEnd)))
-                    .clickable { if (sending) { onSend(text); text = "" } else onMic() },
+                Modifier.align(if (onRight) Alignment.CenterEnd else Alignment.CenterStart).size(micSize),
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.animation.AnimatedContent(sending, label = "micsend") { snd ->
+                androidx.compose.animation.AnimatedContent(if (toast != null) 2 else if (sending) 1 else 0, label = "micicon") { st ->
                     Icon(
-                        if (snd) Icons.AutoMirrored.Filled.Send else Icons.Filled.Mic,
-                        contentDescription = if (snd) S.add else S.voice,
+                        when (st) { 1 -> Icons.AutoMirrored.Filled.Send; 2 -> Icons.Filled.Check; else -> Icons.Filled.Mic },
+                        contentDescription = if (st == 1) S.add else S.voice,
                         tint = Color.White,
-                        modifier = Modifier.size(if (snd) 22.dp else 26.dp),
+                        modifier = Modifier.size(if (st == 0) 26.dp else 22.dp),
                     )
                 }
             }
@@ -202,7 +303,8 @@ private fun EntriesPanel(list: List<Expense>, a: Actions, showDate: Boolean = fa
 fun AnimatedMoney(amount: Double, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) {
     val v by androidx.compose.animation.core.animateFloatAsState(amount.toFloat(), androidx.compose.animation.core.tween(800), label = "money")
     val shown = if (kotlin.math.abs(v - amount.toFloat()) < 0.01f) amount else kotlin.math.round(v.toDouble())
-    Text(money(shown), style = style, color = color, modifier = modifier, maxLines = 1)
+    // sized by the final value, so a counting number never jitters; long amounts shrink to fit
+    FitText(money(shown), style, color, modifier, measureAs = money(amount))
 }
 
 /** Fades and slides a block in, a little after the block before it. */
@@ -325,7 +427,7 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = P.heroText)
+                    FitText(label, MaterialTheme.typography.labelMedium, P.heroText, minSize = 9.sp)
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -374,14 +476,14 @@ private fun CategoryChips(list: List<Expense>) {
         items(rows.size) { i ->
             val (c, v) = rows[i]
             Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(16.dp)).padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                Modifier.widthIn(max = 230.dp).clip(RoundedCornerShape(16.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(16.dp)).padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CategoryBadge(c, 34.dp)
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(S.categoryName(c), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1)
-                    Text(money(v), style = MaterialTheme.typography.titleMedium, color = P.text)
+                    Text(S.categoryName(c), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FitText(money(v), MaterialTheme.typography.titleMedium, P.text)
                 }
             }
         }
@@ -442,8 +544,8 @@ private fun DayHeader(date: LocalDate, today: LocalDate, total: Double, count: I
             // the year only appears for earlier years
             if (date.year != today.year) Text(digits(date.year), style = MaterialTheme.typography.labelMedium, color = P.muted)
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(money(total), style = MaterialTheme.typography.titleMedium, color = P.text)
+        Column(Modifier.widthIn(max = 180.dp), horizontalAlignment = Alignment.End) {
+            FitText(money(total), MaterialTheme.typography.titleMedium, P.text)
             Text(S.entries(count), style = MaterialTheme.typography.labelMedium, color = P.muted)
         }
     }

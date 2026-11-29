@@ -218,7 +218,7 @@ fun App(showIntro: Boolean = false) {
 
     fun toast(msg: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(msg) } }
 
-    fun saveParsed(items: List<ParsedItem>, date: LocalDate) {
+    fun saveParsed(items: List<ParsedItem>, date: LocalDate, fromVoice: Boolean = false) {
         val base = millisOf(date)
         val lock = Fx.lockKey()
         val list = items.mapIndexed { i, p ->
@@ -226,6 +226,8 @@ fun App(showIntro: Boolean = false) {
         }
         Store.addAll(list)
         val summary = list.joinToString(" · ") { (it.item.ifBlank { S.categoryName(Category.of(it.category)) }) + " " + moneyIn(it.amount, it.currency) }
+        // voice results grow out of the mic button (when an entry bar is on screen)
+        if (fromVoice && VoiceToasts.show(S.addedItems(list.size), summary) { Store.deleteAll(list.map { it.id }) }) return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             val r = snackbar.showSnackbar(S.addedItems(list.size) + "\n" + summary, actionLabel = S.undo, duration = SnackbarDuration.Long)
@@ -235,10 +237,12 @@ fun App(showIntro: Boolean = false) {
 
     /** Saves expenses (and the leftover words as a quick note) right away, or asks first when auto-confirm is off. */
     fun saveVoice(items: List<ParsedItem>, note: String, date: LocalDate) {
-        if (items.isNotEmpty()) saveParsed(items, date)
+        if (items.isNotEmpty()) saveParsed(items, date, fromVoice = true)
         if (note.isNotBlank()) {
-            Notes.add(note)
-            if (items.isEmpty()) scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(S.noteSaved + "\n" + note.take(80)) }
+            val n = Notes.add(note)
+            if (items.isEmpty() && !VoiceToasts.show(S.noteSaved, note.take(80)) { Notes.delete(n.id) }) {
+                scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(S.noteSaved + "\n" + note.take(80)) }
+            }
         }
     }
 
@@ -425,6 +429,7 @@ fun App(showIntro: Boolean = false) {
         return
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = P.bg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -494,17 +499,46 @@ fun App(showIntro: Boolean = false) {
         VoiceConfirmSheet(items, note, onSave = { its, n -> pending = null; saveVoice(its, n, voiceDate) }, onDismiss = { pending = null })
     }
 
-    if (phase != VoicePhase.IDLE) {
-        VoiceDialog(
-            phase = phase, level = level, heard = heard, partial = heardPartial, offline = offlineMode,
-            onDone = { if (phase == VoicePhase.RECORDING) finishRecording() else session?.stop() },
-            onCancel = {
-                session?.cancel(); session = null
-                recorder.cancel()
-                phase = VoicePhase.IDLE
-            },
+    // listening panel: grows out of the mic corner with a springy scale, over a fading scrim
+    val voiceOpen = phase != VoicePhase.IDLE
+    var shownPhase by remember { mutableStateOf(VoicePhase.LISTENING) }
+    if (voiceOpen) shownPhase = phase
+    val cancelVoice = {
+        session?.cancel(); session = null
+        recorder.cancel()
+        phase = VoicePhase.IDLE
+    }
+    BackHandler(enabled = voiceOpen) { if (phase != VoicePhase.PROCESSING) cancelVoice() }
+    AnimatedVisibility(voiceOpen, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
+        Box(
+            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                    if (phase != VoicePhase.PROCESSING) cancelVoice()
+                },
         )
     }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            voiceOpen,
+            enter = androidx.compose.animation.scaleIn(
+                androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 340f), initialScale = 0.2f,
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (Prefs.micLeft) 0.08f else 0.92f, 1f),
+            ) + fadeIn(tween(160)) + slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f)) { it / 5 },
+            exit = androidx.compose.animation.scaleOut(
+                tween(220), targetScale = 0.3f,
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (Prefs.micLeft) 0.08f else 0.92f, 1f),
+            ) + fadeOut(tween(200)),
+        ) {
+            Box(Modifier.navigationBarsPadding().padding(bottom = 70.dp)) {
+                VoicePanel(
+                    phase = shownPhase, level = level, heard = heard, partial = heardPartial, offline = offlineMode,
+                    onDone = { if (phase == VoicePhase.RECORDING) finishRecording() else session?.stop() },
+                    onCancel = { cancelVoice() },
+                )
+            }
+        }
+    }
+}
 }
 
 private fun tabInfo(t: Tab): Triple<String, ImageVector, ImageVector> = when (t) {
@@ -590,17 +624,16 @@ private fun IntroScreen(onDone: () -> Unit) {
 
 /** Listening screen: live waveform, live transcript, Done / Cancel. */
 @Composable
-private fun VoiceDialog(phase: VoicePhase, level: Float, heard: String, partial: String, offline: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
+private fun VoicePanel(phase: VoicePhase, level: Float, heard: String, partial: String, offline: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
     val lvl by animateFloatAsState(level, tween(90), label = "lvl")
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(phase) { while (phase != VoicePhase.PROCESSING) { delay(60); tick++ } }
-    Dialog(
-        onDismissRequest = { if (phase != VoicePhase.PROCESSING) onCancel() },
-        properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
-    ) {
+    run {
         Column(
-            Modifier.padding(18.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(P.card)
-                .border(1.dp, P.line, RoundedCornerShape(26.dp)).padding(22.dp),
+            Modifier.padding(horizontal = 14.dp).fillMaxWidth().shadow(24.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).background(P.card)
+                .border(1.dp, P.line, RoundedCornerShape(28.dp))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // mode chip
