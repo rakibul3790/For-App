@@ -330,7 +330,7 @@ private fun ProfileView(a: Actions) {
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        try { Cloud.setProfile(Profile.from(Cloud.call("me", authed = true).getJSONObject("profile"))) }
+        try { Cloud.updateProfile(Profile.from(Cloud.call("me", authed = true).getJSONObject("profile"))) }
         catch (e: CloudException) { if (e.code == "SIGNED_OUT") Cloud.signOut() }
     }
 
@@ -339,7 +339,7 @@ private fun ProfileView(a: Actions) {
         scope.launch {
             try {
                 val o = Cloud.call(action, body, authed = true)
-                o.optJSONObject("profile")?.let { Cloud.setProfile(Profile.from(it)) }
+                o.optJSONObject("profile")?.let { Cloud.updateProfile(Profile.from(it)) }
                 if (o.has("token")) Cloud.acceptSession(o)
             } catch (e: CloudException) { a.toast(e.userMessage()) } finally { busy = false }
         }
@@ -444,7 +444,7 @@ private fun ProfileView(a: Actions) {
 
     when (dialog) {
         "signout" -> ConfirmDialog(S.signOut, S.signOutBody, S.signOut, onConfirm = { Cloud.signOut() }, onDismiss = { dialog = null })
-        "backup" -> BackupEmailDialog(onDone = { prof -> Cloud.setProfile(prof); dialog = null; a.toast(S.saved) }, onDismiss = { dialog = null })
+        "backup" -> BackupEmailDialog(onDone = { prof -> Cloud.updateProfile(prof); dialog = null; a.toast(S.saved) }, onDismiss = { dialog = null })
         "password" -> ChangePasswordDialog(onDone = { dialog = null; a.toast(S.passwordChanged) }, onDismiss = { dialog = null })
         "delete" -> DeleteAccountDialog(onDone = { dialog = null; Cloud.signOut(); a.toast(S.accountDeleted) }, onDismiss = { dialog = null })
     }

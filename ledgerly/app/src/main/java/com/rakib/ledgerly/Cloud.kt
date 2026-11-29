@@ -101,7 +101,7 @@ object Cloud {
         syncSoon(0)
     }
 
-    fun setProfile(p: Profile) { profile = p }
+    fun updateProfile(p: Profile) { profile = p }
 
     fun signOut() {
         pending?.cancel()
