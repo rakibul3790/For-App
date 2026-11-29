@@ -138,14 +138,14 @@ fun Modifier.voiceDropTarget(key: String, mode: VoiceMode): Modifier = composed 
     if (on && rect != null) {
         val d = finger - rect.center
         val dist = d.getDistance().coerceAtLeast(1f)
-        val reach = with(density) { 190.dp.toPx() }
+        val reach = with(density) { 200.dp.toPx() }
         val k = (1f - dist / reach).coerceIn(0f, 1f)
         pull = k * k * (3f - 2f * k)
         dir = d / dist
     }
     val hov = on && VoiceDrag.hover == key
-    val water = spring<Float>(dampingRatio = 0.42f, stiffness = 230f)
-    val reachPx = with(density) { 16.dp.toPx() }
+    val water = spring<Float>(dampingRatio = 0.36f, stiffness = 210f)
+    val reachPx = with(density) { 22.dp.toPx() }
     val tx by animateFloatAsState(dir.x * reachPx * pull, water, label = "tx")
     val ty by animateFloatAsState(dir.y * reachPx * pull, water, label = "ty")
     val base = 1f + 0.12f * pull + (if (hov) 0.14f else 0f) + (if (on) 0.03f else 0f)
@@ -516,66 +516,142 @@ private fun gooBridge(c1: Offset, r1: Float, c2: Offset, r2: Float, maxDist: Flo
     }
 }
 
+/** A wobbly liquid outline: a circle whose edge carries travelling waves, stretched by speed and bulging toward [pullAng]. */
+private fun liquidPath(c: Offset, r: Float, time: Float, wave: Float, moveAng: Float, stretch: Float, pullAng: Float, pull: Float): Path {
+    val n = 72
+    val pts = ArrayList<Offset>(n)
+    val pi2 = (2 * PI).toFloat()
+    for (i in 0 until n) {
+        val a = i * pi2 / n
+        val w = sin(a * 3f + time * pi2 * 1.25f) * 0.5f + sin(a * 5f - time * pi2 * 1.9f) * 0.3f + sin(a * 7f + time * pi2 * 2.6f) * 0.2f
+        var rr = r * (1f + wave * w)
+        // reach toward the target like water drawn by a magnet
+        val toward = cos(a - pullAng).coerceAtLeast(0f)
+        rr *= 1f + pull * 0.42f * toward * toward * toward
+        // stretch along the direction of travel (and thin across it)
+        val along = cos(a - moveAng)
+        val across = sin(a - moveAng)
+        val x = along * rr * (1f + stretch)
+        val y = across * rr * (1f - stretch * 0.5f)
+        pts += Offset(c.x + x * cos(moveAng) - y * sin(moveAng), c.y + x * sin(moveAng) + y * cos(moveAng))
+    }
+    return Path().apply {
+        val first = (pts[n - 1] + pts[0]) / 2f
+        moveTo(first.x, first.y)
+        for (i in 0 until n) {
+            val p = pts[i]
+            val m = (pts[i] + pts[(i + 1) % n]) / 2f
+            quadraticBezierTo(p.x, p.y, m.x, m.y)
+        }
+        close()
+    }
+}
+
+/** A circle with rippling edges (water halo around a target). */
+private fun wavyRing(c: Offset, r: Float, time: Float, amp: Float, lobes: Int): Path {
+    val n = 80
+    val pi2 = (2 * PI).toFloat()
+    return Path().apply {
+        for (i in 0..n) {
+            val a = i * pi2 / n
+            val rr = r + amp * (sin(a * lobes + time * pi2) * 0.65f + sin(a * (lobes + 3) - time * pi2 * 1.4f) * 0.35f)
+            val x = c.x + cos(a) * rr
+            val y = c.y + sin(a) * rr
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+}
+
+private class Drop(var p: Offset, var v: Offset, val r: Float, var life: Float)
+
 /**
- * Shown while the mic is being dragged: the screen dims except Add and Notes, a hint at the top
- * says what each does, and the mic follows the finger as a glowing orb. The orb stretches with its
- * speed and leaves a soft trail; near a target the two pull toward each other and a water-like
- * neck forms between them; over a target the orb's icon becomes + or a note.
+ * Shown while the mic is being dragged. The mic becomes a drop of liquid: its edge ripples with
+ * travelling waves, it stretches with speed and sheds tiny droplets, and it leaves a fading wake.
+ * Near Add or Notes the drop reaches toward the button, a water neck forms between them and
+ * ripples spread around the button; over it the drop swells and its icon turns into + or a note.
  */
 @Composable
 fun VoiceDragLayer() {
     val show = remember { Animatable(0f) }
-    LaunchedEffect(VoiceDrag.active) { show.animateTo(if (VoiceDrag.active) 1f else 0f, tween(if (VoiceDrag.active) 220 else 260)) }
+    LaunchedEffect(VoiceDrag.active) { show.animateTo(if (VoiceDrag.active) 1f else 0f, tween(if (VoiceDrag.active) 260 else 280)) }
     val visible by remember { derivedStateOf { show.value > 0f } }
     if (!visible) return
     var layerPos by remember { mutableStateOf(Offset.Zero) }
     val loop = rememberInfiniteTransition(label = "drag")
-    val pulse = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "pulse")
+    val clock = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "clock")
     val accent = P.accent
     val hero = P.hero
     val heroEnd = P.heroEnd
     val hoverMode = VoiceDrag.modeOf(VoiceDrag.hover)
-    val lift by animateFloatAsState(if (hoverMode != null) 1.15f else 1f, spring(dampingRatio = 0.45f, stiffness = 420f), label = "lift")
+    val lift by animateFloatAsState(if (hoverMode != null) 1.18f else 1f, spring(dampingRatio = 0.4f, stiffness = 380f), label = "lift")
     val iconMic = rememberVectorPainter(Icons.Filled.Mic)
     val iconAdd = rememberVectorPainter(Icons.Filled.Add)
     val iconNote = rememberVectorPainter(Icons.AutoMirrored.Filled.StickyNote2)
-
     val density = androidx.compose.ui.platform.LocalDensity.current.density
-    // motion: smoothed velocity + a short trail, sampled every frame
+
+    // simulation state, stepped every frame
     val trail = remember { ArrayDeque<Offset>() }
+    val drops = remember { ArrayList<Drop>() }
     var vel by remember { mutableStateOf(Offset.Zero) }
     var orb by remember { mutableStateOf(VoiceDrag.pos) }
+    var near by remember { mutableStateOf(0f) }         // 0..1 how close the nearest target is
+    var nearCenter by remember { mutableStateOf(Offset.Zero) }
+    var start by remember { mutableStateOf(VoiceDrag.pos) }
+    var frame by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
+        start = VoiceDrag.pos
+        orb = VoiceDrag.pos
         var last = VoiceDrag.pos
         var lastT = 0L
+        val rnd = java.util.Random()
         while (true) {
             androidx.compose.runtime.withFrameNanos { now ->
                 val p = VoiceDrag.pos
                 val dt = if (lastT == 0L) 0.016f else ((now - lastT) / 1e9f).coerceIn(0.001f, 0.05f)
                 lastT = now
                 val raw = (p - last) / dt
-                vel = Offset(vel.x + (raw.x - vel.x) * 0.25f, vel.y + (raw.y - vel.y) * 0.25f)
+                vel = Offset(vel.x + (raw.x - vel.x) * 0.22f, vel.y + (raw.y - vel.y) * 0.22f)
                 last = p
-                // the orb is gently pulled toward a nearby target
-                var target = p
                 var best = Float.MAX_VALUE
-                VoiceDrag.visual.values.forEach { r ->
-                    val dd = (r.center - p).getDistance()
-                    if (dd < best) { best = dd; target = r.center }
-                }
-                val reach = 190f * density
+                var bc = p
+                VoiceDrag.visual.values.forEach { r -> val dd = (r.center - p).getDistance(); if (dd < best) { best = dd; bc = r.center } }
+                val reach = 200f * density
                 val k = (1f - best / reach).coerceIn(0f, 1f)
-                val want = p + (target - p) * (0.22f * k * k)
-                orb = Offset(orb.x + (want.x - orb.x) * 0.45f, orb.y + (want.y - orb.y) * 0.45f)
+                near += ((k * k * (3f - 2f * k)) - near) * 0.2f
+                nearCenter = bc
+                val want = p + (bc - p) * (0.24f * near)
+                orb = Offset(orb.x + (want.x - orb.x) * 0.38f, orb.y + (want.y - orb.y) * 0.38f)
                 trail.addFirst(orb)
-                while (trail.size > 9) trail.removeLast()
+                while (trail.size > 14) trail.removeLast()
+                // droplets shed from the back of a fast-moving drop
+                val speed = vel.getDistance()
+                if (speed > 900f && rnd.nextFloat() < (speed / 3000f).coerceAtMost(0.9f)) {
+                    val back = if (speed > 0f) vel / -speed else Offset.Zero
+                    val side = Offset(-back.y, back.x) * ((rnd.nextFloat() - 0.5f) * 1.4f)
+                    val r0 = 34f * density
+                    drops += Drop(orb + back * r0 * 0.8f + side * r0 * 0.5f, back * (60f + rnd.nextFloat() * 120f) * density / 2.6f + side * 40f, (2.5f + rnd.nextFloat() * 4f) * density, 1f)
+                }
+                val it = drops.iterator()
+                while (it.hasNext()) {
+                    val d = it.next()
+                    d.p += d.v * dt
+                    d.v *= 0.92f
+                    d.life -= dt * 1.7f
+                    if (d.life <= 0f) it.remove()
+                }
+                frame = now
             }
         }
     }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { layerPos = it.positionInRoot() }) {
         Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = show.value }) {
-            // dim with holes where Add and Notes sit (following their wobble)
+            if (frame < 0L) return@Canvas
+            val time = clock.value
+            val sv = show.value
+            val lifted = Offset(0f, -30.dp.toPx() * sv)
+            // dim, with clear holes where Add and Notes sit
             drawRect(Color.Black.copy(alpha = 0.5f))
             val hov = VoiceDrag.hover
             VoiceDrag.visual.forEach { (key, vr) ->
@@ -583,49 +659,74 @@ fun VoiceDragLayer() {
                 if (r.width <= 1f || r.height <= 1f) return@forEach
                 val pad = 7.dp.toPx()
                 drawRoundRect(Color.Black, topLeft = Offset(r.left - pad, r.top - pad), size = Size(r.width + pad * 2, r.height + pad * 2), cornerRadius = CornerRadius(22.dp.toPx()), blendMode = BlendMode.Clear)
+                // water halo: a rippling ring, wavier and brighter the closer the drop gets
+                val isNear = (r.center - (nearCenter - layerPos)).getDistance() < 2f
+                val k = if (isNear) near else 0f
                 val on = key == hov
-                val q = pulse.value
-                val grow = (if (on) 9.dp.toPx() else 3.dp.toPx()) + q * 9.dp.toPx()
-                drawRoundRect(
-                    accent.copy(alpha = if (on) 0.95f else 0.6f * (1f - q) + 0.2f),
-                    topLeft = Offset(r.left - pad - grow * 0.5f, r.top - pad - grow * 0.5f),
-                    size = Size(r.width + pad * 2 + grow, r.height + pad * 2 + grow),
-                    cornerRadius = CornerRadius(24.dp.toPx()),
+                val haloR = maxOf(r.width, r.height) * 0.5f + pad + 6.dp.toPx() + k * 6.dp.toPx()
+                drawPath(
+                    wavyRing(r.center, haloR, time * 1.6f, (1.2f + 4.5f * k).dp.toPx(), 5),
+                    accent.copy(alpha = if (on) 0.95f else 0.45f + 0.45f * k),
                     style = Stroke(if (on) 3.dp.toPx() else 2.dp.toPx()),
                 )
-            }
-
-            val c = orb - layerPos + Offset(0f, -30.dp.toPx() * show.value)
-            val baseR = 34.dp.toPx() * (0.6f + 0.4f * show.value) * lift
-            // soft trail
-            trail.forEachIndexed { i, tp ->
-                if (i == 0) return@forEachIndexed
-                val k = 1f - i / trail.size.toFloat()
-                drawCircle(accent.copy(alpha = 0.16f * k * show.value), radius = baseR * (0.45f + 0.45f * k), center = tp - layerPos + Offset(0f, -30.dp.toPx() * show.value))
-            }
-            // water neck to the nearest target
-            var near: Rect? = null
-            var nd = Float.MAX_VALUE
-            VoiceDrag.visual.values.forEach { vr -> val r = vr.translate(-layerPos); val dd = (r.center - c).getDistance(); if (dd < nd) { nd = dd; near = r } }
-            near?.let { r ->
-                val r2 = minOf(r.width, r.height) * 0.42f
-                gooBridge(c, baseR * 0.82f, r.center, r2, maxDist = baseR + r2 + 120.dp.toPx())?.let { path ->
-                    val k = (1f - (nd - baseR - r2) / (120.dp.toPx())).coerceIn(0f, 1f)
-                    drawPath(path, Brush.linearGradient(listOf(hero.copy(alpha = 0.55f * k), heroEnd.copy(alpha = 0.35f * k)), start = c, end = r.center))
+                // ripples spreading outward when the drop is near
+                if (k > 0.05f) {
+                    for (j in 0..2) {
+                        val q = (time * 1.5f + j / 3f) % 1f
+                        drawPath(
+                            wavyRing(r.center, haloR + q * 34.dp.toPx(), time * 2f + j, (1f + 2.5f * k) * (1f - q) * density, 7),
+                            accent.copy(alpha = k * (1f - q) * 0.55f),
+                            style = Stroke(1.5.dp.toPx()),
+                        )
+                    }
                 }
             }
-            // the orb: stretched along its motion
-            val speed = vel.getDistance()
-            val stretch = (speed / 4500f).coerceIn(0f, 0.32f)
-            val ang = Math.toDegrees(kotlin.math.atan2(vel.y, vel.x).toDouble()).toFloat()
-            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent), center = c, radius = baseR * 2f), radius = baseR * 2f, center = c)
-            withTransform({
-                rotate(ang, c)
-                scale(1f + stretch, 1f - stretch * 0.55f, c)
-            }) {
-                drawCircle(Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(baseR, baseR), end = c + Offset(baseR, baseR)), radius = baseR, center = c)
-                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), center = c + Offset(-baseR * 0.3f, -baseR * 0.35f), radius = baseR * 0.85f), radius = baseR, center = c)
+
+            val c = orb - layerPos + lifted
+            val baseR = 33.dp.toPx() * (0.55f + 0.45f * sv) * lift
+            // lift-off splash where the mic was
+            if (sv < 1f) {
+                for (j in 0..1) {
+                    val q = (sv * 1.2f - j * 0.25f).coerceIn(0f, 1f)
+                    if (q > 0f && q < 1f) drawCircle(accent.copy(alpha = (1f - q) * 0.6f), radius = 29.dp.toPx() + q * 60.dp.toPx(), center = start - layerPos, style = Stroke(2.dp.toPx()))
+                }
             }
+            // wake: soft fading blobs behind the drop
+            val tn = trail.size.coerceAtLeast(1)
+            trail.forEachIndexed { i, tp ->
+                if (i == 0) return@forEachIndexed
+                val k = 1f - i / tn.toFloat()
+                drawCircle(accent.copy(alpha = 0.13f * k * sv), radius = baseR * (0.35f + 0.55f * k), center = tp - layerPos + lifted)
+            }
+            // droplets
+            drops.forEach { d -> drawCircle(Brush.linearGradient(listOf(hero, heroEnd)), radius = d.r * d.life.coerceIn(0f, 1f), center = d.p - layerPos + lifted, alpha = d.life.coerceIn(0f, 1f) * sv) }
+
+            // water neck toward the nearest target
+            val nc = nearCenter - layerPos
+            val pullAng = kotlin.math.atan2(nc.y - c.y, nc.x - c.x)
+            if (near > 0.02f) {
+                val tr = VoiceDrag.visual.values.minByOrNull { (it.center - nearCenter).getDistance() }
+                val r2 = if (tr != null) minOf(tr.width, tr.height) * 0.36f else 20.dp.toPx()
+                gooBridge(c, baseR * 0.9f, nc, r2 * (0.6f + 0.4f * near), maxDist = baseR + r2 + 150.dp.toPx(), v = 0.42f + 0.18f * near)?.let { path ->
+                    drawPath(path, Brush.linearGradient(listOf(hero.copy(alpha = 0.92f * near), heroEnd.copy(alpha = 0.55f * near)), start = c, end = nc))
+                }
+                // a small bead travelling along the neck
+                val q = (time * 2.2f) % 1f
+                drawCircle(Color.White.copy(alpha = 0.5f * near * (1f - q)), radius = 3.dp.toPx(), center = c + (nc - c) * q)
+            }
+
+            // the drop itself
+            val speed = vel.getDistance()
+            val stretch = (speed / 5200f).coerceIn(0f, 0.3f)
+            val moveAng = kotlin.math.atan2(vel.y, vel.x)
+            val waveAmt = 0.035f + (speed / 9000f).coerceAtMost(0.07f) + 0.05f * near + (if (hoverMode != null) 0.03f else 0f)
+            val body = liquidPath(c, baseR, time, waveAmt, moveAng, stretch, pullAng, near)
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.32f + 0.2f * near), Color.Transparent), center = c, radius = baseR * 2.1f), radius = baseR * 2.1f, center = c)
+            drawPath(body, Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(baseR, baseR), end = c + Offset(baseR, baseR)))
+            // inner light: a caustic sheen that drifts with the waves
+            val sheen = Offset(cos(time * 6.283f) * baseR * 0.12f, sin(time * 6.283f) * baseR * 0.08f)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent), center = c + Offset(-baseR * 0.32f, -baseR * 0.38f) + sheen, radius = baseR * 0.8f), radius = baseR * 1.1f, center = c)
+            drawPath(liquidPath(c, baseR * 0.97f, time + 0.3f, waveAmt * 1.4f, moveAng, stretch, pullAng, near), Color.White.copy(alpha = 0.18f), style = Stroke(1.5.dp.toPx()))
             val icon = when (hoverMode) { VoiceMode.NOTE -> iconNote; VoiceMode.EXPENSE -> iconAdd; else -> iconMic }
             val isz = 28.dp.toPx() * lift
             translate(c.x - isz / 2f, c.y - isz / 2f) { with(icon) { draw(Size(isz, isz), colorFilter = ColorFilter.tint(Color.White)) } }

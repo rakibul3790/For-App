@@ -136,6 +136,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -430,7 +431,7 @@ fun AssistantScreen(today: LocalDate, a: Actions) {
     var menu by remember { mutableStateOf(false) }
     var attachMenu by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (msgs.size + 1).coerceAtLeast(0))
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = msgs.lastIndex.coerceAtLeast(0))
 
     // ---- speak to type (Google voice, Bangla or English) ----
     var listening by remember { mutableStateOf(false) }
@@ -499,7 +500,7 @@ fun AssistantScreen(today: LocalDate, a: Actions) {
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked(it) }
 
     LaunchedEffect(msgs.size, busy) {
-        val last = msgs.size + (if (busy) 1 else 0)
+        val last = msgs.lastIndex + (if (busy) 1 else 0)
         if (last > 0) listState.animateScrollToItem(last)
     }
 
@@ -802,7 +803,7 @@ private fun AssistantBubbleMsg(m: ChatMsg, isLast: Boolean, onCopy: () -> Unit, 
                     .padding(horizontal = 15.dp, vertical = 12.dp),
             ) {
                 SelectionContainer {
-                    Text(formatReply(m.text), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.08f), color = if (m.error) P.danger else P.text)
+                    Text(formatReply(m.text), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp), color = if (m.error) P.danger else P.text)
                 }
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
