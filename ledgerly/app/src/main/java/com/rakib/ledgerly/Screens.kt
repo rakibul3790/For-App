@@ -2,6 +2,7 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.OutlinedTextField
@@ -167,6 +168,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
     val drag = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(micLeft) { side.animateTo(if (micLeft) 0f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.8f)) }
 
+    var toastLife by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     fun collapse(toLeft: Boolean) {
         scope.launch {
             if (toLeft != Prefs.micLeft) Prefs.updateMicLeft(toLeft)
@@ -182,9 +184,16 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
             drag.snapTo(0f)
             // let the voice orb fly back into the mic first, then grow the message out of it
             while (VoiceUi.progress > 0.05f) kotlinx.coroutines.delay(16)
-            expand.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f))
-            kotlinx.coroutines.delay(6500)
-            if (VoiceToasts.current?.id == toast.id) collapse(Prefs.micLeft)
+            launch { expand.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f)) }
+            // left alone, it folds back into the mic by itself — on the side the mic already is
+            var left = 6500L
+            toastLife = 1f
+            while (left > 0 && VoiceToasts.current?.id == toast.id) {
+                kotlinx.coroutines.delay(50)
+                if (drag.value == 0f) left -= 50           // paused while a finger is on it
+                toastLife = left / 6500f
+            }
+            if (VoiceToasts.current?.id == toast.id) collapse(side.value < 0.5f)
         } else if (expand.value > 0f) expand.animateTo(0f)
     }
 
@@ -251,7 +260,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                 .width(with(density) { widthPx.toDp() }).height(micSize)
                 .onGloballyPositioned { c -> if (expand.value < 0.01f) VoiceUi.micCenter = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f) }
                 // the mic itself lifts off as the voice orb, so it hides while the panel is open
-                .graphicsLayer { val k = (VoiceUi.progress * 5f).coerceIn(0f, 1f); alpha = (1f - k) * (if (VoiceDrag.active) 0.25f else 1f); scaleX = 1f - 0.4f * k; scaleY = 1f - 0.4f * k }
+                .graphicsLayer { val k = (VoiceUi.progress * 5f).coerceIn(0f, 1f); alpha = (1f - k) * (if (VoiceDrag.active) 0f else 1f); scaleX = 1f - 0.4f * k; scaleY = 1f - 0.4f * k }
                 .shadow(8.dp, RoundedCornerShape(29.dp), ambientColor = P.accent, spotColor = P.accent)
                 .clip(RoundedCornerShape(29.dp))
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(P.hero, P.heroEnd)))
@@ -332,6 +341,17 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                     }
                 },
         ) {
+            // a hairline that runs down until the message folds back into the mic
+            if (toast != null && e > 0.6f) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).padding(start = 30.dp, end = 30.dp, bottom = 5.dp).fillMaxWidth().height(2.dp)
+                        .graphicsLayer { alpha = ((e - 0.6f) / 0.4f).coerceIn(0f, 1f) }
+                        .drawBehind {
+                            drawRoundRect(Color.White.copy(alpha = 0.18f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                            drawRoundRect(Color.White.copy(alpha = 0.7f), size = size.copy(width = size.width * toastLife), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                        },
+                )
+            }
             // message text fades with the stretch
             if (toast != null && e > 0.05f) {
                 Row(
@@ -689,7 +709,7 @@ fun TodayScreen(today: LocalDate, a: Actions) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val selected = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
     // dragging the mic: bring the Add / Notes buttons into view
-    LaunchedEffect(VoiceDrag.active) { if (VoiceDrag.active && listState.firstVisibleItemIndex > 0 || VoiceDrag.active && listState.firstVisibleItemScrollOffset > 0) listState.animateScrollToItem(0) }
+    LaunchedEffect(VoiceDrag.active) { if (VoiceDrag.active && listState.firstVisibleItemIndex > 2) listState.animateScrollToItem(1) }
     val selecting = selected.isNotEmpty()
     var confirmDelete by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear() }

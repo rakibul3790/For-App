@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -124,8 +125,9 @@ object VoiceDrag {
 }
 
 /**
- * Registers a drop target for the dragged mic. It behaves like a drop of water: as the orb comes
- * near it is pulled toward it, swells and stretches in that direction, then wobbles back.
+ * Registers a drop target for the dragged mic (only the button's tile — its label never moves).
+ * Like a magnet near ferrofluid, the tile leans a little toward the coming orb and swells to meet
+ * it, all on soft, well-damped springs so nothing jitters.
  */
 fun Modifier.voiceDropTarget(key: String, mode: VoiceMode): Modifier = composed {
     androidx.compose.runtime.DisposableEffect(key) { onDispose { VoiceDrag.targets.remove(key); VoiceDrag.visual.remove(key) } }
@@ -138,25 +140,23 @@ fun Modifier.voiceDropTarget(key: String, mode: VoiceMode): Modifier = composed 
     if (on && rect != null) {
         val d = finger - rect.center
         val dist = d.getDistance().coerceAtLeast(1f)
-        val reach = with(density) { 170.dp.toPx() }
+        val reach = with(density) { 180.dp.toPx() }
         val k = (1f - dist / reach).coerceIn(0f, 1f)
         pull = k * k * (3f - 2f * k)
         dir = d / dist
     }
     val hov = on && VoiceDrag.hover == key
-    val water = spring<Float>(dampingRatio = 0.72f, stiffness = 260f)
-    val reachPx = with(density) { 9.dp.toPx() }
-    val tx by animateFloatAsState(dir.x * reachPx * pull, water, label = "tx")
-    val ty by animateFloatAsState(dir.y * reachPx * pull, water, label = "ty")
-    val base = 1f + 0.10f * pull + (if (hov) 0.12f else 0f) + (if (on) 0.02f else 0f)
-    val sx by animateFloatAsState(base, water, label = "sx")
-    val sy by animateFloatAsState(base, water, label = "sy")
+    val smooth = spring<Float>(dampingRatio = 0.82f, stiffness = 240f)
+    val lean = with(density) { 7.dp.toPx() }
+    val tx by animateFloatAsState(if (hov) 0f else dir.x * lean * pull, smooth, label = "tx")
+    val ty by animateFloatAsState(if (hov) 0f else dir.y * lean * pull, smooth, label = "ty")
+    val sc by animateFloatAsState(1f + 0.10f * pull + (if (hov) 0.10f else 0f), smooth, label = "sc")
     this.onGloballyPositioned { VoiceDrag.targets[key] = mode to it.boundsInRoot() }
         .graphicsLayer {
-            translationX = tx; translationY = ty; scaleX = sx; scaleY = sy
+            translationX = tx; translationY = ty; scaleX = sc; scaleY = sc
             rect?.let { r ->
                 val c = r.center + Offset(tx, ty)
-                VoiceDrag.visual[key] = Rect(c.x - r.width * sx / 2f, c.y - r.height * sy / 2f, c.x + r.width * sx / 2f, c.y + r.height * sy / 2f)
+                VoiceDrag.visual[key] = Rect(c.x - r.width * sc / 2f, c.y - r.height * sc / 2f, c.x + r.width * sc / 2f, c.y + r.height * sc / 2f)
             }
         }
 }
@@ -487,105 +487,205 @@ private fun Stagger(t: Animatable<Float, *>, index: Int, content: @Composable ()
 }
 
 
+/** Metaball neck between two circles (used where the gooey render effect isn't available). */
+private fun gooBridge(c1: Offset, r1: Float, c2: Offset, r2: Float, v: Float = 0.5f): Path? {
+    val d = (c2 - c1).getDistance()
+    if (d <= kotlin.math.abs(r1 - r2) || d < 1f) return null
+    val u1: Float
+    val u2: Float
+    if (d < r1 + r2) {
+        u1 = kotlin.math.acos(((r1 * r1 + d * d - r2 * r2) / (2 * r1 * d)).coerceIn(-1f, 1f))
+        u2 = kotlin.math.acos(((r2 * r2 + d * d - r1 * r1) / (2 * r2 * d)).coerceIn(-1f, 1f))
+    } else { u1 = 0f; u2 = 0f }
+    val between = kotlin.math.atan2(c2.y - c1.y, c2.x - c1.x)
+    val spread = kotlin.math.acos(((r1 - r2) / d).coerceIn(-1f, 1f))
+    val pi = PI.toFloat()
+    val a1 = between + u1 + (spread - u1) * v
+    val a2 = between - u1 - (spread - u1) * v
+    val a3 = between + pi - u2 - (pi - u2 - spread) * v
+    val a4 = between - pi + u2 + (pi - u2 - spread) * v
+    fun at(c: Offset, r: Float, a: Float) = Offset(c.x + r * cos(a), c.y + r * sin(a))
+    val p1 = at(c1, r1, a1); val p2 = at(c1, r1, a2); val p3 = at(c2, r2, a3); val p4 = at(c2, r2, a4)
+    val total = r1 + r2
+    val d2 = minOf(v * 2.4f, (p1 - p3).getDistance() / total) * minOf(1f, d * 2f / total)
+    val h1 = at(p1, r1 * d2, a1 - pi / 2f); val h2 = at(p2, r1 * d2, a2 + pi / 2f)
+    val h3 = at(p3, r2 * d2, a3 + pi / 2f); val h4 = at(p4, r2 * d2, a4 - pi / 2f)
+    return Path().apply {
+        moveTo(p1.x, p1.y); cubicTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y)
+        lineTo(p4.x, p4.y); cubicTo(h4.x, h4.y, h2.x, h2.y, p2.x, p2.y); close()
+    }
+}
+
+/** Blur, then a hard alpha threshold: overlapping circles melt into one smooth liquid shape. */
+private fun gooEffect(blurPx: Float): androidx.compose.ui.graphics.RenderEffect? {
+    if (android.os.Build.VERSION.SDK_INT < 31) return null
+    val m = android.graphics.ColorMatrix(floatArrayOf(
+        1f, 0f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f, 0f,
+        0f, 0f, 1f, 0f, 0f,
+        0f, 0f, 0f, 22f, -22f * 112f,
+    ))
+    val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.DECAL)
+    val threshold = android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(m))
+    return android.graphics.RenderEffect.createChainEffect(threshold, blur).asComposeRenderEffect()
+}
+
+private class Fluid {
+    var pos = Offset.Zero
+    var vel = Offset.Zero
+    val trail = ArrayDeque<Offset>()
+    var near = 0f
+    var target: Rect? = null
+    var time = 0f
+}
+
 /**
- * Shown while the mic is being dragged. Calm and clean: the screen softly dims except Add and
- * Notes, which breathe gently to show they can take the mic. The mic floats above the finger as
- * a glossy orb with a soft shadow and follows with a light, fluid lag. Near a button it is eased
- * toward it like a magnet and the button grows to meet it; over the button the orb settles onto
- * it, shrinks a little as if being taken in, and its icon becomes + or a note.
+ * While the mic is dragged it becomes a drop of magnetic liquid (ferrofluid):
+ *  • it lifts off the bar, floats just above the finger and follows on a soft spring, its tail
+ *    stretching behind it when moved quickly and flowing back in when it slows;
+ *  • near Add or Notes it is drawn toward the button: a smooth liquid neck reaches out, the side
+ *    facing the button rises into gentle peaks, and the button leans in to meet it;
+ *  • over the button the drop flows onto it and its icon turns into + or a note.
+ * Drawn with a blur + alpha-threshold "goo" effect so every shape melts into one clean surface.
  */
 @Composable
 fun VoiceDragLayer() {
     val show = remember { Animatable(0f) }
     LaunchedEffect(VoiceDrag.active) {
-        show.animateTo(if (VoiceDrag.active) 1f else 0f, if (VoiceDrag.active) spring(dampingRatio = 0.8f, stiffness = 300f) else tween(220))
+        if (VoiceDrag.active) show.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 260f)) else show.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
     }
     val visible by remember { derivedStateOf { show.value > 0.001f } }
     if (!visible) return
     var layerPos by remember { mutableStateOf(Offset.Zero) }
-    val loop = rememberInfiniteTransition(label = "drag")
-    val breathe = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
     val accent = P.accent
     val hero = P.hero
     val heroEnd = P.heroEnd
     val hoverMode = VoiceDrag.modeOf(VoiceDrag.hover)
-    val over by animateFloatAsState(if (hoverMode != null) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 260f), label = "over")
+    val over by animateFloatAsState(if (hoverMode != null) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 220f), label = "over")
     val iconMic = rememberVectorPainter(Icons.Filled.Mic)
     val iconAdd = rememberVectorPainter(Icons.Filled.Add)
     val iconNote = rememberVectorPainter(Icons.AutoMirrored.Filled.StickyNote2)
     val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val goo = remember { gooEffect(11f * density) }
 
-    var orb by remember { mutableStateOf(VoiceDrag.pos) }
-    var tilt by remember { mutableStateOf(0f) }
-    var near by remember { mutableStateOf(0f) }
-    var nearKey by remember { mutableStateOf<String?>(null) }
+    val fluid = remember { Fluid().apply { pos = VoiceDrag.pos } }
+    var frame by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
-        orb = VoiceDrag.pos
-        var last = VoiceDrag.pos
+        fluid.pos = VoiceDrag.pos
+        var lastT = 0L
         while (true) {
-            androidx.compose.runtime.withFrameNanos {
-                val p = VoiceDrag.pos
-                // nearest drop target and how close it is (smoothstep over ~170dp)
+            androidx.compose.runtime.withFrameNanos { now ->
+                val dt = if (lastT == 0L) 0.016f else ((now - lastT) / 1e9f).coerceIn(0.004f, 0.034f)
+                lastT = now
+                fluid.time += dt
+                val finger = VoiceDrag.pos
+                // nearest target and a smooth 0..1 closeness
                 var best = Float.MAX_VALUE
-                var bc = p
-                var bk: String? = null
-                VoiceDrag.visual.forEach { (k, r) -> val d = (r.center - p).getDistance(); if (d < best) { best = d; bc = r.center; bk = k } }
-                val raw = (1f - best / (170f * density)).coerceIn(0f, 1f)
+                var tr: Rect? = null
+                VoiceDrag.visual.values.forEach { r -> val d = (r.center - finger).getDistance(); if (d < best) { best = d; tr = r } }
+                val raw = (1f - best / (180f * density)).coerceIn(0f, 1f)
                 val k = raw * raw * (3f - 2f * raw)
-                near += (k - near) * 0.18f
-                nearKey = bk
-                // over a target the orb settles onto it; near one it is eased toward it
-                val snap = if (VoiceDrag.hover != null) 1f else near * 0.35f
-                val want = p + (bc - p) * snap
-                orb = Offset(orb.x + (want.x - orb.x) * 0.3f, orb.y + (want.y - orb.y) * 0.3f)
-                // a gentle lean in the direction of travel
-                val dx = (p.x - last.x)
-                tilt += ((dx * 0.6f).coerceIn(-14f, 14f) - tilt) * 0.15f
-                last = p
+                fluid.near += (k - fluid.near) * (1f - kotlin.math.exp(-dt * 9f))
+                fluid.target = tr
+                // where the drop wants to be: under the finger, drawn toward the magnet, or on it when hovering
+                val want = when {
+                    VoiceDrag.hover != null && tr != null -> tr!!.center
+                    tr != null -> finger + (tr!!.center - finger) * (0.26f * fluid.near * fluid.near)
+                    else -> finger
+                }
+                // critically-damped spring: fluid, no overshoot wobble
+                val kS = 380f
+                val cS = 2f * kotlin.math.sqrt(kS) * 0.92f
+                val acc = (want - fluid.pos) * kS - fluid.vel * cS
+                fluid.vel += acc * dt
+                fluid.pos += fluid.vel * dt
+                fluid.trail.addFirst(fluid.pos)
+                while (fluid.trail.size > 10) fluid.trail.removeLast()
+                frame = now
             }
         }
     }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { layerPos = it.positionInRoot() }) {
-        Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = show.value.coerceIn(0f, 1f) }) {
-            val sv = show.value.coerceIn(0f, 1.2f)
-            drawRect(Color.Black.copy(alpha = 0.38f))
-            VoiceDrag.visual.forEach { (key, vr) ->
-                val r = vr.translate(-layerPos)
-                if (r.width <= 1f || r.height <= 1f) return@forEach
-                val k = if (key == nearKey) near else 0f
-                val on = key == VoiceDrag.hover
-                val pad = 8.dp.toPx() + 3.dp.toPx() * breathe.value * (1f - k)
-                val cr = CornerRadius(22.dp.toPx())
-                val tl = Offset(r.left - pad, r.top - pad)
-                val sz = Size(r.width + pad * 2, r.height + pad * 2)
-                drawRoundRect(Color.Black, topLeft = tl, size = sz, cornerRadius = cr, blendMode = BlendMode.Clear)
-                // soft glow that warms up as the orb comes close
-                drawRoundRect(accent.copy(alpha = 0.10f + 0.18f * k + (if (on) 0.12f else 0f)), topLeft = tl, size = sz, cornerRadius = cr)
-                drawRoundRect(
-                    accent.copy(alpha = 0.35f + 0.5f * k + (if (on) 0.15f else 0f)), topLeft = tl, size = sz, cornerRadius = cr,
-                    style = Stroke((1.5f + 1.5f * k + (if (on) 1f else 0f)).dp.toPx()),
-                )
-            }
+        val sv0 = show.value
+        // geometry shared by the three layers (computed in draw from the simulation)
+        fun geo(dp: Float): Triple<Offset, Float, Float> {
+            val sv = show.value.coerceIn(0f, 1.15f)
+            val lift = 30f * dp * sv.coerceAtMost(1f) * (1f - over)
+            val c = fluid.pos - layerPos - Offset(0f, lift)
+            val r = (29f + 4f * sv.coerceAtMost(1f)) * dp * (1f - 0.12f * over)
+            return Triple(c, r, lift)
+        }
 
-            // the orb, floating a little above the finger
-            val lift = 34.dp.toPx() * sv * (1f - over)
-            val c = orb - layerPos - Offset(0f, lift)
-            val r = 32.dp.toPx() * (0.7f + 0.3f * sv) * (1f + 0.08f * near) * (1f - 0.18f * over)
-            // shadow on the "ground" below it
-            drawOval(
-                Color.Black.copy(alpha = 0.22f * sv * (1f - over)),
-                topLeft = Offset(c.x - r * 0.8f, c.y + r + lift * 0.55f - r * 0.18f), size = Size(r * 1.6f, r * 0.36f),
-            )
-            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent), center = c, radius = r * 1.9f), radius = r * 1.9f, center = c)
-            withTransform({ rotate(tilt, c) }) {
-                drawCircle(Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(r, r), end = c + Offset(r, r)), radius = r, center = c)
-                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent), center = c + Offset(-r * 0.35f, -r * 0.42f), radius = r * 0.75f), radius = r, center = c)
-                drawCircle(Color.White.copy(alpha = 0.16f), radius = r - 0.75.dp.toPx(), center = c, style = Stroke(1.5.dp.toPx()))
-                val icon = when (hoverMode) { VoiceMode.NOTE -> iconNote; VoiceMode.EXPENSE -> iconAdd; else -> iconMic }
-                val isz = 26.dp.toPx() * (1f + 0.1f * over)
-                translate(c.x - isz / 2f, c.y - isz / 2f) { with(icon) { draw(Size(isz, isz), colorFilter = ColorFilter.tint(Color.White)) } }
+        // 1) soft shadow + glow
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sv0.coerceIn(0f, 1f) }) {
+            if (frame < 0L) return@Canvas
+            val (c, r, lift) = geo(density)
+            drawOval(Color.Black.copy(alpha = 0.16f * (1f - over)), topLeft = Offset(c.x - r * 0.75f, c.y + r + lift * 0.5f - r * 0.15f), size = Size(r * 1.5f, r * 0.32f))
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.22f + 0.12f * fluid.near), Color.Transparent), center = c, radius = r * 2.2f), radius = r * 2.2f, center = c)
+        }
+
+        // 2) the liquid itself
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sv0.coerceIn(0f, 1f); renderEffect = goo }) {
+            if (frame < 0L) return@Canvas
+            val (c, r, lift) = geo(density)
+            val brush = Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(r * 1.6f, r * 1.6f), end = c + Offset(r * 1.6f, r * 1.6f))
+            // tail: older positions, smaller — stretches when fast, flows back in when it slows
+            fluid.trail.forEachIndexed { i, p ->
+                if (i == 0) return@forEachIndexed
+                val rr = r * (0.86f - i * 0.06f)
+                if (rr > 2f) drawCircle(brush, radius = rr, center = p - layerPos - Offset(0f, lift))
             }
+            drawCircle(brush, radius = r, center = c)
+            val t = fluid.target?.translate(-layerPos)
+            val near = fluid.near
+            if (t != null && near > 0.02f) {
+                val tc = t.center
+                val half = minOf(t.width, t.height) / 2f
+                val toT = tc - c
+                val dist = toT.getDistance().coerceAtLeast(1f)
+                val dir = toT / dist
+                val perp = Offset(-dir.y, dir.x)
+                if (goo != null) {
+                    // a neck of liquid reaching for the magnet
+                    val reach = (dist - half * 0.6f).coerceAtLeast(0f) * (0.18f + 0.72f * near * near) * (1f - over)
+                    for (j in 1..9) {
+                        val q = j / 9f
+                        val wob = sin(fluid.time * 4.5f + j * 0.8f) * 2.2f * density * near
+                        val p = c + dir * (reach * q) + perp * wob
+                        val rr = r * (0.58f - 0.42f * q) * (0.45f + 0.55f * near)
+                        if (rr > 1.5f) drawCircle(brush, radius = rr, center = p)
+                    }
+                    // the side facing the magnet rises into soft peaks
+                    if (near > 0.15f) {
+                        val base = kotlin.math.atan2(dir.y, dir.x)
+                        for (i in -2..2) {
+                            val a = base + i * 0.42f
+                            val rise = r * (0.95f + 0.32f * near * (0.8f + 0.2f * sin(fluid.time * 6f + i * 1.3f))) * (1f - over)
+                            drawCircle(brush, radius = r * 0.22f * (0.5f + 0.5f * near), center = c + Offset(cos(a), sin(a)) * rise)
+                        }
+                    }
+                    // liquid gathering on the button's edge, and flowing over it when hovered
+                    val edge = tc - dir * (half * (1f - over))
+                    val pool = half * (0.22f * near * near + 0.62f * over)
+                    if (pool > 1.5f) drawCircle(brush, radius = pool, center = edge)
+                } else {
+                    // older phones: a smooth metaball neck instead of the blur effect
+                    val r2 = half * (0.25f + 0.5f * over)
+                    if (near > 0.2f) gooBridge(c, r, tc - dir * (half * (1f - over)), r2, 0.45f)?.let { drawPath(it, brush, alpha = near) }
+                    if (over > 0.01f) drawCircle(brush, radius = r2, center = tc)
+                }
+            }
+        }
+
+        // 3) gloss + icon (sharp, on top)
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sv0.coerceIn(0f, 1f) }) {
+            if (frame < 0L) return@Canvas
+            val (c, r, _) = geo(density)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent), center = c + Offset(-r * 0.34f, -r * 0.4f), radius = r * 0.72f), radius = r, center = c)
+            val icon = when (hoverMode) { VoiceMode.NOTE -> iconNote; VoiceMode.EXPENSE -> iconAdd; else -> iconMic }
+            val isz = 26.dp.toPx() * (1f + 0.08f * over)
+            translate(c.x - isz / 2f, c.y - isz / 2f) { with(icon) { draw(Size(isz, isz), colorFilter = ColorFilter.tint(Color.White)) } }
         }
 
         // hint at the top
