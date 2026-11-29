@@ -1,0 +1,33 @@
+name: Ledgerly v1 backup APK
+
+# Builds the first Ledgerly version from the backup/ledgerly-v1 branch and keeps it as its own release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: backup/ledgerly-v1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build APK
+        working-directory: ledgerly
+        run: gradle assembleRelease --no-daemon
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp ledgerly/app/build/outputs/apk/release/app-release.apk ledgerly-v1.apk
+          gh release delete ledgerly-v1 --yes --cleanup-tag || true
+          gh release create ledgerly-v1 ledgerly-v1.apk --target backup/ledgerly-v1 --title "Ledgerly v1 (backup)" --notes "First Ledgerly version, kept as a backup before the v2 redesign. Install ledgerly-v1.apk to go back to it."
