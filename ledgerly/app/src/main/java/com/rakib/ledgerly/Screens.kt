@@ -2,6 +2,10 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -142,6 +146,10 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
 
     val micLeft = Prefs.micLeft
     val toast = VoiceToasts.current
+    val plusKey = remember { "bar-plus-" + System.nanoTime() }
+    val micAction = androidx.compose.runtime.rememberUpdatedState(onMic)
+    val sendAction = androidx.compose.runtime.rememberUpdatedState(onSend)
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val sending = text.isNotBlank()
     val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
     val ring by pulse.animateFloat(
@@ -194,7 +202,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val plus = @Composable {
-                        IconButton(onClick = onPlus) {
+                        IconButton(onClick = onPlus, modifier = Modifier.voiceDropTarget(plusKey, VoiceMode.EXPENSE)) {
                             Box(Modifier.size(32.dp).clip(CircleShape).background(P.accentSoft), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Filled.Add, contentDescription = S.addExpense, tint = P.accent, modifier = Modifier.size(20.dp))
                             }
@@ -238,7 +246,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                 .width(with(density) { widthPx.toDp() }).height(micSize)
                 .onGloballyPositioned { c -> if (expand.value < 0.01f) VoiceUi.micCenter = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f) }
                 // the mic itself lifts off as the voice orb, so it hides while the panel is open
-                .graphicsLayer { val k = (VoiceUi.progress * 5f).coerceIn(0f, 1f); alpha = 1f - k; scaleX = 1f - 0.4f * k; scaleY = 1f - 0.4f * k }
+                .graphicsLayer { val k = (VoiceUi.progress * 5f).coerceIn(0f, 1f); alpha = (1f - k) * (if (VoiceDrag.active) 0.25f else 1f); scaleX = 1f - 0.4f * k; scaleY = 1f - 0.4f * k }
                 .shadow(8.dp, RoundedCornerShape(29.dp), ambientColor = P.accent, spotColor = P.accent)
                 .clip(RoundedCornerShape(29.dp))
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(P.hero, P.heroEnd)))
@@ -255,7 +263,69 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                         }
                     },
                 )
-                .clickable(enabled = toast == null) { if (sending) { onSend(text); text = "" } else { VoiceUi.launchFrom = VoiceUi.micCenter; onMic() } },
+                .pointerInput(toast == null, sending) {
+                    if (toast != null) return@pointerInput      // while the message shows, the pill is swiped instead
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        var tapped = false
+                        val moved = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var result = false
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id }
+                                if (ch == null) { result = true; break }
+                                if (!ch.pressed) { tapped = true; break }
+                                if ((ch.position - down.position).getDistance() > viewConfiguration.touchSlop) { result = true; break }
+                            }
+                            result
+                        }
+                        if (tapped) {
+                            if (sending) { sendAction.value(text); text = "" } else { VoiceUi.launchFrom = VoiceUi.micCenter; micAction.value() }
+                        } else if (moved == null && !sending) {
+                            // held long enough: the mic lifts off and follows the finger
+                            val center = VoiceUi.micCenter ?: return@awaitEachGesture
+                            val local = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            VoiceDrag.hover = null
+                            VoiceDrag.pos = center
+                            VoiceDrag.active = true
+                            val slop = 10.dp.toPx()
+                            var dropped = false
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) { dropped = true; break }
+                                    ch.consume()
+                                    VoiceDrag.pos = center + (ch.position - local)
+                                    val h = VoiceDrag.hit(VoiceDrag.pos, slop)
+                                    if (h != VoiceDrag.hover) {
+                                        VoiceDrag.hover = h
+                                        if (h != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            } finally {
+                                val key = if (dropped) VoiceDrag.hover else null
+                                val target = key?.let { VoiceDrag.targets[it] }
+                                if (target != null) {
+                                    VoiceDrag.active = false
+                                    VoiceDrag.hover = null
+                                    VoiceUi.launchFrom = target.second.center
+                                    VoiceUi.pendingMode = target.first
+                                    micAction.value()
+                                } else {
+                                    // missed: float back into the mic
+                                    VoiceDrag.hover = null
+                                    scope.launch {
+                                        val back = androidx.compose.animation.core.Animatable(VoiceDrag.pos, androidx.compose.ui.geometry.Offset.VectorConverter)
+                                        back.animateTo(center, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f)) { VoiceDrag.pos = value }
+                                        VoiceDrag.active = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
         ) {
             // message text fades with the stretch
             if (toast != null && e > 0.05f) {
@@ -456,7 +526,7 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
 }
 
 @Composable
-private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, dropMode: VoiceMode? = null, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val sc by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.92f else 1f, label = "qa")
@@ -469,6 +539,7 @@ private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     ) {
         Box(
             Modifier.size(54.dp)
+                .then(if (dropMode != null) Modifier.voiceDropTarget("qa-$label", dropMode) else Modifier)
                 .onGloballyPositioned { c -> center = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f) }
                 .clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
@@ -505,7 +576,7 @@ private fun CategoryChips(list: List<Expense>) {
 @Composable
 private fun NotesPreview(a: Actions) {
     val notes = Notes.sorted
-    Panel(Modifier.padding(horizontal = 16.dp).clickable { a.openNotes() }) {
+    Panel(Modifier.padding(horizontal = 16.dp).voiceDropTarget("notes-card", VoiceMode.NOTE).clickable { a.openNotes() }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, tint = P.accent, modifier = Modifier.size(18.dp))
@@ -614,9 +685,9 @@ fun TodayScreen(today: LocalDate, a: Actions) {
                     Box(Modifier.parallax(listState, "actions")) {
                         Reveal(2) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp)) {
-                                QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f)) { a.openEditor(EditorRequest(null, today)) }
+                                QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f), dropMode = VoiceMode.EXPENSE) { a.openEditor(EditorRequest(null, today)) }
                                 QuickAction(Icons.Filled.Mic, S.voice, Modifier.weight(1f)) { a.startVoice(today) }
-                                QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.weight(1f)) { a.openNotes() }
+                                QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.weight(1f), dropMode = VoiceMode.NOTE) { a.openNotes() }
                                 QuickAction(Icons.Outlined.Insights, S.tabReports, Modifier.weight(1f)) { a.openReports() }
                             }
                         }
@@ -1052,7 +1123,7 @@ private fun YearReport(yr: Int, today: LocalDate, a: Actions) {
         Spacer(Modifier.height(16.dp))
         SectionLabel(S.monthlySpending)
         Panel {
-            BarChart(perMonth, (1..12).map { if (isBn) digits(it) else enInitials[it - 1] }, highlight = if (yr == today.year) today.monthValue - 1 else -1)
+            BarChart(perMonth, (1..12).map { if (Prefs.lang == "en") enInitials[it - 1] else digits(it) }, highlight = if (yr == today.year) today.monthValue - 1 else -1)
             Spacer(Modifier.height(8.dp))
             perMonth.forEachIndexed { i, v ->
                 if (v > 0) {

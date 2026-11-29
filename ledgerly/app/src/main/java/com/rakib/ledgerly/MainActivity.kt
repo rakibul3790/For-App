@@ -158,6 +158,7 @@ sealed interface Route {
     data object Privacy : Route
     data object Assistant : Route
     data object FxHistory : Route
+    data object Language : Route
 }
 
 data class EditorRequest(val initial: Expense?, val date: LocalDate, val prefill: String = "")
@@ -177,6 +178,7 @@ class Actions(
     val openNotes: () -> Unit,
     val openReports: () -> Unit,
     val openFxHistory: () -> Unit,
+    val openLanguage: () -> Unit,
     val back: () -> Unit,
     val toast: (String) -> Unit,
     val toastUndo: (String, () -> Unit) -> Unit,
@@ -221,6 +223,7 @@ fun App(showIntro: Boolean = false) {
     /** Voice feedback lives in the mic pill only (snackbar just when no entry bar is on screen). */
     fun voiceNotice(msg: String) { if (!VoiceToasts.show(msg, "", error = true)) toast(msg) }
     var voiceProblem by remember { mutableStateOf<String?>(null) }
+    var voiceMode by remember { mutableStateOf(VoiceMode.AUTO) }
 
     fun saveParsed(items: List<ParsedItem>, date: LocalDate, fromVoice: Boolean = false) {
         val base = millisOf(date)
@@ -250,9 +253,25 @@ fun App(showIntro: Boolean = false) {
         }
     }
 
-    fun commitVoice(items: List<ParsedItem>, note: String) {
-        if (items.isEmpty() && note.isBlank()) { voiceNotice(S.nothingHeard); return }
-        if (Prefs.autoConfirm) saveVoice(items, note, voiceDate) else pending = items to note
+    fun commitVoice(items: List<ParsedItem>, note: String, raw: String = "") {
+        when (voiceMode) {
+            // dropped on +: only transactions; no amount = failed, and nothing goes to notes
+            VoiceMode.EXPENSE -> {
+                val list = items.ifEmpty { if (raw.isNotBlank()) ExpenseParser.parse(raw) else emptyList() }
+                if (list.isEmpty()) { voiceNotice(if (raw.isBlank() && note.isBlank()) S.nothingHeard else S.noAmountFailed); return }
+                if (Prefs.autoConfirm) saveVoice(list, "", voiceDate) else pending = list to ""
+            }
+            // dropped on Notes: everything said becomes one note, even with amounts
+            VoiceMode.NOTE -> {
+                val text = raw.ifBlank { note }.trim()
+                if (text.isBlank()) { voiceNotice(S.nothingHeard); return }
+                if (Prefs.autoConfirm) saveVoice(emptyList(), text, voiceDate) else pending = emptyList<ParsedItem>() to text
+            }
+            VoiceMode.AUTO -> {
+                if (items.isEmpty() && note.isBlank()) { voiceNotice(S.nothingHeard); return }
+                if (Prefs.autoConfirm) saveVoice(items, note, voiceDate) else pending = items to note
+            }
+        }
     }
 
     /** Text from typing: parse offline first, Gemini only as a backup. */
@@ -329,7 +348,7 @@ fun App(showIntro: Boolean = false) {
                 session = null
                 val problem = voiceProblem
                 voiceProblem = null
-                if (text.isNotBlank()) { val r = ExpenseParser.parseVoice(text); commitVoice(r.items, r.note) } else voiceNotice(problem ?: S.nothingHeard)
+                if (text.isNotBlank()) { val r = ExpenseParser.parseVoice(text); commitVoice(r.items, r.note, text) } else voiceNotice(problem ?: S.nothingHeard)
             }
         })
         session = s
@@ -342,7 +361,8 @@ fun App(showIntro: Boolean = false) {
     }
 
     fun beginVoice() {
-        if (Prefs.hasKey && Prefs.smartVoice && isOnline(ctx)) startRecording() else startListening()
+        // a note needs the exact words, so note-only always uses normal listening
+        if (voiceMode != VoiceMode.NOTE && Prefs.hasKey && Prefs.smartVoice && isOnline(ctx)) startRecording() else startListening()
     }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -351,6 +371,8 @@ fun App(showIntro: Boolean = false) {
 
     fun startVoice(date: LocalDate) {
         voiceDate = date
+        voiceMode = VoiceUi.pendingMode
+        VoiceUi.pendingMode = VoiceMode.AUTO
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginVoice()
         else { AppLock.external = true; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
     }
@@ -365,8 +387,8 @@ fun App(showIntro: Boolean = false) {
                 val r = Gemini.expensesFromAudio(recorder.file)
                 phase = VoicePhase.IDLE
                 when {
-                    r.items.isNotEmpty() || r.note.isNotBlank() -> commitVoice(r.items, r.note)
-                    r.transcript.isNotBlank() -> { val p = ExpenseParser.parseVoice(r.transcript); commitVoice(p.items, p.note) }
+                    r.items.isNotEmpty() || r.note.isNotBlank() -> commitVoice(r.items, r.note, r.transcript)
+                    r.transcript.isNotBlank() -> { val p = ExpenseParser.parseVoice(r.transcript); commitVoice(p.items, p.note, r.transcript) }
                     else -> voiceNotice(S.nothingHeard)
                 }
             } catch (e: GeminiException) {
@@ -409,6 +431,7 @@ fun App(showIntro: Boolean = false) {
         openNotes = { stack.clear(); tab = Tab.NOTES },
         openReports = { stack.clear(); tab = Tab.REPORTS },
         openFxHistory = { stack.add(Route.FxHistory) },
+        openLanguage = { stack.add(Route.Language) },
         back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) },
         toast = { toast(it) },
         toastUndo = { msg, undo ->
@@ -478,6 +501,7 @@ fun App(showIntro: Boolean = false) {
                     Route.Account -> AccountScreen(actions)
                     Route.Privacy -> PrivacyScreen(actions)
                     Route.FxHistory -> ConversionHistoryScreen(actions)
+                    Route.Language -> LanguageScreen(actions)
                     Route.Assistant -> Column(Modifier.fillMaxSize()) { SubTopBar(S.assistantTitle, actions.back); Box(Modifier.weight(1f)) { AssistantScreen(today, actions, showTitle = false) } }
                     null -> when (sc.tab) {
                         Tab.TODAY -> TodayScreen(today, actions)
@@ -522,10 +546,12 @@ fun App(showIntro: Boolean = false) {
         phase = VoicePhase.IDLE
     }
     BackHandler(enabled = voiceOpen) { if (phase != VoicePhase.PROCESSING) cancelVoice() }
+    VoiceDragLayer()
     VoiceOverlay(
         open = voiceOpen, phase = shownPhase, level = level, heard = heard, partial = heardPartial, offline = offlineMode,
         onDone = { if (phase == VoicePhase.RECORDING) finishRecording() else session?.stop() },
         onCancel = { cancelVoice() },
+        mode = voiceMode,
     )
 }
 }
@@ -555,7 +581,8 @@ private fun FloatingNav(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit)
                 val bg by androidx.compose.animation.animateColorAsState(if (sel) P.accentSoft else P.card, label = "navbg")
                 val tint by androidx.compose.animation.animateColorAsState(if (sel) P.accent else P.muted, label = "navtint")
                 Row(
-                    Modifier.clip(RoundedCornerShape(24.dp)).background(bg)
+                    Modifier.then(if (t == Tab.NOTES) Modifier.voiceDropTarget("nav-notes", VoiceMode.NOTE) else Modifier)
+                        .clip(RoundedCornerShape(24.dp)).background(bg)
                         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onSelect(t) }
                         .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
                         .padding(horizontal = if (sel) 14.dp else 12.dp, vertical = 10.dp),
@@ -603,7 +630,7 @@ private fun IntroScreen(onDone: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                if (isBn) "বলুন · হিসাব রাখুন · সঞ্চয় করুন" else "Speak · Track · Save",
+                S.tagline,
                 style = MaterialTheme.typography.bodyMedium, color = P.muted,
                 modifier = Modifier.graphicsLayer { alpha = word.value * 0.9f; translationY = (1f - word.value) * 30f },
             )

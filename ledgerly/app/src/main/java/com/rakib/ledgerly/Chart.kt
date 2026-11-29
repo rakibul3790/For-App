@@ -235,8 +235,8 @@ fun TrendChart(
                     if (slot < 0) continue
                     val d = slotDate(slot)
                     val label = if (granularity == Granularity.DAY) {
-                        if (d.dayOfMonth == 1) monthShort(d.monthValue).take(if (isBn) 4 else 3) else digits(d.dayOfMonth)
-                    } else monthShort(d.monthValue).take(if (isBn) 4 else 3)
+                        if (d.dayOfMonth == 1) monthShort(d.monthValue).take(if (longNames) 4 else 3) else digits(d.dayOfMonth)
+                    } else monthShort(d.monthValue).take(if (longNames) 4 else 3)
                     val st = if (slot == 0) labelStrong else labelStyle
                     val m = measurer.measure(label, st)
                     drawText(m, topLeft = Offset(xOf(slot) - m.size.width / 2f, baseY + 6.dp.toPx()))

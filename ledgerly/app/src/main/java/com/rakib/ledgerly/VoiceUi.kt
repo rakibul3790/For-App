@@ -78,6 +78,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
+import androidx.compose.animation.AnimatedContent
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -89,8 +104,36 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
+/** What a voice session may save: anything (auto), only transactions, or only a note. */
+enum class VoiceMode { AUTO, EXPENSE, NOTE }
+
+/** Long-press-and-drag of the mic onto + or Notes. */
+object VoiceDrag {
+    var active by mutableStateOf(false)
+    /** Finger position (root px). */
+    var pos by mutableStateOf(Offset.Zero)
+    /** Key of the drop target under the finger. */
+    var hover by mutableStateOf<String?>(null)
+    val targets = HashMap<String, Pair<VoiceMode, Rect>>()
+    fun hit(p: Offset, slop: Float): String? =
+        targets.entries.filter { val r = it.value.second; r.width > 1f && r.height > 1f && r.inflate(slop).contains(p) }.minByOrNull { (it.value.second.center - p).getDistance() }?.key
+    fun modeOf(key: String?): VoiceMode? = key?.let { targets[it]?.first }
+}
+
+/** Registers a drop target for the dragged mic; it swells a little while the mic is dragged and more when hovered. */
+fun Modifier.voiceDropTarget(key: String, mode: VoiceMode): Modifier = composed {
+    androidx.compose.runtime.DisposableEffect(key) { onDispose { VoiceDrag.targets.remove(key) } }
+    val on = VoiceDrag.active
+    val hov = on && VoiceDrag.hover == key
+    val sc by animateFloatAsState(if (hov) 1.16f else if (on) 1.05f else 1f, spring(dampingRatio = 0.5f, stiffness = 520f), label = "drop")
+    this.onGloballyPositioned { VoiceDrag.targets[key] = mode to it.boundsInRoot() }
+        .graphicsLayer { scaleX = sc; scaleY = sc }
+}
+
 /** Shared bits between the entry bar's mic and the voice panel. */
 object VoiceUi {
+    /** Mode for the next voice session (set by a drop). */
+    var pendingMode = VoiceMode.AUTO
     /** 0 = closed … 1 = fully open; the app behind blurs/scales with it. */
     var progress by mutableFloatStateOf(0f)
     /** Centre of the entry bar's mic (root px) — where the orb lands back. */
@@ -130,7 +173,7 @@ private class RevealShape(private val reveal: Float, private val corner: Float, 
 @Composable
 fun VoiceOverlay(
     open: Boolean, phase: VoicePhase, level: Float, heard: String, partial: String, offline: Boolean,
-    onDone: () -> Unit, onCancel: () -> Unit,
+    onDone: () -> Unit, onCancel: () -> Unit, mode: VoiceMode = VoiceMode.AUTO,
 ) {
     val t = remember { Animatable(0f) }
     var from by remember { mutableStateOf<Offset?>(null) }
@@ -154,6 +197,8 @@ fun VoiceOverlay(
     val wob = loop.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "wob")
     val spin = loop.animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "spin")
     val mic = rememberVectorPainter(Icons.Filled.Mic)
+    val badge = rememberVectorPainter(if (mode == VoiceMode.NOTE) Icons.AutoMirrored.Filled.StickyNote2 else Icons.Filled.Add)
+    val cardColor = P.card
     val accent = P.accent
     val hero = P.hero
     val heroEnd = P.heroEnd
@@ -201,11 +246,20 @@ fun VoiceOverlay(
             ) {
                 Spacer(Modifier.height(OrbSlot))     // the orb is drawn on top, right here
                 Stagger(t, 0) {
-                    Text(
-                        when { phase == VoicePhase.RECORDING || processing -> S.listeningSmart; offline -> S.listeningOffline; else -> S.listeningOnline },
-                        style = MaterialTheme.typography.labelMedium, color = P.accent,
-                        modifier = Modifier.background(P.accentSoft, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (mode != VoiceMode.AUTO) {
+                            Text(
+                                if (mode == VoiceMode.NOTE) S.onlyNote else S.onlyTransaction,
+                                style = MaterialTheme.typography.labelMedium, color = P.onAccent, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.background(P.accent, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                        Text(
+                            when { phase == VoicePhase.RECORDING || processing -> S.listeningSmart; offline -> S.listeningOffline; else -> S.listeningOnline },
+                            style = MaterialTheme.typography.labelMedium, color = P.accent,
+                            modifier = Modifier.background(P.accentSoft, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Stagger(t, 1) {
@@ -235,16 +289,26 @@ fun VoiceOverlay(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
-                            val live = remember(heard, partial) { ExpenseParser.parseVoice(listOf(heard, partial).filter { it.isNotBlank() }.joinToString(", ")) }
+                            val liveItems = remember(heard, partial, mode) {
+                                val joined = listOf(heard, partial).filter { it.isNotBlank() }.joinToString(", ")
+                                when (mode) {
+                                    VoiceMode.NOTE -> emptyList()
+                                    VoiceMode.EXPENSE -> ExpenseParser.parseVoice(joined).items.ifEmpty { ExpenseParser.parse(joined) }
+                                    VoiceMode.AUTO -> ExpenseParser.parseVoice(joined).items
+                                }
+                            }
                             Spacer(Modifier.height(10.dp))
-                            if (live.items.isEmpty()) {
-                                Text(S.currencyHint, style = MaterialTheme.typography.labelMedium, color = P.faint, textAlign = TextAlign.Center)
+                            if (liveItems.isEmpty()) {
+                                Text(
+                                    when (mode) { VoiceMode.NOTE -> S.noteModeHint; VoiceMode.EXPENSE -> S.txModeHint; else -> S.currencyHint },
+                                    style = MaterialTheme.typography.labelMedium, color = P.faint, textAlign = TextAlign.Center,
+                                )
                             } else {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    live.items.forEach { p ->
+                                    liveItems.forEach { p ->
                                         val appear = remember(p) { MutableTransitionState(false).apply { targetState = true } }
                                         AnimatedVisibility(visibleState = appear, enter = scaleIn(spring(dampingRatio = 0.6f)) + fadeIn()) {
                                             Row(
@@ -361,6 +425,20 @@ fun VoiceOverlay(
             translate(pos.x - icon / 2f, pos.y - icon / 2f) {
                 with(mic) { draw(Size(icon, icon), colorFilter = ColorFilter.tint(Color.White)) }
             }
+            // mode badge (transaction only / note only) pops onto the orb after it lands
+            if (mode != VoiceMode.AUTO) {
+                val bk = seg(p, 0.42f, 0.62f, BackOut)
+                if (bk > 0f) {
+                    val br = 15.dp.toPx() * bk
+                    val bc = pos + Offset(rb * 0.72f, rb * 0.72f)
+                    drawCircle(cardColor, radius = br + 2.5.dp.toPx() * bk, center = bc)
+                    drawCircle(accent, radius = br, center = bc)
+                    val bi = 17.dp.toPx() * bk
+                    translate(bc.x - bi / 2f, bc.y - bi / 2f) {
+                        with(badge) { draw(Size(bi, bi), colorFilter = ColorFilter.tint(Color.White)) }
+                    }
+                }
+            }
         }
     }
 }
@@ -375,4 +453,95 @@ private fun Stagger(t: Animatable<Float, *>, index: Int, content: @Composable ()
         alpha = k
         translationY = (1f - k) * 22.dp.toPx()
     }) { content() }
+}
+
+
+/**
+ * Shown while the mic is being dragged: the screen dims except the drop targets (spotlit with
+ * pulsing rings), a hint at the top says what each target does, and the mic follows the finger
+ * as a glowing orb whose icon turns into + or a note when it is over a target.
+ */
+@Composable
+fun VoiceDragLayer() {
+    val show = remember { Animatable(0f) }
+    LaunchedEffect(VoiceDrag.active) { show.animateTo(if (VoiceDrag.active) 1f else 0f, tween(if (VoiceDrag.active) 220 else 260)) }
+    val visible by remember { derivedStateOf { show.value > 0f } }
+    if (!visible) return
+    var layerPos by remember { mutableStateOf(Offset.Zero) }
+    val loop = rememberInfiniteTransition(label = "drag")
+    val pulse = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "pulse")
+    val accent = P.accent
+    val hero = P.hero
+    val heroEnd = P.heroEnd
+    val hoverMode = VoiceDrag.modeOf(VoiceDrag.hover)
+    val lift by animateFloatAsState(if (hoverMode != null) 1.18f else 1f, spring(dampingRatio = 0.5f, stiffness = 480f), label = "lift")
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { layerPos = it.positionInRoot() }) {
+        // dim everything except the targets
+        Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = show.value }) {
+            drawRect(Color.Black.copy(alpha = 0.55f))
+            val hov = VoiceDrag.hover
+            VoiceDrag.targets.forEach { (key, v) ->
+                val r = v.second.translate(-layerPos)
+                if (r.width <= 1f || r.height <= 1f) return@forEach
+                val pad = 6.dp.toPx()
+                val cr = CornerRadius(20.dp.toPx())
+                drawRoundRect(Color.Black, topLeft = Offset(r.left - pad, r.top - pad), size = Size(r.width + pad * 2, r.height + pad * 2), cornerRadius = cr, blendMode = BlendMode.Clear)
+                val on = key == hov
+                val q = pulse.value
+                val grow = (if (on) 10.dp.toPx() else 4.dp.toPx()) + q * 8.dp.toPx()
+                drawRoundRect(
+                    accent.copy(alpha = if (on) 0.95f else 0.55f * (1f - q) + 0.25f),
+                    topLeft = Offset(r.left - pad - grow * 0.5f, r.top - pad - grow * 0.5f),
+                    size = Size(r.width + pad * 2 + grow, r.height + pad * 2 + grow),
+                    cornerRadius = CornerRadius(22.dp.toPx()),
+                    style = Stroke(if (on) 3.dp.toPx() else 2.dp.toPx()),
+                )
+            }
+        }
+
+        // hint at the top
+        Box(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp, start = 24.dp, end = 24.dp)
+                .graphicsLayer { alpha = show.value; translationY = (1f - show.value) * -24.dp.toPx() }
+                .shadow(12.dp, RoundedCornerShape(20.dp)).background(P.card, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+        ) {
+            AnimatedContent(hoverMode, label = "hint") { m ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        when (m) { VoiceMode.NOTE -> Icons.AutoMirrored.Filled.StickyNote2; VoiceMode.EXPENSE -> Icons.Filled.Add; else -> Icons.Filled.Mic },
+                        null, tint = P.accent, modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when (m) { VoiceMode.NOTE -> S.onlyNote; VoiceMode.EXPENSE -> S.onlyTransaction; else -> S.dropHint },
+                        style = MaterialTheme.typography.labelLarge, color = P.text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+
+        // the orb under the finger (lifted a bit so the finger doesn't hide it)
+        Box(
+            Modifier
+                .offset {
+                    val c = VoiceDrag.pos - layerPos
+                    IntOffset((c.x - 34.dp.toPx()).roundToInt(), (c.y - 34.dp.toPx() - 34.dp.toPx() * show.value).roundToInt())
+                }
+                .size(68.dp)
+                .graphicsLayer { val sc = (0.6f + 0.4f * show.value) * lift; scaleX = sc; scaleY = sc; alpha = show.value }
+                .shadow(18.dp, CircleShape, ambientColor = accent, spotColor = accent)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(hero, heroEnd))),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(hoverMode, label = "orbicon") { m ->
+                Icon(
+                    when (m) { VoiceMode.NOTE -> Icons.AutoMirrored.Filled.StickyNote2; VoiceMode.EXPENSE -> Icons.Filled.Add; else -> Icons.Filled.Mic },
+                    null, tint = Color.White, modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+    }
 }

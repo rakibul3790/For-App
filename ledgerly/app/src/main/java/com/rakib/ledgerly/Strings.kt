@@ -39,10 +39,26 @@ private val enMonths = listOf("January", "February", "March", "April", "May", "J
 private val bnDays = listOf("সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার", "রবিবার")
 private val enDays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
-fun monthName(m: Int): String = if (isBn) bnMonths[m - 1] else enMonths[m - 1]
-fun monthShort(m: Int): String = if (isBn) bnMonths[m - 1] else enMonths[m - 1].take(3)
-fun dayName(d: DayOfWeek): String = if (isBn) bnDays[d.value - 1] else enDays[d.value - 1]
-fun dayShort(d: DayOfWeek): String = if (isBn) bnDays[d.value - 1].removeSuffix("বার") else enDays[d.value - 1].take(3)
+private val hiMonths = listOf("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
+private val hiDays = listOf("सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार")
+private val esMonths = listOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
+private val esDays = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+private val idMonths = listOf("Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember")
+private val idDays = listOf("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
+
+private fun monthsFor(l: String) = when (l) { "bn" -> bnMonths; "hi" -> hiMonths; "es" -> esMonths; "id" -> idMonths; else -> enMonths }
+private fun daysFor(l: String) = when (l) { "bn" -> bnDays; "hi" -> hiDays; "es" -> esDays; "id" -> idDays; else -> enDays }
+/** Scripts where cutting a word to 3 letters looks broken — they keep the whole name. */
+val longNames: Boolean get() = Prefs.lang == "bn" || Prefs.lang == "hi"
+
+fun monthName(m: Int): String = monthsFor(Prefs.lang)[m - 1]
+fun monthShort(m: Int): String = if (longNames) monthsFor(Prefs.lang)[m - 1] else monthsFor(Prefs.lang)[m - 1].take(3)
+fun dayName(d: DayOfWeek): String = daysFor(Prefs.lang)[d.value - 1]
+fun dayShort(d: DayOfWeek): String = when (Prefs.lang) {
+    "bn" -> bnDays[d.value - 1].removeSuffix("বার")
+    "hi" -> hiDays[d.value - 1].removeSuffix("वार")
+    else -> daysFor(Prefs.lang)[d.value - 1].take(3)
+}
 
 fun monthTitle(ym: YearMonth): String = monthName(ym.monthValue) + " " + digits(ym.year)
 fun dateLong(d: LocalDate): String = dayName(d.dayOfWeek) + ", " + digits(d.dayOfMonth) + " " + monthName(d.monthValue) + " " + digits(d.year)
@@ -60,15 +76,26 @@ fun clock(t: LocalTime): String {
 
 /* ---------------------------------------------------------------- strings */
 
-val S: Strings get() = if (isBn) Strings.BN else Strings.EN
+val S: Strings get() = Strings.of(Prefs.lang)
 
-class Strings private constructor(private val bn: Boolean) {
-    private fun t(b: String, e: String) = if (bn) b else e
+class Strings private constructor(private val lang: String) {
+    private val bn = lang == "bn"
+    private val en = lang != "bn" && Tr.of(lang).isEmpty()
+    private val tr = Tr.of(lang)
+    private fun t(b: String, e: String) = when { bn -> b; en -> e; else -> tr[e] ?: e }
     private fun n(x: Int) = if (bn) digits(x) else x.toString()
+    /** Template with {0}, {1}: Bangla as written, others looked up by the English template. */
+    private fun f(b: String, e: String, vararg a: Any): String {
+        var out = t(b, e)
+        a.forEachIndexed { i, v -> out = out.replace("{$i}", if (v is Int) n(v) else v.toString()) }
+        return out
+    }
+    /** Counted phrase: English singular for 1, otherwise the plural template. */
+    private fun count(c: Int, b: String, one: String, many: String) = if (en && c == 1) one else f(b, many, c)
 
     companion object {
-        val BN = Strings(true)
-        val EN = Strings(false)
+        private val cache = HashMap<String, Strings>()
+        fun of(lang: String): Strings = cache.getOrPut(lang) { Strings(lang) }
     }
 
     // navigation
@@ -80,7 +107,7 @@ class Strings private constructor(private val bn: Boolean) {
 
     // today
     val todaySpending = t("আজকের খরচ", "Spent today")
-    fun entries(c: Int) = if (bn) "${n(c)}টি খরচ" else if (c == 1) "1 entry" else "$c entries"
+    fun entries(c: Int) = count(c, "{0}টি খরচ", "1 entry", "{0} entries")
     val thisMonth = t("এই মাসে", "This month")
     val noEntriesToday = t("আজ এখনো কোনো খরচ নেই", "No expenses yet today")
     val noEntriesHint = t("মাইক চেপে বলুন, যেমন \"মুরগি ৩০০ টাকা\"\nঅথবা নিচে লিখে যোগ করুন", "Tap the mic and say something like \"lunch 120\"\nor type it below")
@@ -105,7 +132,7 @@ class Strings private constructor(private val bn: Boolean) {
     val ok = t("ঠিক আছে", "OK")
     val untitled = t("খরচ", "Expense")
     val amountRequired = t("টাকার পরিমাণ লিখুন", "Enter an amount")
-    fun addedItems(c: Int) = if (bn) "${n(c)}টি খরচ যোগ হয়েছে" else if (c == 1) "1 expense added" else "$c expenses added"
+    fun addedItems(c: Int) = count(c, "{0}টি খরচ যোগ হয়েছে", "1 expense added", "{0} expenses added")
     val couldNotUnderstand = t("টাকার পরিমাণ বুঝতে পারিনি — নিজে ঠিক করে দিন", "Couldn't find an amount — please check it")
 
     // voice
@@ -130,7 +157,7 @@ class Strings private constructor(private val bn: Boolean) {
     val days = t("দিনভিত্তিক", "By day")
     val dayTotal = t("দিনের মোট", "Day total")
     val entriesLabel = t("খরচের সংখ্যা", "Entries")
-    fun weekRange(a: Int, b: Int) = if (bn) "${n(a)}–${n(b)} তারিখ" else "Days $a–$b"
+    fun weekRange(a: Int, b: Int) = f("{0}–{1} তারিখ", "Days {0}–{1}", a, b)
     val running = t("চলছে", "In progress")
 
     // reports
@@ -147,8 +174,12 @@ class Strings private constructor(private val bn: Boolean) {
     val assistantIntro = t("আপনার খরচ নিয়ে যেকোনো প্রশ্ন করুন। উত্তর দেবে Gemini, আপনার সেভ করা হিসাব দেখে।", "Ask anything about your spending. Gemini answers using your saved records.")
     val askHint = t("প্রশ্ন লিখুন…", "Ask a question…")
     val thinking = t("ভাবছে…", "Thinking…")
-    val suggestions = if (bn) listOf("এই মাসে কী কী খরচ হয়েছে?", "কোন খাতে সবচেয়ে বেশি খরচ হচ্ছে?", "গত ৭ দিনের খরচের সারাংশ দাও", "গত মাসের তুলনায় এই মাসে খরচ কেমন?")
-        else listOf("What did I spend this month?", "Where am I spending the most?", "Summarize the last 7 days", "How does this month compare to last month?")
+    val suggestions = listOf(
+        t("এই মাসে কী কী খরচ হয়েছে?", "What did I spend this month?"),
+        t("কোন খাতে সবচেয়ে বেশি খরচ হচ্ছে?", "Where am I spending the most?"),
+        t("গত ৭ দিনের খরচের সারাংশ দাও", "Summarize the last 7 days"),
+        t("গত মাসের তুলনায় এই মাসে খরচ কেমন?", "How does this month compare to last month?"),
+    )
     val clearChat = t("চ্যাট মুছুন", "Clear chat")
 
     // settings
@@ -177,8 +208,8 @@ class Strings private constructor(private val bn: Boolean) {
     val data = t("ডেটা", "Data")
     val exportCsv = t("ব্যাকআপ নিন (CSV)", "Export backup (CSV)")
     val importCsv = t("ব্যাকআপ থেকে ফেরত আনুন", "Import backup")
-    fun exported(c: Int) = if (bn) "${n(c)}টি খরচ এক্সপোর্ট হয়েছে" else "$c expenses exported"
-    fun imported(c: Int) = if (bn) "${n(c)}টি নতুন খরচ যোগ হয়েছে" else "$c new expenses imported"
+    fun exported(c: Int) = f("{0}টি খরচ এক্সপোর্ট হয়েছে", "{0} expenses exported", c)
+    fun imported(c: Int) = f("{0}টি নতুন খরচ যোগ হয়েছে", "{0} new expenses imported", c)
     val failed = t("কাজটি হয়নি", "Something went wrong")
     val deleteAll = t("সব ডেটা মুছুন", "Delete all data")
     val deleteAllBody = t("সব খরচ চিরতরে মুছে যাবে। আগে ব্যাকআপ নিয়ে রাখুন।", "All expenses will be permanently deleted. Export a backup first.")
@@ -241,10 +272,10 @@ class Strings private constructor(private val bn: Boolean) {
     val verifyEmail = t("ইমেইল নিশ্চিত করুন", "Confirm your email")
     val twoStep = t("২-ধাপ যাচাই", "2-step verification")
     val resetPassword = t("পাসওয়ার্ড রিসেট", "Reset password")
-    fun codeSentTo(to: String) = t("৬ সংখ্যার কোড পাঠানো হয়েছে: $to", "We sent a 6-digit code to $to")
+    fun codeSentTo(to: String) = f("৬ সংখ্যার কোড পাঠানো হয়েছে: {0}", "We sent a 6-digit code to {0}", to)
     val enterCode = t("কোড লিখুন", "Enter code")
     val resend = t("আবার কোড পাঠান", "Resend code")
-    fun resendIn(sec: Int) = t("আবার পাঠানো যাবে ${n(sec)} সেকেন্ড পরে", "Resend in ${sec}s")
+    fun resendIn(sec: Int) = f("আবার পাঠানো যাবে {0} সেকেন্ড পরে", "Resend in {0}s", sec)
     val sendCode = t("কোড পাঠান", "Send code")
     val continueBtn = t("চালিয়ে যান", "Continue")
     val back = t("ফিরে যান", "Back")
@@ -253,7 +284,7 @@ class Strings private constructor(private val bn: Boolean) {
     val cloudSync = t("ক্লাউড সিঙ্ক", "Cloud sync")
     val syncNow = t("এখন সিঙ্ক করুন", "Sync now")
     val syncingNow = t("সিঙ্ক হচ্ছে…", "Syncing…")
-    fun syncedAt(time: String) = t("শেষ সিঙ্ক: $time", "Last synced: $time")
+    fun syncedAt(time: String) = f("শেষ সিঙ্ক: {0}", "Last synced: {0}", time)
     val neverSynced = t("এখনো সিঙ্ক হয়নি", "Not synced yet")
     val security = t("নিরাপত্তা", "Security")
     val twoStepDesc = t("নতুন ফোন থেকে লগইন করলে আপনার ইমেইলে (আর ব্যাকআপ ইমেইলে) কোড যাবে", "Signing in on a new phone needs a code sent to your email (and backup email)")
@@ -272,7 +303,7 @@ class Strings private constructor(private val bn: Boolean) {
     val accountDeleted = t("অ্যাকাউন্ট মুছে ফেলা হয়েছে", "Account deleted")
     val passwordChanged = t("পাসওয়ার্ড বদলানো হয়েছে", "Password changed")
     val saved = t("সেভ হয়েছে", "Saved")
-    fun memberSince(d: String) = t("সদস্য: $d থেকে", "Member since $d")
+    fun memberSince(d: String) = f("সদস্য: {0} থেকে", "Member since {0}", d)
 
     fun cloudError(code: String, retryIn: Int): String = when (code) {
         "NO_INTERNET" -> t("ইন্টারনেট সংযোগ নেই", "No internet connection")
@@ -285,7 +316,7 @@ class Strings private constructor(private val bn: Boolean) {
         "CODE_EXPIRED" -> t("কোডের মেয়াদ শেষ — নতুন কোড নিন", "Code expired — ask for a new one")
         "TOO_MANY_TRIES" -> t("অনেকবার ভুল হয়েছে — নতুন কোড নিন", "Too many wrong tries — ask for a new code")
         "NO_CODE" -> t("নতুন কোড নিন", "Ask for a new code")
-        "TOO_SOON" -> t("${n(retryIn)} সেকেন্ড পর আবার চেষ্টা করুন", "Try again in ${retryIn}s")
+        "TOO_SOON" -> f("{0} সেকেন্ড পর আবার চেষ্টা করুন", "Try again in {0}s", retryIn)
         "LOCKED" -> t("অনেকবার ভুল পাসওয়ার্ড — কিছুক্ষণ পর চেষ্টা করুন", "Too many wrong passwords — try again later")
         "SIGNED_OUT" -> t("আবার লগইন করুন", "Please sign in again")
         "SAME_EMAIL" -> t("মূল ইমেইল ছাড়া অন্য একটি ইমেইল দিন", "Use a different email than your main one")
@@ -317,7 +348,7 @@ class Strings private constructor(private val bn: Boolean) {
     val unlock = t("আনলক", "Unlock")
     val unlockTitle = t("Ledgerly আনলক করুন", "Unlock Ledgerly")
     val wrongPin = t("ভুল হয়েছে", "That's not right")
-    fun lockWait(sec: Int) = t("${n(sec)} সেকেন্ড পর চেষ্টা করুন", "Try again in ${sec}s")
+    fun lockWait(sec: Int) = f("{0} সেকেন্ড পর চেষ্টা করুন", "Try again in {0}s", sec)
     val forgotPin = t("ভুলে গেছেন?", "Forgot it?")
     val forgotLockTitle = t("লক ফেরত আনুন", "Recover app lock")
     val forgotLockSignedIn = t("আপনার অ্যাকাউন্টের ইমেইলে একটি কোড পাঠানো হবে। কোড দিলে লক সরে যাবে, পরে নতুন লক সেট করতে পারবেন।", "We'll email a code to your account. Enter it to remove the lock, then set a new one.")
@@ -342,7 +373,7 @@ class Strings private constructor(private val bn: Boolean) {
     val unpin = t("পিন সরান", "Unpin")
     val toExpense = t("খরচে যোগ", "Add as expense")
     val noteSaved = t("কুইক নোটে সেভ হয়েছে", "Saved to quick notes")
-    fun notesCount(c: Int) = if (bn) "${n(c)}টি নোট" else if (c == 1) "1 note" else "$c notes"
+    fun notesCount(c: Int) = count(c, "{0}টি নোট", "1 note", "{0} notes")
     val autoConfirm = t("অটো কনফার্ম", "Auto-confirm")
     val autoConfirmDesc = t("চালু থাকলে টাকার কথা বুঝলেই খরচ নিজে থেকে সেভ হবে। বন্ধ থাকলে আগে দেখিয়ে নিশ্চিত করতে বলবে।", "When on, an amount said with a currency is saved right away. When off, you confirm first.")
     val confirmTitle = t("এগুলো যোগ করবো?", "Add these?")
@@ -379,10 +410,10 @@ class Strings private constructor(private val bn: Boolean) {
     val noResults = t("কিছু পাওয়া যায়নি", "No results")
     val yesterday = t("গতকাল", "Yesterday")
     val history = t("লেনদেনের ইতিহাস", "Transaction history")
-    fun selectedCount(c: Int) = if (bn) "${n(c)}টি নির্বাচিত" else "$c selected"
+    fun selectedCount(c: Int) = f("{0}টি নির্বাচিত", "{0} selected", c)
     val selectAll = t("সব নির্বাচন", "Select all")
-    fun deleteSelectedTitle(c: Int) = if (bn) "${n(c)}টি খরচ মুছবেন?" else "Delete $c expenses?"
-    fun deletedCount(c: Int) = if (bn) "${n(c)}টি খরচ মুছে ফেলা হয়েছে" else "$c expenses deleted"
+    fun deleteSelectedTitle(c: Int) = f("{0}টি খরচ মুছবেন?", "Delete {0} expenses?", c)
+    fun deletedCount(c: Int) = f("{0}টি খরচ মুছে ফেলা হয়েছে", "{0} expenses deleted", c)
     val longPressHint = t("একসাথে কয়েকটি মুছতে চেপে ধরে রাখুন", "Press and hold to select several")
 
     // ---------- v3.2: Rate Lock ----------
@@ -400,11 +431,25 @@ class Strings private constructor(private val bn: Boolean) {
     val approxRate = t("সেদিনের রেট পাওয়া যায়নি — কাছাকাছি দিনের রেট", "No rate saved that day — nearest day's rate")
     val currencyNoteConvert = t("সব খরচ এই মুদ্রায় রূপান্তর করে দেখানো হবে। আসল অঙ্ক ও মুদ্রা সবসময় সেভ থাকে।", "Everything is shown converted to this currency. Original amounts and currencies are always kept.")
     val ratesNone = t("রেট এখনো পাওয়া যায়নি", "No rates yet")
-    fun ratesSource(src: String) = t("রেটের উৎস: $src", "Rates: $src")
-    fun ratesUpdated(at: String) = t("আপডেট: $at", "Updated $at")
+    fun ratesSource(src: String) = f("রেটের উৎস: {0}", "Rates: {0}", src)
+    fun ratesUpdated(at: String) = f("আপডেট: {0}", "Updated {0}", at)
     val ratesOffline = t("অফলাইন — শেষ সেভ করা রেট", "Offline — last saved rates")
     val refreshRates = t("রেট রিফ্রেশ", "Refresh rates")
     val tapToConvert = t("অন্য মুদ্রায় দেখতে চাপুন", "Tap to see in other currencies")
+
+    // ---------- v3.3: drag-the-mic modes, language page, theme toggle ----------
+    val tagline = t("বলুন · হিসাব রাখুন · সঞ্চয় করুন", "Speak · Track · Save")
+    val dropHint = t("+ এ ছাড়লে শুধু লেনদেন · নোটে ছাড়লে শুধু নোট", "Drop on + for a transaction · on Notes for a note")
+    val onlyTransaction = t("শুধু লেনদেন", "Transaction only")
+    val onlyNote = t("শুধু নোট", "Note only")
+    val noAmountFailed = t("টাকার পরিমাণ বোঝা যায়নি — কিছু সেভ হয়নি", "Couldn't catch an amount — nothing saved")
+    val noteModeHint = t("যা বলবেন সবটাই নোটে যাবে", "Everything you say goes into a note")
+    val txModeHint = t("শুধু টাকার পরিমাণসহ খরচ সেভ হবে", "Only expenses with an amount are saved")
+    val appLanguage = t("অ্যাপের ভাষা", "App language")
+    val languagePageDesc = t("মেনু ও মেসেজের ভাষা বেছে নিন। ভয়েসের ভাষা আলাদাভাবে ভয়েস অংশে ঠিক করা যায়।", "Choose the language for menus and messages. Voice language is set separately under Voice.")
+    val darkMode = t("ডার্ক মোড", "Dark mode")
+    val lightMode = t("লাইট মোড", "Light mode")
+    val micDragTip = t("মাইক চেপে ধরে + (শুধু লেনদেন) বা নোটে (শুধু নোট) টেনে নিন", "Hold the mic, then drag it onto + (transaction only) or Notes (note only)")
 
     fun categoryName(c: Category): String = when (c) {
         Category.GROCERY -> t("বাজার-সদাই", "Groceries")

@@ -2,6 +2,12 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.outlined.Translate
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -293,7 +299,7 @@ fun SettingsScreen(a: Actions) {
     val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle(S.tabSettings)
+        ScreenTitle(S.tabSettings, trailing = { ThemeSwitch() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
             // profile / account
@@ -332,9 +338,20 @@ fun SettingsScreen(a: Actions) {
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
-            SectionLabel(S.language)
-            Segmented(listOf("বাংলা", "English"), if (isBn) 0 else 1) { Prefs.updateLang(if (it == 0) "bn" else "en") }
+            Spacer(Modifier.height(12.dp))
+            Panel(padding = 0.dp) {
+                Row(Modifier.fillMaxWidth().clickable { a.openLanguage() }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Translate, null, tint = P.accent, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(S.language, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                        Text(Tr.languages.firstOrNull { it.code == Prefs.lang }?.native ?: "English", style = MaterialTheme.typography.bodyMedium, color = P.muted, maxLines = 1)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.size(20.dp))
+                }
+            }
 
             Spacer(Modifier.height(20.dp))
             SectionLabel(S.colorTheme)
@@ -364,11 +381,6 @@ fun SettingsScreen(a: Actions) {
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
-            SectionLabel(S.appearance)
-            Segmented(listOf(S.themeSystem, S.themeLight, S.themeDark), when (Prefs.theme) { "light" -> 1; "dark" -> 2; else -> 0 }) {
-                Prefs.updateTheme(when (it) { 1 -> "light"; 2 -> "dark"; else -> "system" })
-            }
 
             Spacer(Modifier.height(20.dp))
             SectionLabel(S.voice)
@@ -392,6 +404,14 @@ fun SettingsScreen(a: Actions) {
                 if (Prefs.hasKey) {
                     Divider(16.dp)
                     SwitchRow(S.smartVoice, S.smartVoiceDesc, Prefs.smartVoice) { Prefs.updateSmartVoice(it) }
+                }
+                Divider(16.dp)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Mic, null, tint = P.accent, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(S.micDragTip, style = MaterialTheme.typography.bodyMedium, color = P.muted)
                 }
             }
 
@@ -570,5 +590,92 @@ fun SettingsScreen(a: Actions) {
     }
     if (confirmWipe) {
         ConfirmDialog(S.deleteAll, S.deleteAllBody, S.delete, onConfirm = { Store.clear() }, onDismiss = { confirmWipe = false })
+    }
+}
+
+
+/** Day/night switch for the top corner of Settings: the knob slides and turns from sun to moon. */
+@Composable
+fun ThemeSwitch() {
+    val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val dark = when (Prefs.theme) { "dark" -> true; "light" -> false; else -> sysDark }
+    val k by androidx.compose.animation.core.animateFloatAsState(
+        if (dark) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f), label = "night",
+    )
+    val dayTrack = androidx.compose.ui.graphics.Color(0xFFFFE9B8)
+    val nightTrack = androidx.compose.ui.graphics.Color(0xFF1B2342)
+    val track = androidx.compose.ui.graphics.lerp(dayTrack, nightTrack, k.coerceIn(0f, 1f))
+    Box(
+        Modifier.padding(end = 6.dp).size(width = 66.dp, height = 36.dp).clip(RoundedCornerShape(18.dp)).background(track)
+            .border(1.dp, P.line, RoundedCornerShape(18.dp))
+            .clickable(onClickLabel = if (dark) S.lightMode else S.darkMode) { Prefs.updateTheme(if (dark) "light" else "dark") }
+            .drawBehind {
+                // tiny stars fade in at night
+                val a = k.coerceIn(0f, 1f)
+                listOf(0.22f to 0.30f, 0.36f to 0.62f, 0.18f to 0.72f, 0.44f to 0.26f).forEach { (x, y) ->
+                    drawCircle(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f * a), radius = 1.3.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * x, size.height * y))
+                }
+            },
+    ) {
+        Box(
+            Modifier.padding(4.dp).size(28.dp)
+                .graphicsLayer { translationX = k * 30.dp.toPx(); rotationZ = k * 200f }
+                .clip(CircleShape)
+                .background(if (k < 0.5f) androidx.compose.ui.graphics.Color(0xFFFFB020) else androidx.compose.ui.graphics.Color(0xFFE8ECF8)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (k < 0.5f) Icons.Filled.LightMode else Icons.Filled.DarkMode, contentDescription = if (dark) S.darkMode else S.lightMode,
+                tint = if (k < 0.5f) androidx.compose.ui.graphics.Color.White else nightTrack, modifier = Modifier.size(17.dp),
+            )
+        }
+    }
+}
+
+/** App language page: every language with its own name; tapping switches the whole app at once. */
+@Composable
+fun LanguageScreen(a: Actions) {
+    Column(Modifier.fillMaxSize()) {
+        SubTopBar(S.appLanguage, a.back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Text(S.languagePageDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            Spacer(Modifier.height(14.dp))
+            Panel(padding = 0.dp) {
+                Tr.languages.forEachIndexed { i, l ->
+                    if (i > 0) Divider()
+                    val sel = Prefs.lang == l.code
+                    val bg by androidx.compose.animation.animateColorAsState(if (sel) P.accentSoft else androidx.compose.ui.graphics.Color.Transparent, label = "langbg")
+                    Row(
+                        Modifier.fillMaxWidth().background(bg).clickable { if (!sel) Prefs.updateLang(l.code) }.padding(horizontal = 16.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (sel) P.accent else P.bg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                when (l.code) { "bn" -> "বা"; "hi" -> "हि"; else -> l.code.uppercase() },
+                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                                color = if (sel) P.onAccent else P.muted,
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(l.native, style = MaterialTheme.typography.bodyLarge, color = P.text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                            if (l.english != l.native) Text(l.english, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            sel,
+                            enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.5f)) + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+                        ) {
+                            Box(Modifier.size(26.dp).clip(CircleShape).background(P.accent), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Check, null, tint = P.onAccent, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

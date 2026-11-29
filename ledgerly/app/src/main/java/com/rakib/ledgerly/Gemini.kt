@@ -204,7 +204,7 @@ object Gemini {
     }
 
     fun assistantSystem(today: LocalDate): String {
-        val lang = if (isBn) "Bangla (বাংলা)" else "English"
+        val lang = when (Prefs.lang) { "bn" -> "Bangla (বাংলা)"; "hi" -> "Hindi (हिन्दी)"; "es" -> "Spanish (Español)"; "id" -> "Indonesian (Bahasa Indonesia)"; else -> "English" }
         return """
             You are the personal finance assistant inside Ledgerly, an expense tracker. Answer questions about the user's spending
             using ONLY the ledger below. Periods follow the calendar: a month is the 1st to its last day, a year is Jan 1 to Dec 31.
