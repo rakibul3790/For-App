@@ -8,7 +8,7 @@ package com.rakib.ledgerly
  *   "lunch 120, rickshaw 40 taka"      -> lunch 120, rickshaw 40
  *   "এক কেজি চাল আশি টাকা"             -> এক কেজি চাল 80   (quantities stay in the name)
  */
-/** [currency] is an ISO code when a specific currency was named ("dollar" → USD), null for the home currency. */
+/** [currency]: ISO code when a currency was named ("dollar" → USD), "TAKA" for টাকা/taka/tk, null when none was said. */
 data class ParsedItem(val item: String, val amount: Double, val category: Category, val currency: String? = null)
 
 object ExpenseParser {
@@ -104,6 +104,8 @@ object ExpenseParser {
             "GBP" to listOf("£", "pound", "pounds", "পাউন্ড"),
             "SAR" to listOf("riyal", "রিয়াল", "sar"),
             "AED" to listOf("dirham", "দিরহাম", "aed"),
+            // generic "taka": BDT (or INR for an Indian user) — decided when saving, see takaCurrency()
+            "TAKA" to listOf("টাকা", "টাকার", "টাকায়", "টাকাই", "taka", "takar", "tk", "tk.", "taka.", "টা."),
         )
         val out = HashMap<String, String>()
         m.forEach { (code, words) -> words.forEach { out[normalize(it).lowercase()] = code } }
@@ -378,4 +380,11 @@ object ExpenseParser {
         val note = leftover.map { it.trim().trim(',', '.').trim() }.filter { it.isNotBlank() && it.any { c -> c.isLetterOrDigit() } }.joinToString("\n")
         return VoiceParse(items, note)
     }
+}
+
+/** What a spoken/typed currency means when saving: TAKA → BDT (INR if the app is set to INR); none → the app's currency. */
+fun resolveCurrency(code: String?): String = when (code) {
+    null -> Prefs.currencyCode
+    "TAKA" -> if (Prefs.currencyCode == "INR") "INR" else "BDT"
+    else -> code
 }

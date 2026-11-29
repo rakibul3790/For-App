@@ -151,7 +151,8 @@ object Gemini {
             if (amount.isNaN() || amount <= 0) continue
             val name = it.optString("item").trim()
             val cat = Category.of(it.optString("category")).let { c -> if (c == Category.OTHER) ExpenseParser.categorize(name) else c }
-            val cur = it.optString("currency").trim().uppercase().takeIf { c -> c.length == 3 && c != "HOM" && Currencies.byCode(c) != null }
+            val raw = it.optString("currency").trim().uppercase()
+            val cur = if (raw == "HOME") "TAKA" else raw.takeIf { c -> c.length == 3 && Currencies.byCode(c) != null }
             list.add(ParsedItem(name, amount, cat, cur))
         }
         return VoiceResult(o.optString("transcript"), list, o.optString("note").trim())

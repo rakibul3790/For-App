@@ -203,7 +203,7 @@ fun VoiceConfirmSheet(items0: List<ParsedItem>, note0: String, onSave: (List<Par
                                 Text(p.item.ifBlank { S.categoryName(p.category) }, style = MaterialTheme.typography.bodyLarge, color = P.text)
                                 Text(S.categoryName(p.category), style = MaterialTheme.typography.bodyMedium, color = P.muted)
                             }
-                            Text(money(p.amount), style = MaterialTheme.typography.titleMedium, color = P.text)
+                            Text(moneyIn(p.amount, resolveCurrency(p.currency)), style = MaterialTheme.typography.titleMedium, color = P.text)
                             IconButton(onClick = { items.removeAt(i) }) { Icon(Icons.Filled.Close, S.remove, tint = P.muted, modifier = Modifier.size(18.dp)) }
                         }
                     }

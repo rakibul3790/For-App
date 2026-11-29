@@ -222,7 +222,7 @@ fun App(showIntro: Boolean = false) {
         val base = millisOf(date)
         val lock = Fx.lockKey()
         val list = items.mapIndexed { i, p ->
-            Expense(Store.newId(), p.item, p.amount, p.category.key, base + i, currency = p.currency ?: Prefs.currencyCode, rateDate = lock)
+            Expense(Store.newId(), p.item, p.amount, p.category.key, base + i, currency = resolveCurrency(p.currency), rateDate = lock)
         }
         Store.addAll(list)
         val summary = list.joinToString(" · ") { (it.item.ifBlank { S.categoryName(Category.of(it.category)) }) + " " + moneyIn(it.amount, it.currency) }
@@ -666,7 +666,7 @@ private fun VoiceDialog(phase: VoicePhase, level: Float, heard: String, partial:
                                 ) {
                                     Icon(p.category.icon(), null, tint = p.category.color(), modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text((p.item.ifBlank { S.categoryName(p.category) }) + " · " + money(p.amount), style = MaterialTheme.typography.labelMedium, color = P.text)
+                                    Text((p.item.ifBlank { S.categoryName(p.category) }) + " · " + moneyIn(p.amount, resolveCurrency(p.currency)), style = MaterialTheme.typography.labelMedium, color = P.text)
                                 }
                             }
                         }
