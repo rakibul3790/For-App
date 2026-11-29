@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
@@ -175,7 +177,13 @@ fun ExpenseRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(money(e.amount), style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.SemiBold)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(money(e.shown), style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.SemiBold)
+            if (e.currency != Prefs.currencyCode) {
+                // the original amount, as spent
+                Text((if (Fx.approximate(e)) "≈ " else "") + moneyIn(e.amount, e.currency), style = MaterialTheme.typography.labelMedium, color = P.muted)
+            }
+        }
     }
 }
 
@@ -306,6 +314,8 @@ fun ExpenseEditor(
     var amount by remember { mutableStateOf(initial?.let { plainAmount(it.amount) } ?: "") }
     var cat by remember { mutableStateOf(initial?.let { Category.of(it.category) } ?: ExpenseParser.categorize(prefillItem)) }
     var catTouched by remember { mutableStateOf(initial != null) }
+    var currency by remember { mutableStateOf(initial?.currency ?: Prefs.currencyCode) }
+    var pickCurrency by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(initial?.date ?: defaultDate) }
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var error by remember { mutableStateOf(false) }
@@ -331,7 +341,17 @@ fun ExpenseEditor(
                 value = amount,
                 onValueChange = { v -> amount = ExpenseParser.normalize(v).filter { it.isDigit() || it == '.' }; error = false },
                 label = { Text(S.amount) },
-                prefix = { Text(Prefs.currency + " ") },
+                prefix = { Text((Currencies.byCode(currency)?.symbol ?: "$currency ").let { if (it.endsWith(" ")) it else "$it " }) },
+                trailingIcon = {
+                    Row(
+                        Modifier.padding(end = 8.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft).clickable { pickCurrency = true }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Currencies.byCode(currency)?.let { Text(it.flag, fontSize = 14.sp); Spacer(Modifier.width(4.dp)) }
+                        Text(currency, style = MaterialTheme.typography.labelLarge, color = P.accent)
+                    }
+                },
                 singleLine = true,
                 isError = error,
                 supportingText = { if (error) Text(S.amountRequired) },
@@ -403,6 +423,9 @@ fun ExpenseEditor(
                             category = cat.key,
                             time = time,
                             note = note.trim(),
+                            currency = currency,
+                            // a new expense locks today's rate table; an edited one keeps its original lock
+                            rateDate = if (initial == null) Fx.lockKey() else initial.rateDate,
                         )
                     )
                 },
@@ -428,6 +451,8 @@ fun ExpenseEditor(
             dismissButton = { TextButton(onClick = { pickDate = false }) { Text(S.cancel) } },
         ) { DatePicker(state = state) }
     }
+
+    if (pickCurrency) CurrencyPickerSheet(onDismiss = { pickCurrency = false }, selectedCode = currency, onPick = { currency = it.code })
 
     if (confirmDelete && initial != null) {
         ConfirmDialog(S.deleteConfirmTitle, S.deleteConfirmBody, S.delete, onConfirm = { onDelete(initial) }, onDismiss = { confirmDelete = false })
@@ -510,41 +535,45 @@ fun AppSnackbarHost(state: SnackbarHostState) {
 
 /* ---------------------------------------------------------------- currency picker */
 
+/**
+ * Searchable currency list with flags. Default: changes the app's display currency.
+ * With [onPick] it just returns the choice (e.g. the currency of one expense).
+ */
 @Composable
-fun CurrencyPickerSheet(onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+fun CurrencyPickerSheet(onDismiss: () -> Unit, selectedCode: String = Prefs.currencyCode, onPick: ((Currency) -> Unit)? = null) {
     var q by remember { mutableStateOf("") }
     val list = Currencies.search(q)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = P.bg) {
+    AppSheet(onDismiss = onDismiss) { ctl ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
             Text(S.chooseCurrency, style = MaterialTheme.typography.titleLarge, color = P.text)
-            Text(S.currencyNote, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            Text(S.currencyNoteConvert, style = MaterialTheme.typography.bodyMedium, color = P.muted)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = q, onValueChange = { q = it }, singleLine = true,
                 placeholder = { Text(S.searchCurrency) },
                 leadingIcon = { Icon(Icons.Outlined.Search, null, tint = P.muted) },
-                shape = RoundedCornerShape(14.dp), colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp), colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
         }
-        if (list.isEmpty()) {
-            Text(S.noResults, color = P.muted, modifier = Modifier.padding(24.dp))
-        }
+        if (list.isEmpty()) Text(S.noResults, color = P.muted, modifier = Modifier.padding(24.dp))
         androidx.compose.foundation.lazy.LazyColumn(
-            Modifier.fillMaxWidth().imePadding(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 10.dp, end = 10.dp, bottom = 30.dp),
+            Modifier.fillMaxWidth().weight(1f).imePadding(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 10.dp, end = 10.dp, bottom = 40.dp),
         ) {
             items(list.size) { i ->
                 val c = list[i]
-                val sel = c.code == Prefs.currencyCode
+                val sel = c.code == selectedCode
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (sel) P.accentSoft else Color.Transparent)
-                        .clickable { Prefs.updateCurrency(c.symbol, c.code); onDismiss() }
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (sel) P.accentSoft else Color.Transparent)
+                        .clickable {
+                            if (onPick != null) onPick(c) else Prefs.updateCurrency(c.symbol, c.code)
+                            ctl.close()
+                        }
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(c.flag, fontSize = 28.sp)
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(P.card), contentAlignment = Alignment.Center) { Text(c.flag, fontSize = 24.sp) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(c.country, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -552,10 +581,73 @@ fun CurrencyPickerSheet(onDismiss: () -> Unit) {
                     }
                     Text(
                         c.symbol.trim(), style = MaterialTheme.typography.titleMedium, color = if (sel) P.accent else P.text,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) P.card else P.line.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (sel) P.card else P.line.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
         }
+    }
+}
+
+/** "What is this amount in other currencies?" — uses the latest rates and says where they came from. */
+@Composable
+fun ConversionPreviewSheet(amount: Double, label: String, onDismiss: () -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(Unit) { Fx.refresh() }
+    val from = Prefs.currencyCode
+    val codes = (listOf("USD", "EUR", "GBP", "INR", "AED", "SAR", "MYR", "SGD", "CNY", "JPY", "CAD", "AUD", "BDT", "PKR", "NPR").filter { it != from })
+    AppSheet(onDismiss = onDismiss) { _ ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            Text(money(amount), style = MaterialTheme.typography.headlineLarge, color = P.text)
+            Spacer(Modifier.height(6.dp))
+            RateSourceLine { scope.launch { Fx.refresh(force = true) } }
+            Spacer(Modifier.height(12.dp))
+        }
+        androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, bottom = 40.dp),
+        ) {
+            items(codes.size) { i ->
+                val code = codes[i]
+                val c = Currencies.byCode(code) ?: return@items
+                val v = Fx.convertLatest(amount, from, code)
+                val r = Fx.rate(Fx.latest, from, code)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(P.card), contentAlignment = Alignment.Center) { Text(c.flag, fontSize = 22.sp) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (r != null) "1 $from = ${rateText(r)} $code" else S.ratesNone, style = MaterialTheme.typography.labelMedium, color = P.muted)
+                    }
+                    Text(if (v != null) moneyIn(v, code) else "—", style = MaterialTheme.typography.titleMedium, color = P.text)
+                }
+            }
+        }
+    }
+}
+
+fun rateText(r: Double): String {
+    val pattern = when { r >= 100 -> "#,##0.##"; r >= 1 -> "#,##0.####"; else -> "0.######" }
+    return java.text.DecimalFormat(pattern, java.text.DecimalFormatSymbols(java.util.Locale.US)).format(r)
+}
+
+/** "Rates: ExchangeRate-API · updated 30 Nov, 8:00 AM" (+ offline note), with a refresh button. */
+@Composable
+fun RateSourceLine(onRefresh: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(S.ratesSource(Fx.SOURCE), style = MaterialTheme.typography.labelMedium, color = P.muted)
+            Text(
+                (if (Fx.offline || Fx.latest == null) S.ratesOffline + " · " else "") + S.ratesUpdated(Fx.updatedLabel(Fx.latest)),
+                style = MaterialTheme.typography.labelMedium, color = if (Fx.offline) P.danger else P.text,
+            )
+        }
+        if (Fx.fetching) androidx.compose.material3.CircularProgressIndicator(color = P.accent, strokeWidth = 2.dp, modifier = Modifier.padding(12.dp).size(18.dp))
+        else IconButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, S.refreshRates, tint = P.accent, modifier = Modifier.size(20.dp)) }
     }
 }

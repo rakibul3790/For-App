@@ -127,11 +127,12 @@ object Gemini {
 
     private val extractionRules = """
         You read a short voice note (or text). The speaker may use Bangla, English, Hindi, Urdu, Arabic or any language, often mixed.
-        Return ONLY JSON: {"transcript": "<what was said, in its original script>", "items": [{"item": "<short name>", "amount": <number>, "category": "<one of: $categoryKeys>"}], "note": "<everything else>"}
+        Return ONLY JSON: {"transcript": "<what was said, in its original script>", "items": [{"item": "<short name>", "amount": <number>, "currency": "<ISO code or HOME>", "category": "<one of: $categoryKeys>"}], "note": "<everything else>"}
         Rules:
         - An expense counts ONLY when a currency word is said with the amount: taka/টাকা/tk/৳/BDT, dollar/ডলার/USD/$, rupee/রুপি/₹/INR, euro, pound, riyal, dirham… A number said without a currency is NOT an expense.
         - "item": short and natural, in the language the speaker used (keep Bangla in Bangla script). Keep quantities ("২ কেজি চাল").
         - "amount": a plain number. Convert number words: "তিরিশ"=30, "দেড়শো"=150, "আড়াই হাজার"=2500, "সাড়ে তিনশো"=350, "two fifty"=250.
+        - "currency": the ISO 4217 code when a specific currency is named (dollar/USD/$ -> USD, rupee/₹ -> INR, euro -> EUR, pound -> GBP, riyal -> SAR, dirham -> AED, ৳/BDT -> BDT). Use "HOME" for a generic word like টাকা/taka/tk.
         - Several expenses in one sentence -> several items.
         - "note": every part that is not an expense (reminders, lists, numbers without currency), in the original words and script. Empty string if nothing is left.
         - Category: grocery (raw food & household supplies), food (ready food, snacks, drinks, restaurants), transport, bills (utilities, rent, subscriptions), mobile (recharge, data), health, shopping (clothes, gadgets), education, home (furniture, repairs), entertainment (fun, travel), gifts (gifts, charity, lending), other.
@@ -150,7 +151,8 @@ object Gemini {
             if (amount.isNaN() || amount <= 0) continue
             val name = it.optString("item").trim()
             val cat = Category.of(it.optString("category")).let { c -> if (c == Category.OTHER) ExpenseParser.categorize(name) else c }
-            list.add(ParsedItem(name, amount, cat))
+            val cur = it.optString("currency").trim().uppercase().takeIf { c -> c.length == 3 && c != "HOM" && Currencies.byCode(c) != null }
+            list.add(ParsedItem(name, amount, cat, cur))
         }
         return VoiceResult(o.optString("transcript"), list, o.optString("note").trim())
     }
@@ -176,7 +178,8 @@ object Gemini {
         val all = Store.expenses.sortedBy { it.time }
         val sb = StringBuilder()
         sb.append("Today: ").append(today).append(" (").append(today.dayOfWeek).append(")\n")
-        sb.append("Currency symbol: ").append(Prefs.currency).append("\n")
+        sb.append("Display currency: ").append(Prefs.currencyCode).append(" (").append(Prefs.currency.trim()).append("). All totals below are already converted to it")
+            .append(if (Prefs.rateLock) " using each expense's own locked daily rate" else " using today's rate").append(".\n")
         sb.append("Total records: ").append(all.size).append("\n\n")
 
         sb.append("MONTH TOTALS (exact):\n")
@@ -193,7 +196,8 @@ object Gemini {
         sb.append("\nRECORDS (date,time,item,category,amount)").append(if (recent.size < all.size) " — most recent ${recent.size} only" else "").append(":\n")
         for (e in recent) {
             sb.append(e.date).append(',').append(String.format(java.util.Locale.US, "%02d:%02d", e.clock.hour, e.clock.minute)).append(',')
-                .append(e.item.replace(',', ' ')).append(',').append(e.category).append(',').append(plainAmount(e.amount)).append('\n')
+                .append(e.item.replace(',', ' ')).append(',').append(e.category).append(',').append(plainAmount(e.shown)).append(" ").append(Prefs.currencyCode)
+                .append(if (e.currency != Prefs.currencyCode) " (spent ${plainAmount(e.amount)} ${e.currency})" else "").append('\n')
         }
         return sb.toString()
     }

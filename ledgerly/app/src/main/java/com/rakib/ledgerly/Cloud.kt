@@ -142,9 +142,10 @@ object Cloud {
                 val since = Prefs.lastSync
                 val started = System.currentTimeMillis()
                 val from = if (since == 0L) 0L else since - 60_000
-                val r = call("sync", JSONObject().put("entries", Store.changesSince(from)).put("notes", Notes.changesSince(from)), authed = true)
+                val r = call("sync", JSONObject().put("entries", Store.changesSince(from)).put("notes", Notes.changesSince(from)).put("rates", Fx.allJson()), authed = true)
                 Store.applyRemote(r.optJSONArray("entries") ?: JSONArray())
                 r.optJSONArray("notes")?.let { Notes.applyRemote(it) }
+                r.optJSONArray("rates")?.let { Fx.applyRemote(it) }
                 Prefs.updateLastSync(started)
                 syncError = null
                 true

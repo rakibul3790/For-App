@@ -41,6 +41,10 @@ data class Expense(
     val note: String = "",
     /** Last time this entry was created or edited (for cloud sync: newest wins). */
     val updated: Long = time,
+    /** Currency the amount was spent in (ISO code). The amount itself is never converted in storage. */
+    val currency: String = "BDT",
+    /** Date key (yyyy-MM-dd) of the exchange-rate table locked when this was saved; "" if none was available. */
+    val rateDate: String = "",
 ) {
     val date: LocalDate get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
     val clock: LocalTime get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalTime()
@@ -69,7 +73,11 @@ enum class Category(val key: String) {
 fun millisOf(date: LocalDate, time: LocalTime = LocalTime.now()): Long =
     LocalDateTime.of(date, time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-fun List<Expense>.total(): Double = sumOf { it.amount }
+/** Sum in the display currency. Each entry is converted on its own (Rate Lock: at its own day's rate). */
+fun List<Expense>.total(): Double = sumOf { Fx.convert(it) }
+
+/** The entry's amount shown in the display currency. */
+val Expense.shown: Double get() = Fx.convert(this)
 
 /* ---------------------------------------------------------------- storage */
 
@@ -102,6 +110,8 @@ object Store {
         time = o.getLong("time"),
         note = o.optString("note"),
         updated = o.optLong("updated", o.getLong("time")),
+        currency = o.optString("currency").ifBlank { Prefs.currencyCode },
+        rateDate = o.optString("rateDate"),
     )
 
     private fun load() {
@@ -132,6 +142,7 @@ object Store {
     private fun toJson(e: Expense): JSONObject = JSONObject()
         .put("id", e.id).put("item", e.item).put("amount", e.amount).put("category", e.category)
         .put("time", e.time).put("note", e.note).put("updated", e.updated)
+        .put("currency", e.currency).put("rateDate", e.rateDate)
 
     private fun save(notify: Boolean = true) {
         val arr = JSONArray()
@@ -216,6 +227,7 @@ object Store {
                     local[id] = Expense(
                         id, o.optString("item"), o.optDouble("amount", 0.0), Category.of(o.optString("category")).key,
                         o.optLong("time"), o.optString("note"), upd,
+                        o.optString("currency").ifBlank { Prefs.currencyCode }, o.optString("rateDate"),
                     )
                     tombstones.remove(id)
                     changed = true
@@ -239,7 +251,7 @@ object Store {
         if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
     fun toCsv(): String {
-        val sb = StringBuilder("id,date,time,item,category,amount,note\n")
+        val sb = StringBuilder("id,date,time,item,category,amount,note,currency\n")
         for (e in expenses.sortedBy { it.time }) {
             val t = e.clock
             sb.append(e.id).append(',')
@@ -248,7 +260,8 @@ object Store {
                 .append(csvCell(e.item)).append(',')
                 .append(e.category).append(',')
                 .append(java.math.BigDecimal.valueOf(e.amount).stripTrailingZeros().toPlainString()).append(',')
-                .append(csvCell(e.note)).append('\n')
+                .append(csvCell(e.note)).append(',')
+                .append(e.currency).append('\n')
         }
         return sb.toString()
     }
@@ -293,7 +306,8 @@ object Store {
                 val id = r[0].trim().toLongOrNull() ?: newId()
                 if (id in existing) continue
                 val amount = r[5].trim().toDoubleOrNull() ?: continue
-                added.add(Expense(id, r[3], amount, Category.of(r[4]).key, millisOf(date, time), r.getOrElse(6) { "" }, now))
+                val cur = r.getOrElse(7) { "" }.trim().uppercase().ifBlank { Prefs.currencyCode }
+                added.add(Expense(id, r[3], amount, Category.of(r[4]).key, millisOf(date, time), r.getOrElse(6) { "" }, now, cur, ""))
                 existing.add(id)
                 tombstones.remove(id)
             } catch (_: Exception) {}
@@ -322,7 +336,7 @@ fun seedDemoData() {
     samples.forEachIndexed { i, day ->
         val d = today.minusDays((i + 1).toLong())
         day.forEachIndexed { j, (name, amt, cat) ->
-            list.add(Expense(Store.newId(), name, amt, cat, millisOf(d, LocalTime.of(9 + j * 3, 15 + j * 7)), "Demo"))
+            list.add(Expense(Store.newId(), name, amt, cat, millisOf(d, LocalTime.of(9 + j * 3, 15 + j * 7)), "Demo", currency = "BDT"))
         }
     }
     Store.addAll(list)
@@ -436,6 +450,8 @@ object Prefs {
         private set
     var workingModel by mutableStateOf("")
         private set
+    var rateLock by mutableStateOf(false)
+        private set
     var palette by mutableStateOf("gold")
         private set
     var currencyCode by mutableStateOf("BDT")
@@ -475,6 +491,7 @@ object Prefs {
         workingModel = sp.getString("model", "") ?: ""
         chartType = sp.getString("chartType", "bar") ?: "bar"
         palette = sp.getString("palette", "gold") ?: "gold"
+        rateLock = sp.getBoolean("rateLock", false)
         currencyCode = sp.getString("currencyCode", null) ?: Currencies.codeForSymbol(currency)
         apiKey = sp.getString("key", null)?.let { KeyCipher.decrypt(it) } ?: ""
         token = sp.getString("token", null)?.let { KeyCipher.decrypt(it) } ?: ""
@@ -493,6 +510,7 @@ object Prefs {
         currency = symbol; currencyCode = code
         sp.edit().putString("currency", symbol).putString("currencyCode", code).apply()
     }
+    fun updateRateLock(v: Boolean) { rateLock = v; sp.edit().putBoolean("rateLock", v).apply() }
     fun updatePalette(v: String) { palette = v; sp.edit().putString("palette", v).apply() }
     var demoSeeded: Boolean
         get() = sp.getBoolean("demoSeeded3", false)

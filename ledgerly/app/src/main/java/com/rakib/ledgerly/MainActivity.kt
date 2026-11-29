@@ -120,6 +120,7 @@ class MainActivity : FragmentActivity() {
         Prefs.init(applicationContext)
         Store.init(applicationContext)
         Notes.init(applicationContext)
+        Fx.init(applicationContext)
         if (!Prefs.demoSeeded) { seedDemoData(); Prefs.demoSeeded = true }
         Cloud.start()
         val coldStart = savedInstanceState == null
@@ -155,6 +156,7 @@ sealed interface Route {
     data object Account : Route
     data object Privacy : Route
     data object Assistant : Route
+    data object FxHistory : Route
 }
 
 data class EditorRequest(val initial: Expense?, val date: LocalDate, val prefill: String = "")
@@ -173,6 +175,7 @@ class Actions(
     val openAssistant: () -> Unit,
     val openNotes: () -> Unit,
     val openReports: () -> Unit,
+    val openFxHistory: () -> Unit,
     val back: () -> Unit,
     val toast: (String) -> Unit,
     val toastUndo: (String, () -> Unit) -> Unit,
@@ -202,6 +205,14 @@ fun App(showIntro: Boolean = false) {
     var editor by remember { mutableStateOf<EditorRequest?>(null) }
 
     var intro by remember { mutableStateOf(showIntro) }
+    // exchange rates: refreshed at most once a day (cached 24 h), and again when the app comes back
+    LaunchedEffect(Unit) { Fx.refresh() }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch { Fx.refresh() } }
+        lifecycle.lifecycle.addObserver(obs)
+        onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
     var voiceDate by remember { mutableStateOf(today) }
     var pending by remember { mutableStateOf<Pair<List<ParsedItem>, String>?>(null) }
 
@@ -209,9 +220,12 @@ fun App(showIntro: Boolean = false) {
 
     fun saveParsed(items: List<ParsedItem>, date: LocalDate) {
         val base = millisOf(date)
-        val list = items.mapIndexed { i, p -> Expense(Store.newId(), p.item, p.amount, p.category.key, base + i) }
+        val lock = Fx.lockKey()
+        val list = items.mapIndexed { i, p ->
+            Expense(Store.newId(), p.item, p.amount, p.category.key, base + i, currency = p.currency ?: Prefs.currencyCode, rateDate = lock)
+        }
         Store.addAll(list)
-        val summary = list.joinToString(" · ") { (it.item.ifBlank { S.categoryName(Category.of(it.category)) }) + " " + money(it.amount) }
+        val summary = list.joinToString(" · ") { (it.item.ifBlank { S.categoryName(Category.of(it.category)) }) + " " + moneyIn(it.amount, it.currency) }
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             val r = snackbar.showSnackbar(S.addedItems(list.size) + "\n" + summary, actionLabel = S.undo, duration = SnackbarDuration.Long)
@@ -385,6 +399,7 @@ fun App(showIntro: Boolean = false) {
         openAssistant = { stack.add(Route.Assistant) },
         openNotes = { stack.clear(); tab = Tab.NOTES },
         openReports = { stack.clear(); tab = Tab.REPORTS },
+        openFxHistory = { stack.add(Route.FxHistory) },
         back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) },
         toast = { toast(it) },
         toastUndo = { msg, undo ->
@@ -444,6 +459,7 @@ fun App(showIntro: Boolean = false) {
                     is Route.DayView -> DayScreen(top.date, today, actions)
                     Route.Account -> AccountScreen(actions)
                     Route.Privacy -> PrivacyScreen(actions)
+                    Route.FxHistory -> ConversionHistoryScreen(actions)
                     Route.Assistant -> Column(Modifier.fillMaxSize()) { SubTopBar(S.assistantTitle, actions.back); Box(Modifier.weight(1f)) { AssistantScreen(today, actions, showTitle = false) } }
                     null -> when (sc.tab) {
                         Tab.TODAY -> TodayScreen(today, actions)

@@ -380,6 +380,27 @@ class Strings private constructor(private val bn: Boolean) {
     fun deletedCount(c: Int) = if (bn) "${n(c)}টি খরচ মুছে ফেলা হয়েছে" else "$c expenses deleted"
     val longPressHint = t("একসাথে কয়েকটি মুছতে চেপে ধরে রাখুন", "Press and hold to select several")
 
+    // ---------- v3.2: Rate Lock ----------
+    val rateLock = t("রেট লক", "Rate Lock")
+    val rateLockDesc = t("চালু থাকলে প্রতিটি খরচ যেদিন সেভ হয়েছে সেদিনের এক্সচেঞ্জ রেটে রূপান্তর হবে, আর মোট হবে সেগুলোর যোগফল। বন্ধ থাকলে সবকিছু আজকের রেটে রূপান্তর হয়।", "When on, each expense is converted at the exchange rate of the day it was saved, and totals add those up. When off, everything uses today's rate.")
+    val conversion = t("মুদ্রা রূপান্তর", "Currency conversion")
+    val conversionHistory = t("রূপান্তরের ইতিহাস", "Conversion History")
+    val conversionHistoryDesc = t("অন্য মুদ্রায় করা খরচ, লক করা রেট ও রূপান্তরিত অঙ্ক", "Foreign-currency expenses, their locked rates and converted amounts")
+    val noConversions = t("অন্য কোনো মুদ্রায় খরচ নেই", "No expenses in other currencies")
+    val noConversionsHint = t("ভয়েসে \"৫ ডলার\" বললে বা খরচ যোগ করার সময় মুদ্রা বদলালে এখানে দেখাবে", "Say \"5 dollars\" or change the currency when adding an expense, and it shows here")
+    val original = t("আসল", "Original")
+    val lockedRate = t("লক করা রেট", "Locked rate")
+    val todayRate = t("আজকের রেট", "Today's rate")
+    val converted = t("রূপান্তরিত", "Converted")
+    val approxRate = t("সেদিনের রেট পাওয়া যায়নি — কাছাকাছি দিনের রেট", "No rate saved that day — nearest day's rate")
+    val currencyNoteConvert = t("সব খরচ এই মুদ্রায় রূপান্তর করে দেখানো হবে। আসল অঙ্ক ও মুদ্রা সবসময় সেভ থাকে।", "Everything is shown converted to this currency. Original amounts and currencies are always kept.")
+    val ratesNone = t("রেট এখনো পাওয়া যায়নি", "No rates yet")
+    fun ratesSource(src: String) = t("রেটের উৎস: $src", "Rates: $src")
+    fun ratesUpdated(at: String) = t("আপডেট: $at", "Updated $at")
+    val ratesOffline = t("অফলাইন — শেষ সেভ করা রেট", "Offline — last saved rates")
+    val refreshRates = t("রেট রিফ্রেশ", "Refresh rates")
+    val tapToConvert = t("অন্য মুদ্রায় দেখতে চাপুন", "Tap to see in other currencies")
+
     fun categoryName(c: Category): String = when (c) {
         Category.GROCERY -> t("বাজার-সদাই", "Groceries")
         Category.FOOD -> t("খাবার ও নাস্তা", "Food & snacks")

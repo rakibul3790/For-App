@@ -8,7 +8,8 @@ package com.rakib.ledgerly
  *   "lunch 120, rickshaw 40 taka"      -> lunch 120, rickshaw 40
  *   "এক কেজি চাল আশি টাকা"             -> এক কেজি চাল 80   (quantities stay in the name)
  */
-data class ParsedItem(val item: String, val amount: Double, val category: Category)
+/** [currency] is an ISO code when a specific currency was named ("dollar" → USD), null for the home currency. */
+data class ParsedItem(val item: String, val amount: Double, val category: Category, val currency: String? = null)
 
 object ExpenseParser {
 
@@ -93,6 +94,22 @@ object ExpenseParser {
             "bucks", "buck", "rupiya", "rupaiya", "rupees.", "taka.", "tk.", "sar", "aed", "usd.", "bdt.",
         ).map { normalize(it) }.toSet()
     }
+    /** Words that name one specific currency. Generic "টাকা/taka/tk" means the user's own currency (null). */
+    private val currencyCodes: Map<String, String> by lazy {
+        val m = mapOf(
+            "USD" to listOf("$", "dollar", "dollars", "usd", "usd.", "ডলার", "ডলারের", "ইউএসডি", "bucks", "buck"),
+            "BDT" to listOf("৳", "bdt", "bdt.", "বিডিটি"),
+            "INR" to listOf("₹", "inr", "rupee", "rupees", "rupees.", "রুপি", "রুপির", "রুপিয়া", "rupiya", "rupaiya"),
+            "EUR" to listOf("€", "euro", "euros", "ইউরো"),
+            "GBP" to listOf("£", "pound", "pounds", "পাউন্ড"),
+            "SAR" to listOf("riyal", "রিয়াল", "sar"),
+            "AED" to listOf("dirham", "দিরহাম", "aed"),
+        )
+        val out = HashMap<String, String>()
+        m.forEach { (code, words) -> words.forEach { out[normalize(it).lowercase()] = code } }
+        out
+    }
+
     /** After an amount, these words mean the item name follows ("৫০ টাকার চিপস", "50 on chips"). */
     private val itemFollows by lazy { setOf("টাকার", "takar", "ডলারের", "রুপির", "on", "for", "of", "worth").map { normalize(it) }.toSet() }
 
@@ -231,10 +248,10 @@ object ExpenseParser {
 
     private sealed interface El
     private data class Word(val w: String, val filler: Boolean = false) : El
-    private data class Amount(val v: Double, val itemAfter: Boolean, val currency: Boolean, val raw: String) : El
+    private data class Amount(val v: Double, val itemAfter: Boolean, val currency: Boolean, val raw: String, val code: String? = null) : El
     private data object Sep : El
 
-    private class Draft(var words: MutableList<String>, val amount: Double, var itemAfter: Boolean)
+    private class Draft(var words: MutableList<String>, val amount: Double, var itemAfter: Boolean, val code: String? = null)
 
     /** Result of reading spoken text: expenses (said with a currency) and everything else as a note. */
     data class VoiceParse(val items: List<ParsedItem>, val note: String)
@@ -265,6 +282,7 @@ object ExpenseParser {
         val els = ArrayList<El>()
         var i = 0
         var currencyBefore = false
+        var codeBefore: String? = null
         while (i < tokens.size) {
             val t = tokens[i]
             when {
@@ -283,21 +301,24 @@ object ExpenseParser {
                         var j = end
                         var after = false
                         var currency = currencyBefore
+                        var code = codeBefore
                         if (next != null && next in currencyWords) {
                             after = next in itemFollows
                             currency = true
+                            code = currencyCodes[next]
                             j++
                         }
                         val n2 = tokens.getOrNull(j)
                         if (!after && n2 != null && n2 in itemFollows) { after = true; j++ }
-                        els.add(Amount(v, after, currency, rawTokens.subList(i, j).joinToString(" ")))
-                        currencyBefore = false
+                        els.add(Amount(v, after, currency, rawTokens.subList(i, j).joinToString(" "), code))
+                        currencyBefore = false; codeBefore = null
                         i = j
                     }
                 }
                 t in currencyWords -> {
                     // A currency sign before the number: "৳ 50", "tk 50", "USD 20"
                     currencyBefore = true
+                    codeBefore = currencyCodes[t]
                     i++
                 }
                 t in fillerWords || t in itemFollows -> { els.add(Word(rawTokens[i], filler = true)); i++ }
@@ -334,7 +355,7 @@ object ExpenseParser {
                         leftover.add(buf.subList(0, cut).joinToString(" ") { it.w })
                         ws = names(buf.subList(cut, buf.size))
                     }
-                    drafts.add(Draft(ws, el.v, el.itemAfter))
+                    drafts.add(Draft(ws, el.v, el.itemAfter, el.code))
                     buf.clear()
                 }
                 Sep -> {
@@ -352,7 +373,7 @@ object ExpenseParser {
         }
         val items = drafts.map { d ->
             val name = d.words.joinToString(" ").trim().trim('.', ',', '-')
-            ParsedItem(name, d.amount, categorize(name))
+            ParsedItem(name, d.amount, categorize(name), d.code)
         }
         val note = leftover.map { it.trim().trim(',', '.').trim() }.filter { it.isNotBlank() && it.any { c -> c.isLetterOrDigit() } }.joinToString("\n")
         return VoiceParse(items, note)

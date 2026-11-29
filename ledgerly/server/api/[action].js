@@ -314,6 +314,8 @@ const actions = {
       category: String(raw.category || "other").slice(0, 40),
       time: Number(raw.time) || 0,
       note: String(raw.note || "").slice(0, 1000),
+      currency: String(raw.currency || "").slice(0, 3).toUpperCase(),
+      rateDate: String(raw.rateDate || "").slice(0, 10),
       updated: Number(raw.updated) || 0,
       deleted: !!raw.deleted,
     }));
@@ -325,13 +327,24 @@ const actions = {
       updated: Number(raw.updated) || 0,
       deleted: !!raw.deleted,
     }));
-    if (changed) await writeDoc(key, "data", { entries, notes, updated: Date.now() });
+    // exchange-rate tables (one per day): the first one saved for a day is kept forever (expenses lock onto it)
+    const rateMap = new Map((data.rates || []).map((t) => [t.id, t]));
+    for (const t of Array.isArray(b.rates) ? b.rates.slice(0, 400) : []) {
+      const id = String((t && (t.id || t.date)) || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(id) || rateMap.has(id) || !t.rates || typeof t.rates !== "object") continue;
+      const rates = {};
+      for (const [k, v] of Object.entries(t.rates).slice(0, 400)) if (/^[A-Z]{3}$/.test(k) && Number(v) > 0) rates[k] = Number(v);
+      rateMap.set(id, { id, date: id, fetchedAt: Number(t.fetchedAt) || 0, updatedAt: Number(t.updatedAt) || 0, source: String(t.source || "").slice(0, 80), rates });
+      changed = true;
+    }
+    const rates = [...rateMap.values()];
+    if (changed) await writeDoc(key, "data", { entries, notes, rates, updated: Date.now() });
     if (!p.lastSyncSaved || Date.now() - p.lastSyncSaved > 10 * 60 * 1000) {
       p.lastSync = Date.now();
       p.lastSyncSaved = Date.now();
       await writeDoc(key, "profile", p);
     }
-    return { status: "ok", entries, notes, serverTime: Date.now() };
+    return { status: "ok", entries, notes, rates, serverTime: Date.now() };
   },
 
   async deleteAccount(req, b) {

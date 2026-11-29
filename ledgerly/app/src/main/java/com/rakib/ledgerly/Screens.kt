@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.animateFloat
@@ -258,7 +259,9 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
     val todayTotal = list.total()
     val avg = monthTotal / today.dayOfMonth
     var pickCurrency by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<Pair<Double, String>?>(null) }
     if (pickCurrency) CurrencyPickerSheet(onDismiss = { pickCurrency = false })
+    preview?.let { (amt, label) -> ConversionPreviewSheet(amt, label, onDismiss = { preview = null }) }
     Box(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
             .shadow(14.dp, RoundedCornerShape(28.dp), ambientColor = P.hero, spotColor = P.hero)
@@ -281,17 +284,26 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
                 }
                 // currency chip: tap to change the currency
                 Row(
-                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.16f)).clickable { pickCurrency = true }
-                        .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
+                        .clickable { pickCurrency = true }
+                        .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Currencies.byCode(Prefs.currencyCode)?.let { Text(it.flag, fontSize = 13.sp); Spacer(Modifier.width(5.dp)) }
-                    Text(Prefs.currency.trim() + " " + Prefs.currencyCode, style = MaterialTheme.typography.labelMedium, color = P.heroText)
-                    Icon(Icons.Filled.ArrowDropDown, null, tint = P.heroText, modifier = Modifier.size(18.dp))
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                        Text(Currencies.byCode(Prefs.currencyCode)?.flag ?: "💱", fontSize = 15.sp)
+                    }
+                    Spacer(Modifier.width(7.dp))
+                    Text(Prefs.currencyCode, style = MaterialTheme.typography.labelLarge, color = P.heroText, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.ExpandMore, null, tint = P.heroText, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
             Spacer(Modifier.height(4.dp))
-            AnimatedMoney(todayTotal, MaterialTheme.typography.displaySmall, P.heroText)
+            AnimatedMoney(todayTotal, MaterialTheme.typography.displaySmall, P.heroText,
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable { preview = todayTotal to S.todaySpending })
             Spacer(Modifier.height(10.dp))
             // vs yesterday
             if (yesterday > 0 || todayTotal > 0) {
@@ -320,11 +332,11 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.16f)))
             Spacer(Modifier.height(14.dp))
             Row {
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { a.openMonth(month) }) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { preview = monthTotal to S.thisMonth }) {
                     Text(S.thisMonth, style = MaterialTheme.typography.labelMedium, color = P.heroMuted)
                     AnimatedMoney(monthTotal, MaterialTheme.typography.titleMedium, P.heroText)
                 }
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { preview = avg to S.dailyAverage }) {
                     Text(S.dailyAverage, style = MaterialTheme.typography.labelMedium, color = P.heroMuted)
                     AnimatedMoney(avg, MaterialTheme.typography.titleMedium, P.heroText)
                 }
@@ -427,7 +439,8 @@ private fun DayHeader(date: LocalDate, today: LocalDate, total: Double, count: I
     ) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.titleMedium, color = P.text)
-            if (date != today && date != today.minusDays(1)) Text(dateMedium(date), style = MaterialTheme.typography.labelMedium, color = P.muted)
+            // the year only appears for earlier years
+            if (date.year != today.year) Text(digits(date.year), style = MaterialTheme.typography.labelMedium, color = P.muted)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(money(total), style = MaterialTheme.typography.titleMedium, color = P.text)
@@ -437,13 +450,29 @@ private fun DayHeader(date: LocalDate, today: LocalDate, total: Double, count: I
 }
 
 /** Fades, slows and slightly shrinks a top block as it scrolls away (parallax). */
-private fun Modifier.parallax(state: androidx.compose.foundation.lazy.LazyListState, index: Int): Modifier = this.graphicsLayer {
-    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+private fun Modifier.parallax(state: androidx.compose.foundation.lazy.LazyListState, key: String): Modifier = this.graphicsLayer {
+    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
     if (info != null && info.offset < 0 && info.size > 0) {
         val f = (-info.offset.toFloat() / info.size).coerceIn(0f, 1f)
         alpha = (1f - f * 1.25f).coerceIn(0f, 1f)
         translationY = -info.offset * 0.45f
         scaleX = 1f - 0.05f * f; scaleY = 1f - 0.05f * f
+    }
+}
+
+/**
+ * Sticky day title fade: while the next day's title pushes this one up, it fades and lifts away
+ * smoothly instead of just being shoved off.
+ */
+private fun Modifier.stickyFade(state: androidx.compose.foundation.lazy.LazyListState, key: String): Modifier = this.graphicsLayer {
+    val items = state.layoutInfo.visibleItemsInfo
+    val me = items.firstOrNull { it.key == key } ?: return@graphicsLayer
+    val next = items.firstOrNull { it.index > me.index && (it.key as? String)?.startsWith("h-") == true }
+    if (next != null && me.size > 0 && next.offset < me.size && next.offset >= 0 && me.offset <= 0) {
+        val f = (next.offset.toFloat() / me.size).coerceIn(0f, 1f)   // 1 = untouched, 0 = fully replaced
+        alpha = f * f
+        translationY = (f - 1f) * me.size * 0.35f
+        scaleX = 0.96f + 0.04f * f; scaleY = 0.96f + 0.04f * f
     }
 }
 
@@ -465,10 +494,10 @@ fun TodayScreen(today: LocalDate, a: Actions) {
         Column(Modifier.fillMaxSize()) {
             // statusBarsPadding on the list itself: rows and sticky headers never slide under the status bar
             LazyColumn(Modifier.weight(1f).statusBarsPadding(), state = listState, contentPadding = PaddingValues(bottom = 20.dp)) {
-                item(key = "header") { Box(Modifier.parallax(listState, 0)) { Reveal(0) { HomeHeader(today, a) } } }
-                item(key = "hero") { Box(Modifier.parallax(listState, 1)) { Reveal(1) { HeroCard(today, list, a) } } }
+                item(key = "header") { Box(Modifier.parallax(listState, "header")) { Reveal(0) { HomeHeader(today, a) } } }
+                item(key = "hero") { Box(Modifier.parallax(listState, "hero")) { Reveal(1) { HeroCard(today, list, a) } } }
                 item(key = "actions") {
-                    Box(Modifier.parallax(listState, 2)) {
+                    Box(Modifier.parallax(listState, "actions")) {
                         Reveal(2) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp)) {
                                 QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f)) { a.openEditor(EditorRequest(null, today)) }
@@ -481,28 +510,33 @@ fun TodayScreen(today: LocalDate, a: Actions) {
                 }
                 if (list.isNotEmpty()) {
                     item(key = "cats") {
-                        Reveal(3) {
+                        Box(Modifier.parallax(listState, "cats")) { Reveal(3) {
                             Column {
                                 Text(S.todayCategories, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
                                 CategoryChips(list)
                                 Spacer(Modifier.height(18.dp))
                             }
-                        }
+                        } }
                     }
                 }
                 if (Notes.list.isNotEmpty()) {
-                    item(key = "notes") { Reveal(4) { Column { NotesPreview(a); Spacer(Modifier.height(10.dp)) } } }
+                    item(key = "notes") { Box(Modifier.parallax(listState, "notes")) { Reveal(4) { Column { NotesPreview(a); Spacer(Modifier.height(10.dp)) } } } }
                 }
                 item(key = "histTitle") {
-                    Reveal(5) {
-                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(S.history, style = MaterialTheme.typography.titleLarge, color = P.text, modifier = Modifier.weight(1f))
+                    Box(Modifier.parallax(listState, "histTitle")) {
+                        Reveal(5) {
+                            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
+                                Text(S.history, style = MaterialTheme.typography.titleLarge, color = P.text)
+                                if (all.isNotEmpty()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(S.longPressHint, style = MaterialTheme.typography.labelMedium, color = P.faint)
+                                }
+                            }
                         }
-                        if (all.isNotEmpty()) Text(S.longPressHint, style = MaterialTheme.typography.labelMedium, color = P.faint, modifier = Modifier.padding(start = 20.dp, top = 2.dp))
                     }
                 }
                 if (list.isEmpty()) {
-                    stickyHeader(key = "h-today") { DayHeader(today, today, 0.0, 0) }
+                    stickyHeader(key = "h-today") { Box(Modifier.stickyFade(listState, "h-today")) { DayHeader(today, today, 0.0, 0) } }
                     item(key = "empty") {
                         Column(
                             Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(P.card).padding(horizontal = 24.dp, vertical = 22.dp),
@@ -517,7 +551,7 @@ fun TodayScreen(today: LocalDate, a: Actions) {
                     }
                 }
                 byDay.forEach { (date, dayList) ->
-                    stickyHeader(key = "h-$date") { DayHeader(date, today, dayList.total(), dayList.size) }
+                    stickyHeader(key = "h-$date") { Box(Modifier.stickyFade(listState, "h-$date")) { DayHeader(date, today, dayList.total(), dayList.size) } }
                     itemsIndexed(dayList, key = { _, e -> e.id }) { i, e ->
                         EntryCard(
                             e, i == 0, i == dayList.lastIndex, a,

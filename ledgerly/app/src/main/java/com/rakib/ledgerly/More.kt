@@ -448,6 +448,15 @@ fun SettingsScreen(a: Actions) {
             }
 
             Spacer(Modifier.height(20.dp))
+            SectionLabel(S.conversion)
+            Panel(padding = 0.dp) {
+                SwitchRow(S.rateLock, S.rateLockDesc, Prefs.rateLock) { Prefs.updateRateLock(it) }
+                Divider(16.dp)
+                SettingRow(S.conversionHistory, S.conversionHistoryDesc, onClick = { a.openFxHistory() })
+                Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { RateSourceLine { scope.launch { Fx.refresh(force = true) } } }
+            }
+
+            Spacer(Modifier.height(20.dp))
             SectionLabel(S.data)
             Panel(padding = 0.dp) {
                 SettingRow(S.totalEntries, digits(Store.expenses.size))
