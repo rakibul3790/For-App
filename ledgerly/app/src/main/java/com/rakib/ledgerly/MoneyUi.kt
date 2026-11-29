@@ -469,7 +469,7 @@ private fun WalletSheet(w: Wallet?, onDone: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BudgetSheet(key0: String?, onDone: () -> Unit) {
-    var key by remember { mutableStateOf(key0 ?: Category.entries.first { !Money.budgets.containsKey(it.key) }.key) }
+    var key by remember { mutableStateOf(key0 ?: (Category.entries.firstOrNull { !Money.budgets.containsKey(it.key) }?.key ?: "all")) }
     var limit by remember { mutableStateOf(Money.budgets[key]?.let { plainAmount(it) } ?: "") }
     FormSheet(
         S.monthlyBudget, onDismiss = onDone, canSave = amountOf(limit) != null || limit.isBlank(),
