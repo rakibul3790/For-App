@@ -114,6 +114,7 @@ object Cloud {
     fun start() {
         Store.onChange = { syncSoon() }
         Notes.onChange = { syncSoon() }
+        Money.onChange = { syncSoon() }
         if (!Prefs.signedIn) return
         scope.launch {
             try {
@@ -142,10 +143,12 @@ object Cloud {
                 val since = Prefs.lastSync
                 val started = System.currentTimeMillis()
                 val from = if (since == 0L) 0L else since - 60_000
-                val r = call("sync", JSONObject().put("entries", Store.changesSince(from)).put("notes", Notes.changesSince(from)).put("rates", Fx.allJson()), authed = true)
+                val r = call("sync", JSONObject().put("entries", Store.changesSince(from)).put("notes", Notes.changesSince(from)).put("rates", Fx.allJson())
+                    .put("money", JSONObject().put("updated", Money.updated).put("data", Money.toJson().toString())), authed = true)
                 Store.applyRemote(r.optJSONArray("entries") ?: JSONArray())
                 r.optJSONArray("notes")?.let { Notes.applyRemote(it) }
                 r.optJSONArray("rates")?.let { Fx.applyRemote(it) }
+                r.optJSONObject("money")?.let { m -> Money.applyRemote(m.optLong("updated"), m.optString("data")) }
                 Prefs.updateLastSync(started)
                 syncError = null
                 true

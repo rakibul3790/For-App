@@ -2,6 +2,8 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoCamera
 import android.Manifest
 import android.os.Build
 import android.app.Activity
@@ -123,8 +125,15 @@ class MainActivity : FragmentActivity() {
         Notes.init(applicationContext)
         ChatState.init(applicationContext)
         Fx.init(applicationContext)
+        Money.init(applicationContext)
+        Boot.ready = true
         if (!Prefs.demoSeeded) { seedDemoData(); Prefs.demoSeeded = true }
         Cloud.start()
+        // keep the home-screen widget in step with every change
+        val synced = Store.onChange
+        Store.onChange = { synced?.invoke(); Widget.refresh(applicationContext) }
+        Reminders.schedule(applicationContext)
+        Launch.take(intent)
         val coldStart = savedInstanceState == null
         if (coldStart) AppLock.onColdStart()
         setContent {
@@ -145,6 +154,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); Launch.take(intent) }
     override fun onStart() { super.onStart(); AppLock.onStart() }
     override fun onResume() { super.onResume(); AppLock.onResume() }
     override fun onStop() { super.onStop(); AppLock.onStop() }
@@ -160,6 +170,7 @@ sealed interface Route {
     data object Assistant : Route
     data object FxHistory : Route
     data object Language : Route
+    data object Money : Route
 }
 
 data class EditorRequest(val initial: Expense?, val date: LocalDate, val prefill: String = "")
@@ -180,6 +191,7 @@ class Actions(
     val openReports: () -> Unit,
     val openFxHistory: () -> Unit,
     val openLanguage: () -> Unit,
+    val openMoney: () -> Unit,
     val back: () -> Unit,
     val toast: (String) -> Unit,
     val toastUndo: (String, () -> Unit) -> Unit,
@@ -207,6 +219,8 @@ fun App(showIntro: Boolean = false) {
     var tab by remember { mutableStateOf(Tab.TODAY) }
     val stack = remember { mutableStateListOf<Route>() }
     var editor by remember { mutableStateOf<EditorRequest?>(null) }
+    var scanChooser by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
 
     var intro by remember { mutableStateOf(showIntro) }
     // exchange rates: refreshed at most once a day (cached 24 h), and again when the app comes back
@@ -226,13 +240,40 @@ fun App(showIntro: Boolean = false) {
     var voiceProblem by remember { mutableStateOf<String?>(null) }
     var voiceMode by remember { mutableStateOf(VoiceMode.AUTO) }
 
-    fun saveParsed(items: List<ParsedItem>, date: LocalDate, fromVoice: Boolean = false) {
+    var pendingWallet by remember { mutableStateOf("") }
+    var pendingIncome by remember { mutableStateOf(false) }
+
+    /** After spending: new 80% / 100% budget crossings show up a moment later (after the "added" message). */
+    fun afterSpend() {
+        if (!Prefs.budgetAlerts) return
+        val alerts = Money.budgetAlerts(today)
+        if (alerts.isEmpty()) return
+        alerts.forEachIndexed { i, msg -> Notify.show(ctx, 40 + i, S.budgetTitle, msg, "money") }
+        scope.launch { delay(2600); alerts.forEach { toast(it); delay(4200) } }
+    }
+
+    fun saveIncome(items: List<ParsedItem>, date: LocalDate, wallet: String, fromVoice: Boolean) {
+        val base = millisOf(date)
+        val list = items.mapIndexed { i, p -> Income(Money.newId(), p.item, p.amount, resolveCurrency(p.currency), wallet.ifBlank { Money.CASH }, base + i, Fx.lockKey()) }
+        list.forEach { Money.addIncome(it) }
+        val summary = list.joinToString(" · ") { it.title.ifBlank { S.income } + " +" + moneyIn(it.amount, it.currency) }
+        if (fromVoice && VoiceToasts.show(S.incomeAdded, summary) { list.forEach { Money.deleteIncome(it.id) } }) return
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(S.incomeAdded + "\n" + summary, actionLabel = S.undo, duration = SnackbarDuration.Long)
+            if (r == SnackbarResult.ActionPerformed) list.forEach { Money.deleteIncome(it.id) }
+        }
+    }
+
+    fun saveParsed(items: List<ParsedItem>, date: LocalDate, fromVoice: Boolean = false, wallet: String = "", income: Boolean = false) {
+        if (income) { saveIncome(items, date, wallet, fromVoice); return }
         val base = millisOf(date)
         val lock = Fx.lockKey()
         val list = items.mapIndexed { i, p ->
-            Expense(Store.newId(), p.item, p.amount, p.category.key, base + i, currency = resolveCurrency(p.currency), rateDate = lock)
+            Expense(Store.newId(), p.item, p.amount, p.category.key, base + i, currency = resolveCurrency(p.currency), rateDate = lock, wallet = wallet)
         }
         Store.addAll(list)
+        afterSpend()
         val summary = list.joinToString(" · ") { (it.item.ifBlank { S.categoryName(Category.of(it.category)) }) + " " + moneyIn(it.amount, it.currency) }
         // voice results grow out of the mic button (when an entry bar is on screen)
         if (fromVoice && VoiceToasts.show(S.addedItems(list.size), summary) { Store.deleteAll(list.map { it.id }) }) return
@@ -244,8 +285,8 @@ fun App(showIntro: Boolean = false) {
     }
 
     /** Saves expenses (and the leftover words as a quick note) right away, or asks first when auto-confirm is off. */
-    fun saveVoice(items: List<ParsedItem>, note: String, date: LocalDate) {
-        if (items.isNotEmpty()) saveParsed(items, date, fromVoice = true)
+    fun saveVoice(items: List<ParsedItem>, note: String, date: LocalDate, wallet: String = "", income: Boolean = false) {
+        if (items.isNotEmpty()) saveParsed(items, date, fromVoice = true, wallet = wallet, income = income)
         if (note.isNotBlank()) {
             val n = Notes.add(note)
             if (items.isEmpty() && !VoiceToasts.show(S.noteSaved, note.take(80)) { Notes.delete(n.id) }) {
@@ -255,12 +296,15 @@ fun App(showIntro: Boolean = false) {
     }
 
     fun commitVoice(items: List<ParsedItem>, note: String, raw: String = "") {
+        val wallet = Money.detectWallet(raw.ifBlank { note }) ?: ""
+        pendingWallet = wallet
+        pendingIncome = false
         when (voiceMode) {
             // dropped on +: only transactions; no amount = failed, and nothing goes to notes
             VoiceMode.EXPENSE -> {
                 val list = items.ifEmpty { if (raw.isNotBlank()) ExpenseParser.parse(raw) else emptyList() }
                 if (list.isEmpty()) { voiceNotice(if (raw.isBlank() && note.isBlank()) S.nothingHeard else S.noAmountFailed); return }
-                if (Prefs.autoConfirm) saveVoice(list, "", voiceDate) else pending = list to ""
+                if (Prefs.autoConfirm) saveVoice(list, "", voiceDate, wallet) else pending = list to ""
             }
             // dropped on Notes: everything said becomes one note, even with amounts
             VoiceMode.NOTE -> {
@@ -270,7 +314,13 @@ fun App(showIntro: Boolean = false) {
             }
             VoiceMode.AUTO -> {
                 if (items.isEmpty() && note.isBlank()) { voiceNotice(S.nothingHeard); return }
-                if (Prefs.autoConfirm) saveVoice(items, note, voiceDate) else pending = items to note
+                // "বেতন পেলাম ২০০০০ টাকা" / "got paid 500 dollars" → income, not spending
+                if (items.isNotEmpty() && Money.isIncomeText(raw.ifBlank { note })) {
+                    pendingIncome = true
+                    if (Prefs.autoConfirm) saveVoice(items, "", voiceDate, wallet, income = true) else pending = items to ""
+                    return
+                }
+                if (Prefs.autoConfirm) saveVoice(items, note, voiceDate, wallet) else pending = items to note
             }
         }
     }
@@ -280,12 +330,14 @@ fun App(showIntro: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) return
         val items = ExpenseParser.parse(t)
-        if (items.isNotEmpty()) { saveParsed(items, date); return }
+        val wallet = Money.detectWallet(t) ?: ""
+        val income = Money.isIncomeText(t)
+        if (items.isNotEmpty()) { saveParsed(items, date, wallet = wallet, income = income); return }
         if (Prefs.hasKey && isOnline(ctx)) {
             scope.launch {
                 try {
                     val r = Gemini.expensesFromText(t)
-                    if (r.items.isNotEmpty()) saveParsed(r.items, date)
+                    if (r.items.isNotEmpty()) saveParsed(r.items, date, wallet = wallet, income = income)
                     else { toast(S.couldNotUnderstand); editor = EditorRequest(null, date, t) }
                 } catch (e: Exception) {
                     toast(S.couldNotUnderstand); editor = EditorRequest(null, date, t)
@@ -295,6 +347,54 @@ fun App(showIntro: Boolean = false) {
             toast(S.couldNotUnderstand)
             editor = EditorRequest(null, date, t)
         }
+    }
+
+    /* ---- receipt scan ---- */
+
+    fun readReceipt(file: java.io.File) {
+        if (!Prefs.hasKey) { toast(S.scanNeedsKey); return }
+        scanning = true
+        scope.launch {
+            try {
+                val r = Gemini.expensesFromImage(file)
+                if (r.items.isEmpty()) toast(S.scanNothing)
+                else { voiceDate = today; pendingWallet = ""; pendingIncome = false; pending = r.items to "" }
+            } catch (e: GeminiException) {
+                toast(e.userMessage())
+            } catch (_: Exception) {
+                toast(S.scanNothing)
+            } finally {
+                scanning = false
+                file.delete()
+            }
+        }
+    }
+    val receiptFile = remember { java.io.File(java.io.File(ctx.cacheDir, "receipts").apply { mkdirs() }, "receipt.jpg") }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        AppLock.external = false
+        if (ok && receiptFile.length() > 0) {
+            // shrink big camera photos before sending
+            scope.launch {
+                val f = withContextIO { shrinkPhoto(receiptFile) }
+                readReceipt(f)
+            }
+        }
+    }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        AppLock.external = false
+        if (uri != null) scope.launch {
+            val f = withContextIO {
+                ctx.contentResolver.openInputStream(uri)?.use { input -> receiptFile.outputStream().use { input.copyTo(it) } }
+                shrinkPhoto(receiptFile)
+            }
+            readReceipt(f)
+        }
+    }
+
+    // monthly bills/salary whose day has come are added by themselves
+    LaunchedEffect(today) {
+        val posted = Money.postDueBills(today)
+        if (posted.isNotEmpty()) { delay(1500); toast(S.billsPosted(posted.joinToString(", "))) }
     }
 
     /* ---- voice ---- */
@@ -433,6 +533,7 @@ fun App(showIntro: Boolean = false) {
         openReports = { stack.clear(); tab = Tab.REPORTS },
         openFxHistory = { stack.add(Route.FxHistory) },
         openLanguage = { stack.add(Route.Language) },
+        openMoney = { stack.add(Route.Money) },
         back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) },
         toast = { toast(it) },
         toastUndo = { msg, undo ->
@@ -442,6 +543,18 @@ fun App(showIntro: Boolean = false) {
             }
         },
     )
+
+    // opened from the widget or a notification
+    LaunchedEffect(Launch.pending, intro, AppLock.locked) {
+        val what = Launch.pending ?: return@LaunchedEffect
+        if (intro || AppLock.locked) return@LaunchedEffect
+        Launch.pending = null
+        when (what) {
+            "voice" -> { stack.clear(); tab = Tab.TODAY; delay(350); startVoice(today) }
+            "add" -> editor = EditorRequest(null, today)
+            "money" -> if (stack.lastOrNull() != Route.Money) stack.add(Route.Money)
+        }
+    }
 
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
     BackHandler(enabled = stack.isEmpty() && tab != Tab.TODAY) { tab = Tab.TODAY }
@@ -503,6 +616,7 @@ fun App(showIntro: Boolean = false) {
                     Route.Privacy -> PrivacyScreen(actions)
                     Route.FxHistory -> ConversionHistoryScreen(actions)
                     Route.Language -> LanguageScreen(actions)
+                    Route.Money -> MoneyScreen(today, actions)
                     Route.Assistant -> AssistantScreen(today, actions)
                     null -> when (sc.tab) {
                         Tab.TODAY -> TodayScreen(today, actions)
@@ -521,7 +635,8 @@ fun App(showIntro: Boolean = false) {
             initial = req.initial,
             defaultDate = req.date,
             prefillItem = req.prefill,
-            onSave = { e -> if (req.initial == null) Store.add(e) else Store.update(e); editor = null },
+            onSave = { e -> if (req.initial == null) Store.add(e) else Store.update(e); editor = null; afterSpend() },
+            onScan = { editor = null; scanChooser = true },
             onDelete = { e ->
                 Store.delete(e.id); editor = null
                 scope.launch {
@@ -533,8 +648,48 @@ fun App(showIntro: Boolean = false) {
         )
     }
 
+    if (scanChooser) {
+        AppSheet(onDismiss = { scanChooser = false }) { ctl ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
+                Text(S.scanReceipt, style = MaterialTheme.typography.titleLarge, color = P.text)
+                Text(S.scanReceiptDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                Spacer(Modifier.height(16.dp))
+                listOf(Triple(Icons.Outlined.PhotoCamera, S.takePhoto, 0), Triple(Icons.Outlined.Image, S.fromGallery, 1)).forEach { (icon, label, k) ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp))
+                            .clickable {
+                                ctl.close(); scanChooser = false
+                                AppLock.external = true
+                                if (k == 0) {
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", receiptFile)
+                                    try { takePhoto.launch(uri) } catch (_: Exception) { AppLock.external = false; toast(S.failed) }
+                                } else pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                            Icon(icon, null, tint = P.accent, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+    if (scanning) {
+        Dialog(onDismissRequest = {}) {
+            Row(Modifier.clip(RoundedCornerShape(20.dp)).background(P.card).padding(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(color = P.accent, strokeWidth = 3.dp, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(16.dp))
+                Text(S.readingReceipt, style = MaterialTheme.typography.bodyLarge, color = P.text)
+            }
+        }
+    }
+
     pending?.let { (items, note) ->
-        VoiceConfirmSheet(items, note, onSave = { its, n -> pending = null; saveVoice(its, n, voiceDate) }, onDismiss = { pending = null })
+        VoiceConfirmSheet(items, note, onSave = { its, n -> pending = null; saveVoice(its, n, voiceDate, pendingWallet, pendingIncome) }, onDismiss = { pending = null })
     }
 
     // listening panel: the mic lifts off as an orb, flies to the centre and unfolds into the panel
@@ -639,3 +794,22 @@ private fun IntroScreen(onDone: () -> Unit) {
     }
 }
 
+
+
+private suspend fun <T> withContextIO(block: () -> T): T = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { block() }
+
+/** Scales a camera/gallery photo down to ~1600 px and re-saves it as JPEG. */
+private fun shrinkPhoto(f: java.io.File): java.io.File {
+    return try {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / sample > 2400) sample *= 2
+        val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return f
+        val scale = 1600f / maxOf(bmp.width, bmp.height)
+        val out = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+        val dst = java.io.File(f.parentFile, "receipt_small.jpg")
+        dst.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+        dst
+    } catch (_: Exception) { f }
+}

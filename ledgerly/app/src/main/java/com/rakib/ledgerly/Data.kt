@@ -45,6 +45,8 @@ data class Expense(
     val currency: String = "BDT",
     /** Date key (yyyy-MM-dd) of the exchange-rate table locked when this was saved; "" if none was available. */
     val rateDate: String = "",
+    /** Wallet id the money came out of ("" = cash). */
+    val wallet: String = "",
 ) {
     val date: LocalDate get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
     val clock: LocalTime get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalTime()
@@ -112,6 +114,7 @@ object Store {
         updated = o.optLong("updated", o.getLong("time")),
         currency = o.optString("currency").ifBlank { Prefs.currencyCode },
         rateDate = o.optString("rateDate"),
+        wallet = o.optString("wallet"),
     )
 
     private fun load() {
@@ -142,7 +145,7 @@ object Store {
     private fun toJson(e: Expense): JSONObject = JSONObject()
         .put("id", e.id).put("item", e.item).put("amount", e.amount).put("category", e.category)
         .put("time", e.time).put("note", e.note).put("updated", e.updated)
-        .put("currency", e.currency).put("rateDate", e.rateDate)
+        .put("currency", e.currency).put("rateDate", e.rateDate).put("wallet", e.wallet)
 
     private fun save(notify: Boolean = true) {
         val arr = JSONArray()
@@ -227,7 +230,7 @@ object Store {
                     local[id] = Expense(
                         id, o.optString("item"), o.optDouble("amount", 0.0), Category.of(o.optString("category")).key,
                         o.optLong("time"), o.optString("note"), upd,
-                        o.optString("currency").ifBlank { Prefs.currencyCode }, o.optString("rateDate"),
+                        o.optString("currency").ifBlank { Prefs.currencyCode }, o.optString("rateDate"), o.optString("wallet"),
                     )
                     tombstones.remove(id)
                     changed = true
@@ -446,6 +449,10 @@ object Prefs {
         private set
     var smartVoice by mutableStateOf(false)
     var assistantAvatar by mutableStateOf(false)
+    var reminderOn by mutableStateOf(false)
+    var reminderTime by mutableStateOf("21:00")
+    var budgetAlerts by mutableStateOf(true)
+    var billAlerts by mutableStateOf(true)
         private set
     var apiKey by mutableStateOf("")
         private set
@@ -494,6 +501,10 @@ object Prefs {
         if (!sp.getBoolean("smartVoiceReset1", false)) sp.edit().putBoolean("smartVoice", false).putBoolean("smartVoiceReset1", true).apply()
         smartVoice = sp.getBoolean("smartVoice", false)
         assistantAvatar = sp.getBoolean("assistantAvatar", false)
+        reminderOn = sp.getBoolean("reminderOn", false)
+        reminderTime = sp.getString("reminderTime", "21:00") ?: "21:00"
+        budgetAlerts = sp.getBoolean("budgetAlerts", true)
+        billAlerts = sp.getBoolean("billAlerts", true)
         workingModel = sp.getString("model", "") ?: ""
         chartType = sp.getString("chartType", "bar") ?: "bar"
         palette = sp.getString("palette", "gold") ?: "gold"
@@ -523,6 +534,9 @@ object Prefs {
     var demoSeeded: Boolean
         get() = sp.getBoolean("demoSeeded3", false)
         set(v) { sp.edit().putBoolean("demoSeeded3", v).apply() }
+    fun updateReminder(on: Boolean, time: String = reminderTime) { reminderOn = on; reminderTime = time; sp.edit().putBoolean("reminderOn", on).putString("reminderTime", time).apply() }
+    fun updateBudgetAlerts(v: Boolean) { budgetAlerts = v; sp.edit().putBoolean("budgetAlerts", v).apply() }
+    fun updateBillAlerts(v: Boolean) { billAlerts = v; sp.edit().putBoolean("billAlerts", v).apply() }
     fun updateAssistantAvatar(v: Boolean) { assistantAvatar = v; sp.edit().putBoolean("assistantAvatar", v).apply() }
     fun updateSmartVoice(v: Boolean) { smartVoice = v; sp.edit().putBoolean("smartVoice", v).apply() }
     fun updateModel(v: String) { workingModel = v; sp.edit().putString("model", v).apply() }

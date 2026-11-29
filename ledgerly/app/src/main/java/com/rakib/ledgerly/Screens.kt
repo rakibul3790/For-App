@@ -2,6 +2,11 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -521,6 +526,20 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
                     AnimatedMoney(avg, MaterialTheme.typography.titleMedium, P.heroText)
                 }
             }
+            // monthly budget, only when one is set: one slim line, nothing more
+            Money.budgets["all"]?.let { limit ->
+                val k = (monthTotal / limit).toFloat()
+                val anim by androidx.compose.animation.core.animateFloatAsState(k.coerceIn(0f, 1f), androidx.compose.animation.core.tween(800), label = "heroBudget")
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.18f))) {
+                    Box(Modifier.fillMaxWidth(anim).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (k >= 1f) Color(0xFFFF8A80) else if (k >= 0.8f) Color(0xFFFFD166) else Color.White))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (k >= 1f) S.overBy(money(monthTotal - limit)) else S.budgetLeftOf(money(limit - monthTotal), money(limit)),
+                    style = MaterialTheme.typography.labelMedium, color = P.heroMuted,
+                )
+            }
         }
     }
 }
@@ -690,7 +709,7 @@ fun TodayScreen(today: LocalDate, a: Actions) {
                                 QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f), dropMode = VoiceMode.EXPENSE) { a.openEditor(EditorRequest(null, today)) }
                                 QuickAction(Icons.Filled.Mic, S.voice, Modifier.weight(1f)) { a.startVoice(today) }
                                 QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.weight(1f), dropMode = VoiceMode.NOTE) { a.openNotes() }
-                                QuickAction(Icons.Outlined.Insights, S.tabReports, Modifier.weight(1f)) { a.openReports() }
+                                QuickAction(Icons.Outlined.AccountBalanceWallet, S.moneyTile, Modifier.weight(1f)) { a.openMoney() }
                             }
                         }
                     }
@@ -866,9 +885,19 @@ fun HistoryScreen(today: LocalDate, a: Actions) {
     val lastMonth = if (year == today.year) today.monthValue else 12
     val months = (lastMonth downTo 1).toList()
     val maxMonth = (byMonth.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+    var searching by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = searching) { searching = false }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle(S.tabHistory)
+        ScreenTitle(S.tabHistory, trailing = {
+            IconButton(onClick = { searching = !searching }) {
+                Icon(if (searching) Icons.Filled.Close else Icons.Outlined.Search, contentDescription = S.search, tint = P.text)
+            }
+        })
+        androidx.compose.animation.AnimatedContent(searching, label = "search",
+            transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) },
+        ) { on ->
+        if (on) SearchPanel(today, a) else Column {
         PeriodSwitcher(digits(year), year > minYear, year < today.year, { year-- }, { year++ })
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
             item {
@@ -919,7 +948,85 @@ fun HistoryScreen(today: LocalDate, a: Actions) {
                 }
             }
         }
+        }
+        }
     }
+}
+
+/** Search every expense by words, with quick filters for period, category and wallet. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SearchPanel(today: LocalDate, a: Actions) {
+    var q by remember { mutableStateOf("") }
+    var period by remember { mutableIntStateOf(0) }       // 0 all, 1 this month, 2 last 30 days
+    var cat by remember { mutableStateOf<String?>(null) }
+    var wallet by remember { mutableStateOf<String?>(null) }
+    val words = q.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+    val results = Store.expenses.asSequence()
+        .filter { e ->
+            when (period) { 1 -> e.month == YearMonth.from(today); 2 -> !e.date.isBefore(today.minusDays(29)); else -> true }
+        }
+        .filter { cat == null || it.category == cat }
+        .filter { wallet == null || it.wallet.ifBlank { Money.CASH } == wallet }
+        .filter { e ->
+            if (words.isEmpty()) true else {
+                val hay = (e.item + " " + e.note + " " + S.categoryName(Category.of(e.category)) + " " + plainAmount(e.amount)).lowercase()
+                words.all { hay.contains(it) }
+            }
+        }
+        .sortedByDescending { it.time }.toList()
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = q, onValueChange = { q = it }, singleLine = true,
+            placeholder = { Text(S.searchHint) },
+            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = P.muted) },
+            shape = RoundedCornerShape(16.dp), colors = fieldColors(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterPill(S.allTime, period == 0) { period = 0 } }
+            item { FilterPill(S.thisMonth, period == 1) { period = 1 } }
+            item { FilterPill(S.last30Days, period == 2) { period = 2 } }
+            if (Money.wallets.size > 1) items(Money.wallets.size) { i ->
+                val w = Money.wallets[i]
+                FilterPill(Money.walletName(w.id), wallet == w.id) { wallet = if (wallet == w.id) null else w.id }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(Category.entries.size) { i ->
+                val c = Category.entries[i]
+                FilterPill(S.categoryName(c), cat == c.key, c.color()) { cat = if (cat == c.key) null else c.key }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(S.resultsCount(results.size), style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.weight(1f))
+            Text(money(results.total()), style = MaterialTheme.typography.titleSmall, color = P.text, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(6.dp))
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            if (results.isEmpty()) item {
+                Text(S.noResults, style = MaterialTheme.typography.bodyMedium, color = P.muted, modifier = Modifier.padding(vertical = 30.dp).fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            items(results.size.coerceAtMost(300)) { i ->
+                val e = results[i]
+                Panel(Modifier.padding(bottom = 8.dp), padding = 0.dp) {
+                    ExpenseRow(e, showDate = true) { a.openEditor(EditorRequest(e, e.date)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPill(label: String, on: Boolean, tint: Color = P.accent, onClick: () -> Unit) {
+    Text(
+        label, style = MaterialTheme.typography.labelLarge, color = if (on) Color.White else P.text, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) tint else P.card).border(1.dp, if (on) tint else P.line, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }
 
 /* ---------------------------------------------------------------- one month */
@@ -1036,6 +1143,7 @@ fun ReportsScreen(today: LocalDate, a: Actions) {
         ScreenTitle(S.tabReports)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
             item { TrendCard(today, a, S.trend, 200.dp, allowMonths = true) }
+            item { Spacer(Modifier.height(16.dp)); AiReviewCard(today) }
             item {
                 Spacer(Modifier.height(20.dp))
                 Box(Modifier.padding(horizontal = 16.dp)) { Segmented(listOf(S.month, S.year), mode) { mode = it } }
@@ -1049,7 +1157,11 @@ fun ReportsScreen(today: LocalDate, a: Actions) {
                         targetState = if (mode == 0) "m$ym" else "y$yr", label = "period",
                         transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) },
                     ) { key ->
-                        if (key.startsWith("m")) MonthReport(ym, today, a) else YearReport(yr, today, a)
+                        if (key.startsWith("m")) Column {
+                            MonthReport(ym, today, a)
+                            Spacer(Modifier.height(12.dp))
+                            PdfButton(ym, a)
+                        } else YearReport(yr, today, a)
                     }
                 }
             }
@@ -1143,5 +1255,68 @@ private fun YearReport(yr: Int, today: LocalDate, a: Actions) {
         Spacer(Modifier.height(16.dp))
         SectionLabel(S.byCategory)
         Panel { CategoryBreakdown(list) }
+    }
+}
+
+
+/** Saves the month as a PDF report (to share, print or keep). */
+@Composable
+private fun PdfButton(ym: YearMonth, a: Actions) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        AppLock.external = false
+        if (uri != null) try {
+            ctx.contentResolver.openOutputStream(uri)?.use { MonthPdf.write(it, ym) }
+            a.toast(S.pdfSaved)
+        } catch (_: Exception) { a.toast(S.failed) }
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(16.dp))
+            .clickable { AppLock.external = true; save.launch("Ledgerly-$ym.pdf") }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Outlined.PictureAsPdf, null, tint = P.accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(S.exportPdf, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** AI weekly review (needs a Gemini key): a few observations and tips, refreshed once a week or on demand. */
+@Composable
+private fun AiReviewCard(today: LocalDate) {
+    val week = today.with(java.time.DayOfWeek.MONDAY).toString()
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun load() {
+        busy = true; err = null
+        scope.launch {
+            try {
+                Money.aiTips = Gemini.weeklyTips(today); Money.aiTipsWeek = week; Money.save(touch = false)
+            } catch (e: GeminiException) { err = e.userMessage() } catch (_: Exception) { err = S.errGeneric }
+            busy = false
+        }
+    }
+    Panel(Modifier.padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AssistantOrb(36.dp, busy)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(S.aiReview, style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.SemiBold)
+                Text(S.aiReviewDesc, style = MaterialTheme.typography.labelMedium, color = P.muted)
+            }
+            if (Prefs.hasKey && Money.aiTips.isNotBlank() && !busy) IconButton(onClick = { load() }) { Icon(Icons.Outlined.Refresh, null, tint = P.muted) }
+        }
+        Spacer(Modifier.height(10.dp))
+        when {
+            !Prefs.hasKey -> Text(S.aiReviewNeedsKey, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            busy -> Text(S.thinking, style = MaterialTheme.typography.bodyMedium, color = P.accent)
+            Money.aiTips.isNotBlank() && Money.aiTipsWeek == week -> Text(formatReply(Money.aiTips), style = MaterialTheme.typography.bodyMedium, color = P.text)
+            else -> Text(
+                S.aiReviewGet, style = MaterialTheme.typography.labelLarge, color = P.onAccent, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(P.accent).clickable { load() }.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+        err?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.labelMedium, color = P.danger) }
     }
 }

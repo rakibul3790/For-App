@@ -173,6 +173,34 @@ object Gemini {
         return parseItems(generate(contents, system = extractionRules, json = true))
     }
 
+    private val receiptRules = """
+        You read a photo of a shop receipt, bill or memo (any language, often Bangla or English, printed or handwritten).
+        Return ONLY JSON: {"transcript": "<shop name and date if visible>", "items": [{"item": "<short name>", "amount": <number>, "currency": "<ISO code or HOME>", "category": "<one of: $categoryKeys>"}], "note": ""}
+        Rules:
+        - One item per purchased line, with that line's total price (quantity × unit price). Skip subtotals, VAT/tax lines, discounts, change and payment lines.
+        - If the lines can't be read but the grand total can, return one item named after the shop (or "Shopping") with the total.
+        - Keep item names short and in the receipt's language. Use "HOME" for the local currency when no other is printed.
+        - Category as for expenses: grocery, food, transport, bills, mobile, health, shopping, education, home, entertainment, gifts, other.
+    """.trimIndent()
+
+    /** Receipt photo → expense lines. */
+    suspend fun expensesFromImage(file: File, mime: String = "image/jpeg"): VoiceResult {
+        val b64 = withContext(Dispatchers.IO) { Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) }
+        val parts = JSONArray()
+            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", mime).put("data", b64)))
+            .put(JSONObject().put("text", "Read this receipt and list the expenses."))
+        val contents = JSONArray().put(JSONObject().put("role", "user").put("parts", parts))
+        return parseItems(generate(contents, system = receiptRules, json = true))
+    }
+
+    /** A short, friendly weekly review of spending with practical tips. */
+    suspend fun weeklyTips(today: LocalDate): String {
+        val q = "Look at my last 7 days compared with the 7 days before and this month's budget. Give a short weekly review: " +
+            "2-3 observations with numbers, then 3 practical, specific tips to spend less. Use short bullet points. No greeting."
+        val budget = if (Money.budgets.isEmpty()) "" else "\nBudgets per month: " + Money.budgets.entries.joinToString { it.key + "=" + plainAmount(it.value) }
+        return generate(JSONArray().put(userText(q + budget)), system = assistantSystem(today))
+    }
+
     /** Used when the offline parser can't find an amount in typed or heard text. */
     suspend fun expensesFromText(text: String): VoiceResult {
         val contents = JSONArray().put(userText("Text: $text"))

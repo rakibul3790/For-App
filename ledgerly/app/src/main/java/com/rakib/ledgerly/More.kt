@@ -2,6 +2,7 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
@@ -159,6 +160,10 @@ fun SettingsScreen(a: Actions) {
             a.toast(S.imported(Store.importCsv(text)))
         } catch (_: Exception) { a.toast(S.failed) }
     }
+    val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { AppLock.external = false }
+    fun askNotify() {
+        if (!Notify.allowed(ctx) && android.os.Build.VERSION.SDK_INT >= 33) { AppLock.external = true; notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    }
     val version = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
 
     Column(Modifier.fillMaxSize()) {
@@ -275,6 +280,36 @@ fun SettingsScreen(a: Actions) {
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(S.micDragTip, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel(S.reminders)
+            Panel(padding = 0.dp) {
+                SwitchRow(S.dailyReminder, S.dailyReminderDesc, Prefs.reminderOn) { on ->
+                    if (on) askNotify()
+                    Prefs.updateReminder(on); Reminders.schedule(ctx)
+                }
+                if (Prefs.reminderOn) {
+                    Divider(16.dp)
+                    SettingRow(S.reminderAt, clock(java.time.LocalTime.parse(Prefs.reminderTime.padStart(5, '0'))), onClick = {
+                        val (h, m) = Prefs.reminderTime.split(":").map { it.toIntOrNull() ?: 0 }.let { it[0] to it.getOrElse(1) { 0 } }
+                        android.app.TimePickerDialog(ctx, { _, hh, mm ->
+                            Prefs.updateReminder(true, "%02d:%02d".format(hh, mm)); Reminders.schedule(ctx)
+                        }, h, m, false).show()
+                    })
+                }
+                Divider(16.dp)
+                SwitchRow(S.billAlerts, S.billAlertsDesc, Prefs.billAlerts) { on -> if (on) askNotify(); Prefs.updateBillAlerts(on); Reminders.schedule(ctx) }
+                Divider(16.dp)
+                SwitchRow(S.budgetAlertsTitle, S.budgetAlertsDesc, Prefs.budgetAlerts) { on -> Prefs.updateBudgetAlerts(on) }
+                Divider(16.dp)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Widgets, null, tint = P.accent, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(S.widgetTip, style = MaterialTheme.typography.bodyMedium, color = P.muted)
                 }
             }
 

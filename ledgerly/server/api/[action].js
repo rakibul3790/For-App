@@ -316,6 +316,7 @@ const actions = {
       note: String(raw.note || "").slice(0, 1000),
       currency: String(raw.currency || "").slice(0, 3).toUpperCase(),
       rateDate: String(raw.rateDate || "").slice(0, 10),
+      wallet: String(raw.wallet || "").slice(0, 40),
       updated: Number(raw.updated) || 0,
       deleted: !!raw.deleted,
     }));
@@ -338,13 +339,20 @@ const actions = {
       changed = true;
     }
     const rates = [...rateMap.values()];
-    if (changed) await writeDoc(key, "data", { entries, notes, rates, updated: Date.now() });
+    // money planner (wallets, income, budgets, goals, bills, debts): one blob, newest copy wins
+    let money = data.money || null;
+    const m = b.money;
+    if (m && typeof m.data === "string" && m.data.length <= 400000 && Number(m.updated) > ((money && money.updated) || 0)) {
+      money = { updated: Number(m.updated), data: m.data };
+      changed = true;
+    }
+    if (changed) await writeDoc(key, "data", { entries, notes, rates, money, updated: Date.now() });
     if (!p.lastSyncSaved || Date.now() - p.lastSyncSaved > 10 * 60 * 1000) {
       p.lastSync = Date.now();
       p.lastSyncSaved = Date.now();
       await writeDoc(key, "profile", p);
     }
-    return { status: "ok", entries, notes, rates, serverTime: Date.now() };
+    return { status: "ok", entries, notes, rates, money, serverTime: Date.now() };
   },
 
   async deleteAccount(req, b) {

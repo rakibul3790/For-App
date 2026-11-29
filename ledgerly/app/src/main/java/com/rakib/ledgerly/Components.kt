@@ -2,6 +2,8 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -314,8 +316,10 @@ fun ExpenseEditor(
     onSave: (Expense) -> Unit,
     onDelete: (Expense) -> Unit,
     onDismiss: () -> Unit,
+    onScan: (() -> Unit)? = null,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var wallet by remember { mutableStateOf(initial?.wallet ?: "") }
     var item by remember { mutableStateOf(initial?.item ?: prefillItem) }
     var amount by remember { mutableStateOf(initial?.let { plainAmount(it.amount) } ?: "") }
     var cat by remember { mutableStateOf(initial?.let { Category.of(it.category) } ?: ExpenseParser.categorize(prefillItem)) }
@@ -340,6 +344,21 @@ fun ExpenseEditor(
                         Spacer(Modifier.width(4.dp))
                         Text(S.delete, color = P.danger)
                     }
+                }
+            }
+            if (initial == null && onScan != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(P.accentSoft).clickable { onScan() }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.DocumentScanner, null, tint = P.accent, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(S.scanReceipt, style = MaterialTheme.typography.bodyLarge, color = P.text, fontWeight = FontWeight.SemiBold)
+                        Text(S.scanReceiptDesc, style = MaterialTheme.typography.labelMedium, color = P.muted)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = P.accent, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -409,6 +428,12 @@ fun ExpenseEditor(
                 Text(S.date, color = P.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Text(dateMedium(date), color = P.text, style = MaterialTheme.typography.bodyLarge)
             }
+            if (Money.wallets.size > 1) {
+                Spacer(Modifier.height(14.dp))
+                Text(S.walletLabel, style = MaterialTheme.typography.labelLarge, color = P.muted)
+                Spacer(Modifier.height(8.dp))
+                WalletChips(wallet) { wallet = it }
+            }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = note, onValueChange = { note = it }, label = { Text(S.note) }, singleLine = true,
@@ -432,6 +457,7 @@ fun ExpenseEditor(
                             currency = currency,
                             // a new expense locks today's rate table; an edited one keeps its original lock
                             rateDate = if (initial == null) Fx.lockKey() else initial.rateDate,
+                            wallet = wallet,
                         )
                     )
                 },
