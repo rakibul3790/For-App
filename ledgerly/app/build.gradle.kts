@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "2.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        versionName = "3.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
 
     signingConfigs {
@@ -44,7 +44,45 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    // Five colour versions of the same app, installable side by side.
+    // Emerald keeps the original app id, so it updates the installed Ledgerly and keeps its data.
+    flavorDimensions += "palette"
+    productFlavors {
+        create("emerald") {
+            dimension = "palette"
+            resValue("string", "app_name", "Ledgerly")
+            buildConfigField("String", "PALETTE", "\"emerald\"")
+        }
+        create("indigo") {
+            dimension = "palette"
+            applicationIdSuffix = ".indigo"
+            resValue("string", "app_name", "Ledgerly Indigo")
+            buildConfigField("String", "PALETTE", "\"indigo\"")
+        }
+        create("gold") {
+            dimension = "palette"
+            applicationIdSuffix = ".gold"
+            resValue("string", "app_name", "Ledgerly Gold")
+            buildConfigField("String", "PALETTE", "\"gold\"")
+        }
+        create("coral") {
+            dimension = "palette"
+            applicationIdSuffix = ".coral"
+            resValue("string", "app_name", "Ledgerly Coral")
+            buildConfigField("String", "PALETTE", "\"coral\"")
+        }
+        create("plum") {
+            dimension = "palette"
+            applicationIdSuffix = ".plum"
+            resValue("string", "app_name", "Ledgerly Plum")
+            buildConfigField("String", "PALETTE", "\"plum\"")
+        }
+    }
 
     lint {
         checkReleaseBuilds = false

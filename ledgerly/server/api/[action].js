@@ -287,40 +287,51 @@ const actions = {
     return { status: "ok" };
   },
 
-  /** Two-way merge. Each entry carries `updated` (ms) and may be a `deleted` tombstone; newest wins. */
+  /** Two-way merge of expenses and quick notes. Each item carries `updated` (ms) and may be a `deleted` tombstone; newest wins. */
   async sync(req, b) {
     const { key, p } = await auth(req);
     const incoming = Array.isArray(b.entries) ? b.entries : [];
-    if (incoming.length > MAX_ENTRIES) throw new ApiError(413, "TOO_MANY", "Too many entries");
-    const data = (await readDoc(key, "data")) || { entries: [] };
-    const map = new Map(data.entries.map((e) => [String(e.id), e]));
+    const incomingNotes = Array.isArray(b.notes) ? b.notes : [];
+    if (incoming.length + incomingNotes.length > MAX_ENTRIES) throw new ApiError(413, "TOO_MANY", "Too many entries");
+    const data = (await readDoc(key, "data")) || { entries: [], notes: [] };
+    data.notes = data.notes || [];
+
     let changed = false;
-    for (const raw of incoming) {
-      if (!raw || raw.id === undefined || raw.id === null) continue;
-      const e = {
-        id: String(raw.id),
-        item: String(raw.item || "").slice(0, 300),
-        amount: Number(raw.amount) || 0,
-        category: String(raw.category || "other").slice(0, 40),
-        time: Number(raw.time) || 0,
-        note: String(raw.note || "").slice(0, 1000),
-        updated: Number(raw.updated) || 0,
-        deleted: !!raw.deleted,
-      };
-      const cur = map.get(e.id);
-      if (!cur || e.updated > (cur.updated || 0)) { map.set(e.id, e); changed = true; }
+    function merge(list, items, clean) {
+      const map = new Map(list.map((e) => [String(e.id), e]));
+      for (const raw of items) {
+        if (!raw || raw.id === undefined || raw.id === null) continue;
+        const e = clean(raw);
+        const cur = map.get(e.id);
+        if (!cur || e.updated > (cur.updated || 0)) { map.set(e.id, e); changed = true; }
+      }
+      return [...map.values()];
     }
-    const entries = [...map.values()];
-    if (changed || !data.entries.length) {
-      await writeDoc(key, "data", { entries, updated: Date.now() });
-    }
-    p.lastSync = Date.now();
-    // profile write is cheap but not needed on every sync; only refresh it every 10 minutes
+    const entries = merge(data.entries, incoming, (raw) => ({
+      id: String(raw.id),
+      item: String(raw.item || "").slice(0, 300),
+      amount: Number(raw.amount) || 0,
+      category: String(raw.category || "other").slice(0, 40),
+      time: Number(raw.time) || 0,
+      note: String(raw.note || "").slice(0, 1000),
+      updated: Number(raw.updated) || 0,
+      deleted: !!raw.deleted,
+    }));
+    const notes = merge(data.notes, incomingNotes, (raw) => ({
+      id: String(raw.id),
+      text: String(raw.text || "").slice(0, 5000),
+      time: Number(raw.time) || 0,
+      pinned: !!raw.pinned,
+      updated: Number(raw.updated) || 0,
+      deleted: !!raw.deleted,
+    }));
+    if (changed) await writeDoc(key, "data", { entries, notes, updated: Date.now() });
     if (!p.lastSyncSaved || Date.now() - p.lastSyncSaved > 10 * 60 * 1000) {
+      p.lastSync = Date.now();
       p.lastSyncSaved = Date.now();
       await writeDoc(key, "profile", p);
     }
-    return { status: "ok", entries, serverTime: Date.now() };
+    return { status: "ok", entries, notes, serverTime: Date.now() };
   },
 
   async deleteAccount(req, b) {

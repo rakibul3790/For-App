@@ -308,6 +308,95 @@ object Store {
     }
 }
 
+/* ---------------------------------------------------------------- quick notes */
+
+data class Note(val id: Long, val text: String, val time: Long, val updated: Long = time, val pinned: Boolean = false)
+
+/** Quick notes: things said by voice without a currency, or written by hand. Synced like expenses. */
+object Notes {
+    private lateinit var file: File
+    val list = mutableStateListOf<Note>()
+    private val tombstones = HashMap<Long, Long>()
+    var onChange: (() -> Unit)? = null
+
+    fun init(ctx: Context) {
+        if (::file.isInitialized) return
+        file = File(ctx.filesDir, "notes.json")
+        try {
+            if (file.exists()) {
+                val root = JSONObject(file.readText())
+                val arr = root.optJSONArray("notes") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    list.add(Note(o.getLong("id"), o.optString("text"), o.getLong("time"), o.optLong("updated", o.getLong("time")), o.optBoolean("pinned")))
+                }
+                root.optJSONObject("tombstones")?.let { t -> t.keys().forEach { k -> k.toLongOrNull()?.let { tombstones[it] = t.optLong(k) } } }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun toJson(n: Note) = JSONObject().put("id", n.id).put("text", n.text).put("time", n.time).put("updated", n.updated).put("pinned", n.pinned)
+
+    private fun save(notify: Boolean = true) {
+        val arr = JSONArray(); list.forEach { arr.put(toJson(it)) }
+        val t = JSONObject(); tombstones.forEach { (k, v) -> t.put(k.toString(), v) }
+        val tmp = File(file.parentFile, "notes.json.tmp")
+        tmp.writeText(JSONObject().put("notes", arr).put("tombstones", t).toString())
+        if (!tmp.renameTo(file)) { file.writeText(tmp.readText()); tmp.delete() }
+        if (notify) onChange?.invoke()
+    }
+
+    /** Newest first; pinned on top. */
+    val sorted: List<Note> get() = list.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.time })
+
+    fun add(text: String): Note {
+        val now = System.currentTimeMillis()
+        val n = Note(Store.newId(), text.trim(), now, now)
+        list.add(n); save(); return n
+    }
+
+    fun update(n: Note) {
+        val i = list.indexOfFirst { it.id == n.id }
+        if (i >= 0) { list[i] = n.copy(updated = System.currentTimeMillis()); save() }
+    }
+
+    fun delete(id: Long) { if (list.removeAll { it.id == id }) { tombstones[id] = System.currentTimeMillis(); save() } }
+
+    fun restore(n: Note) { tombstones.remove(n.id); list.add(n.copy(updated = System.currentTimeMillis())); save() }
+
+    fun changesSince(since: Long): JSONArray {
+        val arr = JSONArray()
+        for (n in list) if (n.updated > since) arr.put(toJson(n).put("id", n.id.toString()))
+        for ((id, at) in tombstones) if (at > since) arr.put(JSONObject().put("id", id.toString()).put("deleted", true).put("updated", at))
+        return arr
+    }
+
+    fun applyRemote(arr: JSONArray) {
+        val local = HashMap<Long, Note>(); list.forEach { local[it.id] = it }
+        var changed = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").toLongOrNull() ?: continue
+            val upd = o.optLong("updated", 0)
+            if (o.optBoolean("deleted", false)) {
+                val cur = local[id]
+                if (cur != null && cur.updated <= upd) { local.remove(id); changed = true }
+                if ((tombstones[id] ?: 0L) < upd) tombstones[id] = upd
+            } else {
+                val dead = tombstones[id]
+                if (dead != null && dead >= upd) continue
+                val cur = local[id]
+                if (cur == null || cur.updated < upd) {
+                    local[id] = Note(id, o.optString("text"), o.optLong("time"), upd, o.optBoolean("pinned"))
+                    changed = true
+                }
+            }
+        }
+        if (changed) { list.clear(); list.addAll(local.values) }
+        save(notify = false)
+    }
+}
+
 /* ---------------------------------------------------------------- settings */
 
 object Prefs {
@@ -341,6 +430,8 @@ object Prefs {
         private set
 
     // app lock
+    var autoConfirm by mutableStateOf(true)
+        private set
     var secureScreen by mutableStateOf(false)
         private set
     var lockType by mutableStateOf("none")   // "none" | "pin" | "password" | "biometric"
@@ -365,6 +456,7 @@ object Prefs {
         lastSync = sp.getLong("lastSync", 0L)
         lockType = sp.getString("lockType", "none") ?: "none"
         secureScreen = sp.getBoolean("secureScreen", false)
+        autoConfirm = sp.getBoolean("autoConfirm", true)
         deviceId = sp.getString("deviceId", null) ?: UUID.randomUUID().toString().also { sp.edit().putString("deviceId", it).apply() }
     }
 
@@ -374,6 +466,7 @@ object Prefs {
     fun updateCurrency(v: String) { currency = v; sp.edit().putString("currency", v).apply() }
     fun updateSmartVoice(v: Boolean) { smartVoice = v; sp.edit().putBoolean("smartVoice", v).apply() }
     fun updateModel(v: String) { workingModel = v; sp.edit().putString("model", v).apply() }
+    fun updateAutoConfirm(v: Boolean) { autoConfirm = v; sp.edit().putBoolean("autoConfirm", v).apply() }
     fun updateSecureScreen(v: Boolean) { secureScreen = v; sp.edit().putBoolean("secureScreen", v).apply() }
     fun updateChartType(v: String) { chartType = v; sp.edit().putString("chartType", v).apply() }
 

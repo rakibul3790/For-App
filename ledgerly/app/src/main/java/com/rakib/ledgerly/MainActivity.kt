@@ -51,18 +51,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -114,8 +118,10 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         Prefs.init(applicationContext)
         Store.init(applicationContext)
+        Notes.init(applicationContext)
         Cloud.start()
-        if (savedInstanceState == null) AppLock.onColdStart()
+        val coldStart = savedInstanceState == null
+        if (coldStart) AppLock.onColdStart()
         setContent {
             val dark = when (Prefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             val view = LocalView.current
@@ -130,7 +136,7 @@ class MainActivity : FragmentActivity() {
                 if (Prefs.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-            LedgerlyTheme(dark) { App() }
+            LedgerlyTheme(dark) { App(showIntro = coldStart) }
         }
     }
 
@@ -139,13 +145,14 @@ class MainActivity : FragmentActivity() {
     override fun onStop() { super.onStop(); AppLock.onStop() }
 }
 
-enum class Tab { TODAY, HISTORY, REPORTS, ASSISTANT, SETTINGS }
+enum class Tab { TODAY, HISTORY, NOTES, REPORTS, SETTINGS }
 
 sealed interface Route {
     data class MonthView(val ym: YearMonth) : Route
     data class DayView(val date: LocalDate) : Route
     data object Account : Route
     data object Privacy : Route
+    data object Assistant : Route
 }
 
 data class EditorRequest(val initial: Expense?, val date: LocalDate, val prefill: String = "")
@@ -161,6 +168,9 @@ class Actions(
     val openDay: (LocalDate) -> Unit,
     val openAccount: () -> Unit,
     val openPrivacy: () -> Unit,
+    val openAssistant: () -> Unit,
+    val openNotes: () -> Unit,
+    val openReports: () -> Unit,
     val back: () -> Unit,
     val toast: (String) -> Unit,
 )
@@ -169,7 +179,7 @@ class Actions(
 private data class Screen(val depth: Int, val route: Route?, val tab: Tab)
 
 @Composable
-fun App() {
+fun App(showIntro: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -188,7 +198,9 @@ fun App() {
     val stack = remember { mutableStateListOf<Route>() }
     var editor by remember { mutableStateOf<EditorRequest?>(null) }
 
-    if (tab == Tab.ASSISTANT && !Prefs.hasKey) tab = Tab.SETTINGS
+    var intro by remember { mutableStateOf(showIntro) }
+    var voiceDate by remember { mutableStateOf(today) }
+    var pending by remember { mutableStateOf<Pair<List<ParsedItem>, String>?>(null) }
 
     fun toast(msg: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(msg) } }
 
@@ -204,7 +216,21 @@ fun App() {
         }
     }
 
-    /** Text from typing or the voice: parse offline first, Gemini only as a backup. */
+    /** Saves expenses (and the leftover words as a quick note) right away, or asks first when auto-confirm is off. */
+    fun saveVoice(items: List<ParsedItem>, note: String, date: LocalDate) {
+        if (items.isNotEmpty()) saveParsed(items, date)
+        if (note.isNotBlank()) {
+            Notes.add(note)
+            if (items.isEmpty()) scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(S.noteSaved + "\n" + note.take(80)) }
+        }
+    }
+
+    fun commitVoice(items: List<ParsedItem>, note: String) {
+        if (items.isEmpty() && note.isBlank()) { toast(S.nothingHeard); return }
+        if (Prefs.autoConfirm) saveVoice(items, note, voiceDate) else pending = items to note
+    }
+
+    /** Text from typing: parse offline first, Gemini only as a backup. */
     fun handleText(text: String, date: LocalDate) {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -228,7 +254,6 @@ fun App() {
 
     /* ---- voice ---- */
 
-    var voiceDate by remember { mutableStateOf(today) }
     var phase by remember { mutableStateOf(VoicePhase.IDLE) }
     var level by remember { mutableFloatStateOf(0f) }
     var heard by remember { mutableStateOf("") }
@@ -241,7 +266,7 @@ fun App() {
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
             val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!text.isNullOrBlank()) handleText(text, voiceDate)
+            if (!text.isNullOrBlank()) { val v = ExpenseParser.parseVoice(text); commitVoice(v.items, v.note) }
         }
     }
 
@@ -276,7 +301,7 @@ fun App() {
             override fun onFinished(text: String) {
                 phase = VoicePhase.IDLE
                 session = null
-                if (text.isNotBlank()) handleText(text, voiceDate)
+                if (text.isNotBlank()) { val r = ExpenseParser.parseVoice(text); commitVoice(r.items, r.note) } else toast(S.nothingHeard)
             }
         })
         session = s
@@ -312,8 +337,8 @@ fun App() {
                 val r = Gemini.expensesFromAudio(recorder.file)
                 phase = VoicePhase.IDLE
                 when {
-                    r.items.isNotEmpty() -> saveParsed(r.items, voiceDate)
-                    r.transcript.isNotBlank() -> handleText(r.transcript, voiceDate)
+                    r.items.isNotEmpty() || r.note.isNotBlank() -> commitVoice(r.items, r.note)
+                    r.transcript.isNotBlank() -> { val p = ExpenseParser.parseVoice(r.transcript); commitVoice(p.items, p.note) }
                     else -> toast(S.nothingHeard)
                 }
             } catch (e: GeminiException) {
@@ -349,6 +374,9 @@ fun App() {
         openDay = { stack.add(Route.DayView(it)) },
         openAccount = { stack.add(Route.Account) },
         openPrivacy = { stack.add(Route.Privacy) },
+        openAssistant = { stack.add(Route.Assistant) },
+        openNotes = { stack.clear(); tab = Tab.NOTES },
+        openReports = { stack.clear(); tab = Tab.REPORTS },
         back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) },
         toast = { toast(it) },
     )
@@ -356,9 +384,13 @@ fun App() {
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
     BackHandler(enabled = stack.isEmpty() && tab != Tab.TODAY) { tab = Tab.TODAY }
 
-    val tabs = Tab.entries.filter { it != Tab.ASSISTANT || Prefs.hasKey }
+    val tabs = Tab.entries
     val imeOpen = WindowInsets.isImeVisible
 
+    if (intro) {
+        IntroScreen(onDone = { intro = false })
+        return
+    }
     if (AppLock.locked) {
         LockScreen(onUnlocked = { AppLock.locked = false }, toast = { toast(it) })
         return
@@ -373,26 +405,7 @@ fun App() {
                 visible = stack.isEmpty() && !imeOpen,
                 enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
             ) {
-                Column {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(P.line))
-                    NavigationBar(containerColor = P.card, tonalElevation = 0.dp) {
-                        tabs.forEach { t ->
-                            val (label, on, off) = tabInfo(t)
-                            val selected = tab == t
-                            val iconScale by animateFloatAsState(if (selected) 1.1f else 1f, label = "tab")
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { tab = t },
-                                icon = { Icon(if (selected) on else off, contentDescription = label, modifier = Modifier.scale(iconScale)) },
-                                label = { Text(label, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = P.accent, selectedTextColor = P.accent,
-                                    indicatorColor = P.accentSoft, unselectedIconColor = P.muted, unselectedTextColor = P.muted,
-                                ),
-                            )
-                        }
-                    }
-                }
+                FloatingNav(tabs, tab) { tab = it }
             }
         },
     ) { pad ->
@@ -417,11 +430,12 @@ fun App() {
                     is Route.DayView -> DayScreen(top.date, today, actions)
                     Route.Account -> AccountScreen(actions)
                     Route.Privacy -> PrivacyScreen(actions)
+                    Route.Assistant -> Column(Modifier.fillMaxSize()) { SubTopBar(S.assistantTitle, actions.back); Box(Modifier.weight(1f)) { AssistantScreen(today, actions, showTitle = false) } }
                     null -> when (sc.tab) {
                         Tab.TODAY -> TodayScreen(today, actions)
                         Tab.HISTORY -> HistoryScreen(today, actions)
                         Tab.REPORTS -> ReportsScreen(today, actions)
-                        Tab.ASSISTANT -> AssistantScreen(today, actions)
+                        Tab.NOTES -> NotesScreen(today, actions)
                         Tab.SETTINGS -> SettingsScreen(actions)
                     }
                 }
@@ -446,6 +460,10 @@ fun App() {
         )
     }
 
+    pending?.let { (items, note) ->
+        VoiceConfirmSheet(items, note, onSave = { its, n -> pending = null; saveVoice(its, n, voiceDate) }, onDismiss = { pending = null })
+    }
+
     if (phase != VoicePhase.IDLE) {
         VoiceDialog(
             phase = phase, level = level, heard = heard, partial = heardPartial, offline = offlineMode,
@@ -460,11 +478,84 @@ fun App() {
 }
 
 private fun tabInfo(t: Tab): Triple<String, ImageVector, ImageVector> = when (t) {
-    Tab.TODAY -> Triple(S.tabToday, Icons.Filled.Today, Icons.Outlined.Today)
+    Tab.TODAY -> Triple(S.tabToday, Icons.Filled.Home, Icons.Outlined.Home)
     Tab.HISTORY -> Triple(S.tabHistory, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth)
-    Tab.REPORTS -> Triple(S.tabReports, Icons.Filled.BarChart, Icons.Outlined.BarChart)
-    Tab.ASSISTANT -> Triple(S.tabAssistant, Icons.Filled.Forum, Icons.Outlined.Forum)
+    Tab.NOTES -> Triple(S.tabNotes, Icons.AutoMirrored.Filled.StickyNote2, Icons.AutoMirrored.Outlined.StickyNote2)
+    Tab.REPORTS -> Triple(S.tabReports, Icons.Filled.Insights, Icons.Outlined.Insights)
     Tab.SETTINGS -> Triple(S.tabSettings, Icons.Filled.Settings, Icons.Outlined.Settings)
+}
+
+/** Floating pill navigation: the selected tab grows a soft pill with its label. */
+@Composable
+private fun FloatingNav(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
+    Box(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(P.bg.copy(alpha = 0f), P.bg)))) {
+        Row(
+            Modifier.navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 4.dp).fillMaxWidth().height(66.dp)
+                .shadow(12.dp, RoundedCornerShape(33.dp)).clip(RoundedCornerShape(33.dp)).background(P.card)
+                .border(1.dp, P.line, RoundedCornerShape(33.dp)).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            tabs.forEach { t ->
+                val (label, on, off) = tabInfo(t)
+                val sel = t == selected
+                val bg by androidx.compose.animation.animateColorAsState(if (sel) P.accentSoft else P.card, label = "navbg")
+                val tint by androidx.compose.animation.animateColorAsState(if (sel) P.accent else P.muted, label = "navtint")
+                Row(
+                    Modifier.clip(RoundedCornerShape(24.dp)).background(bg)
+                        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onSelect(t) }
+                        .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
+                        .padding(horizontal = if (sel) 14.dp else 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (sel) on else off, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+                    if (sel) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Opening animation: the logo's bars grow in, the name rises, then it fades into the app. */
+@Composable
+private fun IntroScreen(onDone: () -> Unit) {
+    val prog = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scale = remember { androidx.compose.animation.core.Animatable(0.7f) }
+    val word = remember { androidx.compose.animation.core.Animatable(0f) }
+    val out = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(Unit) {
+        launch { scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 260f)) }
+        prog.animateTo(1f, tween(750, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        word.animateTo(1f, tween(420))
+        delay(380)
+        out.animateTo(0f, tween(300))
+        onDone()
+    }
+    Box(
+        Modifier.fillMaxSize().background(P.bg).graphicsLayer { alpha = out.value },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                    .shadow(18.dp, RoundedCornerShape(30.dp), ambientColor = P.accent, spotColor = P.accent).clip(RoundedCornerShape(30.dp)),
+            ) { LogoMark(108.dp, progress = prog.value) }
+            Spacer(Modifier.height(22.dp))
+            Text(
+                "Ledgerly", style = MaterialTheme.typography.headlineLarge, color = P.text,
+                modifier = Modifier.graphicsLayer { alpha = word.value; translationY = (1f - word.value) * 24f },
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (isBn) "বলুন · হিসাব রাখুন · সঞ্চয় করুন" else "Speak · Track · Save",
+                style = MaterialTheme.typography.bodyMedium, color = P.muted,
+                modifier = Modifier.graphicsLayer { alpha = word.value * 0.9f; translationY = (1f - word.value) * 30f },
+            )
+        }
+    }
 }
 
 /** Listening screen: live waveform, live transcript, Done / Cancel. */
@@ -526,6 +617,30 @@ private fun VoiceDialog(phase: VoicePhase, level: Float, heard: String, partial:
                         shown.ifBlank { "…" },
                         style = MaterialTheme.typography.bodyLarge, color = if (shown.isBlank()) P.faint else P.text,
                     )
+                }
+                val live = remember(heard, partial) { ExpenseParser.parseVoice(listOf(heard, partial).filter { it.isNotBlank() }.joinToString(", ")) }
+                Spacer(Modifier.height(10.dp))
+                if (live.items.isEmpty()) {
+                    Text(S.currencyHint, style = MaterialTheme.typography.labelMedium, color = P.faint, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                } else {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        live.items.forEach { p ->
+                            val appear = remember(p) { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+                            androidx.compose.animation.AnimatedVisibility(visibleState = appear, enter = scaleIn() + fadeIn()) {
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(16.dp)).background(P.accentSoft).padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(p.category.icon(), null, tint = p.category.color(), modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text((p.item.ifBlank { S.categoryName(p.category) }) + " · " + money(p.amount), style = MaterialTheme.typography.labelMedium, color = P.text)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(20.dp))

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="logo_1">#FFE85D3F</color>
+    <color name="logo_2">#FFF28B6F</color>
+    <color name="logo_3">#FFF9C7B8</color>
+    <color name="bg">#FFFBF8F6</color>
+    <color name="accent">#FFE85D3F</color>
+</resources>

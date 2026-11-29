@@ -25,6 +25,17 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.outlined.Person
@@ -100,19 +111,31 @@ fun PeriodSwitcher(title: String, canPrev: Boolean, canNext: Boolean, onPrev: ()
     }
 }
 
-/** Typing + mic bar used to add expenses. */
+/** Typing + mic bar used to add expenses. The mic softly pulses to invite speaking. */
 @Composable
 fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, coverNavBar: Boolean) {
     var text by remember { mutableStateOf("") }
     val insets = if (coverNavBar) Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)) else Modifier.imePadding()
-    Column(Modifier.fillMaxWidth().background(P.card).then(insets)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(P.line))
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onPlus) { Icon(Icons.Filled.Add, contentDescription = S.addExpense, tint = P.muted) }
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(P.bg).border(1.dp, P.line, RoundedCornerShape(24.dp))
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
-            ) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
+    val ring by pulse.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1800), androidx.compose.animation.core.RepeatMode.Restart),
+        label = "ring",
+    )
+    Row(
+        Modifier.fillMaxWidth().then(insets).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(27.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(27.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onPlus) {
+                Box(Modifier.size(32.dp).clip(CircleShape).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, contentDescription = S.addExpense, tint = P.accent, modifier = Modifier.size(20.dp))
+                }
+            }
+            Box(Modifier.weight(1f).padding(end = 12.dp)) {
                 if (text.isEmpty()) Text(S.typeHint, style = MaterialTheme.typography.bodyLarge, color = P.faint, maxLines = 1)
                 BasicTextField(
                     value = text,
@@ -125,19 +148,30 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            val sending = text.isNotBlank()
+        }
+        Spacer(Modifier.width(10.dp))
+        val sending = text.isNotBlank()
+        Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+            if (!sending) {
+                Box(
+                    Modifier.size(58.dp).graphicsLayer { scaleX = 0.8f + ring * 0.45f; scaleY = 0.8f + ring * 0.45f; alpha = (1f - ring) * 0.45f }
+                        .clip(CircleShape).background(P.accent),
+                )
+            }
             Box(
-                Modifier.size(50.dp).clip(CircleShape).background(P.accent)
+                Modifier.size(54.dp).shadow(8.dp, CircleShape, ambientColor = P.accent, spotColor = P.accent).clip(CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(P.hero, P.heroEnd)))
                     .clickable { if (sending) { onSend(text); text = "" } else onMic() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    if (sending) Icons.AutoMirrored.Filled.Send else Icons.Filled.Mic,
-                    contentDescription = if (sending) S.add else S.voice,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(if (sending) 22.dp else 26.dp),
-                )
+                androidx.compose.animation.AnimatedContent(sending, label = "micsend") { snd ->
+                    Icon(
+                        if (snd) Icons.AutoMirrored.Filled.Send else Icons.Filled.Mic,
+                        contentDescription = if (snd) S.add else S.voice,
+                        tint = Color.White,
+                        modifier = Modifier.size(if (snd) 22.dp else 26.dp),
+                    )
+                }
             }
         }
     }
@@ -159,53 +193,272 @@ private fun EntriesPanel(list: List<Expense>, a: Actions, showDate: Boolean = fa
 
 /** Money that counts up/down smoothly when it changes. */
 @Composable
-fun AnimatedMoney(amount: Double, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
-    val v by androidx.compose.animation.core.animateFloatAsState(amount.toFloat(), androidx.compose.animation.core.tween(700), label = "money")
+fun AnimatedMoney(amount: Double, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val v by androidx.compose.animation.core.animateFloatAsState(amount.toFloat(), androidx.compose.animation.core.tween(800), label = "money")
     val shown = if (kotlin.math.abs(v - amount.toFloat()) < 0.01f) amount else kotlin.math.round(v.toDouble())
     Text(money(shown), style = style, color = color, modifier = modifier, maxLines = 1)
 }
 
+/** Fades and slides a block in, a little after the block before it. */
 @Composable
-private fun HeroCard(today: LocalDate, list: List<Expense>, monthTotal: Double, a: Actions) {
-    val month = YearMonth.from(today)
-    Column(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(P.hero).padding(20.dp),
+fun Reveal(index: Int, content: @Composable () -> Unit) {
+    val anim = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(70L * index)
+        anim.animateTo(1f, androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    Box(Modifier.graphicsLayer { alpha = anim.value; translationY = (1f - anim.value) * 40f }) { content() }
+}
+
+fun greeting(): String = when (java.time.LocalTime.now().hour) {
+    in 4..11 -> S.goodMorning
+    in 12..16 -> S.goodAfternoon
+    in 17..20 -> S.goodEvening
+    else -> S.goodNight
+}
+
+@Composable
+private fun HomeHeader(today: LocalDate, a: Actions) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LogoMark(26.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Ledgerly", style = MaterialTheme.typography.titleMedium, color = P.heroText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            if (Prefs.signedIn) {
-                if (Cloud.syncing) androidx.compose.material3.CircularProgressIndicator(color = P.heroText, strokeWidth = 2.dp, modifier = Modifier.size(16.dp).padding(end = 0.dp))
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.clip(CircleShape).clickable { a.openAccount() }) { Avatar(Prefs.accountEmail, 34.dp) }
-            } else {
-                Box(
-                    Modifier.size(34.dp).clip(CircleShape).background(P.heroText.copy(alpha = 0.14f)).clickable { a.openAccount() },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Outlined.Person, contentDescription = S.profile, tint = P.heroText, modifier = Modifier.size(20.dp)) }
-            }
+        Column(Modifier.weight(1f)) {
+            Text(greeting(), style = MaterialTheme.typography.bodyMedium, color = P.muted)
+            Text(dayName(today.dayOfWeek) + ", " + dateShort(today), style = MaterialTheme.typography.titleLarge, color = P.text, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(18.dp))
-        Text(dateLong(today), style = MaterialTheme.typography.bodyMedium, color = P.heroMuted)
-        Spacer(Modifier.height(10.dp))
-        Text(S.todaySpending, style = MaterialTheme.typography.bodyMedium, color = P.heroMuted)
-        AnimatedMoney(list.total(), MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp), P.heroText)
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HeroPill(S.entries(list.size)) {}
-            HeroPill(S.thisMonth + " " + money(monthTotal)) { a.openMonth(month) }
+        if (Prefs.hasKey) {
+            Box(
+                Modifier.size(42.dp).clip(CircleShape).background(P.card).border(1.dp, P.line, CircleShape).clickable { a.openAssistant() },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.AutoAwesome, contentDescription = S.askAi, tint = P.accent, modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(10.dp))
+        }
+        if (Prefs.signedIn) {
+            Box(Modifier.clip(CircleShape).clickable { a.openAccount() }) { Avatar(Prefs.accountEmail, 42.dp) }
+        } else {
+            Box(
+                Modifier.size(42.dp).clip(CircleShape).background(P.card).border(1.dp, P.line, CircleShape).clickable { a.openAccount() },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.Person, contentDescription = S.profile, tint = P.text, modifier = Modifier.size(22.dp)) }
         }
     }
 }
 
 @Composable
-private fun HeroPill(text: String, onClick: () -> Unit) {
-    Text(
-        text, style = MaterialTheme.typography.labelLarge, color = P.heroText,
-        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(P.heroText.copy(alpha = 0.13f)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
+    val month = YearMonth.from(today)
+    val monthTotal = Store.expenses.filter { it.month == month }.total()
+    val yesterday = Store.expenses.filter { it.date == today.minusDays(1) }.total()
+    val todayTotal = list.total()
+    val avg = monthTotal / today.dayOfMonth
+    Box(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .shadow(14.dp, RoundedCornerShape(28.dp), ambientColor = P.hero, spotColor = P.hero)
+            .clip(RoundedCornerShape(28.dp))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(P.hero, P.heroEnd))),
+    ) {
+        // quiet decorative rings, top-right
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val c = androidx.compose.ui.geometry.Offset(size.width * 0.92f, size.height * 0.05f)
+            for (r in listOf(70f, 130f, 190f)) {
+                drawCircle(Color.White.copy(alpha = 0.07f), radius = r * density, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * density))
+            }
+        }
+        Column(Modifier.padding(22.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(S.todaySpending, style = MaterialTheme.typography.bodyMedium, color = P.heroMuted, modifier = Modifier.weight(1f))
+                if (Prefs.signedIn && Cloud.syncing) {
+                    androidx.compose.material3.CircularProgressIndicator(color = P.heroText, strokeWidth = 1.5.dp, modifier = Modifier.size(14.dp))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            AnimatedMoney(todayTotal, MaterialTheme.typography.displaySmall, P.heroText)
+            Spacer(Modifier.height(10.dp))
+            // vs yesterday
+            if (yesterday > 0 || todayTotal > 0) {
+                val diff = todayTotal - yesterday
+                val label = when {
+                    yesterday == 0.0 -> S.entries(list.size)
+                    kotlin.math.abs(diff) < 0.5 -> S.sameAsYesterday
+                    diff < 0 -> money(-diff) + " " + S.yesterdayLess
+                    else -> money(diff) + " " + S.yesterdayMore
+                }
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (yesterday > 0 && kotlin.math.abs(diff) >= 0.5) {
+                        Icon(
+                            if (diff < 0) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward, null,
+                            tint = P.heroText, modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = P.heroText)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.16f)))
+            Spacer(Modifier.height(14.dp))
+            Row {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { a.openMonth(month) }) {
+                    Text(S.thisMonth, style = MaterialTheme.typography.labelMedium, color = P.heroMuted)
+                    AnimatedMoney(monthTotal, MaterialTheme.typography.titleMedium, P.heroText)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(S.dailyAverage, style = MaterialTheme.typography.labelMedium, color = P.heroMuted)
+                    AnimatedMoney(avg, MaterialTheme.typography.titleMedium, P.heroText)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val sc by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.92f else 1f, label = "qa")
+    Column(
+        modifier.graphicsLayer { scaleX = sc; scaleY = sc }.clip(RoundedCornerShape(18.dp)).clickable(interactionSource = src, indication = null, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = P.accent, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = P.text, maxLines = 1)
+    }
+}
+
+@Composable
+private fun CategoryChips(list: List<Expense>) {
+    val rows = list.groupBy { Category.of(it.category) }.map { it.key to it.value.total() }.sortedByDescending { it.second }
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(rows.size) { i ->
+            val (c, v) = rows[i]
+            Row(
+                Modifier.clip(RoundedCornerShape(16.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(16.dp)).padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CategoryBadge(c, 34.dp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(S.categoryName(c), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1)
+                    Text(money(v), style = MaterialTheme.typography.titleMedium, color = P.text)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotesPreview(a: Actions) {
+    val notes = Notes.sorted
+    Panel(Modifier.padding(horizontal = 16.dp).clickable { a.openNotes() }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, tint = P.accent, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(S.quickNotes, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.weight(1f))
+            Text(S.notesCount(notes.size), style = MaterialTheme.typography.labelMedium, color = P.muted)
+            Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.size(20.dp))
+        }
+        notes.take(2).forEach { n ->
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 7.dp).size(6.dp).clip(CircleShape).background(P.accent2))
+                Spacer(Modifier.width(10.dp))
+                Text(n.text, style = MaterialTheme.typography.bodyMedium, color = P.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryCard(e: Expense, first: Boolean, last: Boolean, a: Actions, showDate: Boolean = false, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(
+        topStart = if (first) 20.dp else 0.dp, topEnd = if (first) 20.dp else 0.dp,
+        bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp,
     )
+    Column(modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(P.card)) {
+        if (first) Spacer(Modifier.height(4.dp))
+        ExpenseRow(e, showDate) { a.openEditor(EditorRequest(e, e.date)) }
+        if (!last) Divider() else Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+fun TodayScreen(today: LocalDate, a: Actions) {
+    val list = Store.expenses.filter { it.date == today }.sortedByDescending { it.time }
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+            item { Reveal(0) { HomeHeader(today, a) } }
+            item { Reveal(1) { HeroCard(today, list, a) } }
+            item {
+                Reveal(2) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp)) {
+                        QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f)) { a.openEditor(EditorRequest(null, today)) }
+                        QuickAction(Icons.Filled.Mic, S.voice, Modifier.weight(1f)) { a.startVoice(today) }
+                        QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.weight(1f)) { a.openNotes() }
+                        QuickAction(Icons.Outlined.Insights, S.tabReports, Modifier.weight(1f)) { a.openReports() }
+                    }
+                }
+            }
+            if (list.isNotEmpty()) {
+                item {
+                    Reveal(3) {
+                        Column {
+                            Text(S.todayCategories, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
+                            CategoryChips(list)
+                            Spacer(Modifier.height(18.dp))
+                        }
+                    }
+                }
+            }
+            if (Notes.list.isNotEmpty()) {
+                item { Reveal(4) { Column { NotesPreview(a); Spacer(Modifier.height(18.dp)) } } }
+            }
+            item {
+                Reveal(5) {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(S.transactions, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.weight(1f))
+                        Text(S.entries(list.size), style = MaterialTheme.typography.labelMedium, color = P.muted)
+                    }
+                }
+            }
+            if (list.isEmpty()) {
+                item {
+                    Reveal(6) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.graphicsLayer { alpha = 0.55f }) { LogoMark(64.dp, tile = false) }
+                            Spacer(Modifier.height(10.dp))
+                            Text(S.noSpendYet, style = MaterialTheme.typography.bodyMedium, color = P.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Spacer(Modifier.height(4.dp))
+                            Text(S.currencyHint, style = MaterialTheme.typography.labelMedium, color = P.faint, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
+                    EntryCard(e, i == 0, i == list.lastIndex, a, modifier = Modifier.animateItem())
+                }
+            }
+        }
+        EntryBar(
+            onSend = { a.quickAdd(it, today) },
+            onMic = { a.startVoice(today) },
+            onPlus = { a.openEditor(EditorRequest(null, today)) },
+            coverNavBar = false,
+        )
+    }
 }
 
 /** Draggable spending chart with Bar/Graph switch (and Days/Months when [allowMonths]). */
@@ -225,52 +478,6 @@ fun TrendCard(today: LocalDate, a: Actions, title: String, height: androidx.comp
         TrendChart(today, gran, Prefs.chartType, height = height, onOpen = { d -> a.openDay(d) })
         Spacer(Modifier.height(6.dp))
         Text(S.dragHint, style = MaterialTheme.typography.labelMedium, color = P.faint)
-    }
-}
-
-@Composable
-private fun EntryCard(e: Expense, first: Boolean, last: Boolean, a: Actions, showDate: Boolean = false, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(
-        topStart = if (first) 16.dp else 0.dp, topEnd = if (first) 16.dp else 0.dp,
-        bottomStart = if (last) 16.dp else 0.dp, bottomEnd = if (last) 16.dp else 0.dp,
-    )
-    Column(modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(P.card)) {
-        if (first) Spacer(Modifier.height(4.dp))
-        ExpenseRow(e, showDate) { a.openEditor(EditorRequest(e, e.date)) }
-        if (!last) Divider() else Spacer(Modifier.height(4.dp))
-    }
-}
-
-@Composable
-fun TodayScreen(today: LocalDate, a: Actions) {
-    val list = Store.expenses.filter { it.date == today }.sortedByDescending { it.time }
-    val month = YearMonth.from(today)
-    val monthTotal = Store.expenses.filter { it.month == month }.total()
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
-            item { Spacer(Modifier.statusBarsPadding().height(10.dp)) }
-            item { HeroCard(today, list, monthTotal, a) }
-            item { Spacer(Modifier.height(14.dp)); TrendCard(today, a, S.recentDays, 150.dp, allowMonths = false) }
-            item {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(S.todaySpending, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.weight(1f))
-                    Text(S.entries(list.size), style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                }
-            }
-            if (list.isEmpty()) {
-                item { EmptyState(S.noEntriesToday, S.noEntriesHint) }
-            } else {
-                itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
-                    EntryCard(e, i == 0, i == list.lastIndex, a, modifier = Modifier.animateItem())
-                }
-            }
-        }
-        EntryBar(
-            onSend = { a.quickAdd(it, today) },
-            onMic = { a.startVoice(today) },
-            onPlus = { a.openEditor(EditorRequest(null, today)) },
-            coverNavBar = false,
-        )
     }
 }
 

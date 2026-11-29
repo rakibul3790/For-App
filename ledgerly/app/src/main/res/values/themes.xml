@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FFF6F7F9</color>
-    <color name="accent">#FF0F6E56</color>
-    <color name="icon_bg">#FF0F6E56</color>
+    <color name="icon_bg">#FFFFFFFF</color>
 
     <style name="Theme.Ledgerly" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>

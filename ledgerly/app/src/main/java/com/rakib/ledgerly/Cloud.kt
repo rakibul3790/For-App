@@ -113,6 +113,7 @@ object Cloud {
     /** Called on app start: refresh profile + sync. */
     fun start() {
         Store.onChange = { syncSoon() }
+        Notes.onChange = { syncSoon() }
         if (!Prefs.signedIn) return
         scope.launch {
             try {
@@ -140,9 +141,10 @@ object Cloud {
             try {
                 val since = Prefs.lastSync
                 val started = System.currentTimeMillis()
-                val changes: JSONArray = Store.changesSince(if (since == 0L) 0L else since - 60_000)
-                val r = call("sync", JSONObject().put("entries", changes), authed = true)
+                val from = if (since == 0L) 0L else since - 60_000
+                val r = call("sync", JSONObject().put("entries", Store.changesSince(from)).put("notes", Notes.changesSince(from)), authed = true)
                 Store.applyRemote(r.optJSONArray("entries") ?: JSONArray())
+                r.optJSONArray("notes")?.let { Notes.applyRemote(it) }
                 Prefs.updateLastSync(started)
                 syncError = null
                 true

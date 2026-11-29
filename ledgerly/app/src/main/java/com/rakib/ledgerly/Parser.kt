@@ -89,10 +89,12 @@ object ExpenseParser {
         setOf(
             "টাকা", "টাকার", "টাকায়", "টাকা।", "টা.", "৳", "tk", "tk.", "taka", "takar", "bdt", "rs", "rs.", "rupee", "rupees",
             "inr", "$", "dollar", "dollars", "usd", "€", "euro", "euros", "£", "pound", "pounds", "₹", "riyal", "dirham",
+            "ডলার", "ডলারের", "রুপি", "রুপির", "রুপিয়া", "টাকাই", "ইউএসডি", "বিডিটি", "ইউরো", "পাউন্ড", "রিয়াল", "দিরহাম",
+            "bucks", "buck", "rupiya", "rupaiya", "rupees.", "taka.", "tk.", "sar", "aed", "usd.", "bdt.",
         ).map { normalize(it) }.toSet()
     }
     /** After an amount, these words mean the item name follows ("৫০ টাকার চিপস", "50 on chips"). */
-    private val itemFollows by lazy { setOf("টাকার", "takar", "on", "for", "of", "worth").map { normalize(it) }.toSet() }
+    private val itemFollows by lazy { setOf("টাকার", "takar", "ডলারের", "রুপির", "on", "for", "of", "worth").map { normalize(it) }.toSet() }
 
     private val quantityUnits by lazy {
         setOf(
@@ -135,6 +137,17 @@ object ExpenseParser {
         return null
     }
 
+    /** For joined words like "তিনশো" returns the unit (100), so "সাড়ে তিনশো" = 350 not 300.5. */
+    private fun joinedUnit(tok: String): Double {
+        for (suf in joinedSuffixes) {
+            if (tok.length > suf.length && tok.endsWith(suf)) {
+                val stem = tok.dropLast(suf.length)
+                if (bnNumbers[stem] != null || fractions[stem] != null) return multipliers[suf] ?: 1.0
+            }
+        }
+        return 1.0
+    }
+
     private fun isNumberish(tok: String) =
         basicNumber(tok) != null || tok in multipliers || tok in plusHalf || tok in minusQuarter
 
@@ -173,8 +186,9 @@ object ExpenseParser {
                         val joinable = lb != null && !lastWasDigit && !digit && lb >= 20 && lb < 100 && lb % 10 == 0.0 && v < 10
                         if (lb != null && !joinable) break
                     }
-                    if (half) { v += 0.5; half = false }
-                    if (quarterLess) { v -= 0.25; quarterLess = false }
+                    val unit = joinedUnit(t)
+                    if (half) { v += 0.5 * unit; half = false }
+                    if (quarterLess) { v -= 0.25 * unit; quarterLess = false }
                     current += v
                     any = true; lastBasic = v; lastWasDigit = digit
                 }
@@ -216,13 +230,25 @@ object ExpenseParser {
     /* ---- main entry ---- */
 
     private sealed interface El
-    private data class Word(val w: String) : El
-    private data class Amount(val v: Double, val itemAfter: Boolean) : El
+    private data class Word(val w: String, val filler: Boolean = false) : El
+    private data class Amount(val v: Double, val itemAfter: Boolean, val currency: Boolean, val raw: String) : El
     private data object Sep : El
 
     private class Draft(var words: MutableList<String>, val amount: Double, var itemAfter: Boolean)
 
-    fun parse(input: String): List<ParsedItem> {
+    /** Result of reading spoken text: expenses (said with a currency) and everything else as a note. */
+    data class VoiceParse(val items: List<ParsedItem>, val note: String)
+
+    /** Typed text: any number counts as the amount. */
+    fun parse(input: String): List<ParsedItem> = run(input, requireCurrency = false).items
+
+    /**
+     * Spoken text: only amounts said together with a currency word (টাকা, taka, tk, ৳, BDT, dollar,
+     * USD, rupee, …) become expenses. The rest is returned as a quick-note text.
+     */
+    fun parseVoice(input: String): VoiceParse = run(input, requireCurrency = true)
+
+    private fun run(input: String, requireCurrency: Boolean): VoiceParse {
         var s = normalize(input)
         // 1,20,000 -> 120000
         var prev: String
@@ -238,11 +264,12 @@ object ExpenseParser {
 
         val els = ArrayList<El>()
         var i = 0
+        var currencyBefore = false
         while (i < tokens.size) {
             val t = tokens[i]
             when {
-                t == "," || t == "." -> { els.add(Sep); i++ }
-                t in separatorWords -> { els.add(Sep); i++ }
+                t == "," || t == "." -> { els.add(Sep); currencyBefore = false; i++ }
+                t in separatorWords -> { els.add(Sep); currencyBefore = false; i++ }
                 isNumberish(t) -> {
                     val r = readNumber(tokens, i)
                     if (r == null) { els.add(Word(rawTokens[i])); i++; continue }
@@ -255,54 +282,79 @@ object ExpenseParser {
                     } else {
                         var j = end
                         var after = false
+                        var currency = currencyBefore
                         if (next != null && next in currencyWords) {
                             after = next in itemFollows
+                            currency = true
                             j++
                         }
                         val n2 = tokens.getOrNull(j)
                         if (!after && n2 != null && n2 in itemFollows) { after = true; j++ }
-                        els.add(Amount(v, after))
+                        els.add(Amount(v, after, currency, rawTokens.subList(i, j).joinToString(" ")))
+                        currencyBefore = false
                         i = j
                     }
                 }
                 t in currencyWords -> {
-                    // A currency sign before the number: "৳ 50" or "tk 50"
+                    // A currency sign before the number: "৳ 50", "tk 50", "USD 20"
+                    currencyBefore = true
                     i++
                 }
-                t in fillerWords || t in itemFollows -> i++
-                else -> { els.add(Word(rawTokens[i])); i++ }
+                t in fillerWords || t in itemFollows -> { els.add(Word(rawTokens[i], filler = true)); i++ }
+                else -> { els.add(Word(rawTokens[i])); currencyBefore = false; i++ }
             }
         }
 
         val drafts = ArrayList<Draft>()
-        val buf = ArrayList<String>()
-        fun flushTo(d: Draft) { d.words = ArrayList(buf); buf.clear() }
+        val buf = ArrayList<Word>()
+        val leftover = ArrayList<String>()
+        fun names(ws: List<Word>) = ws.filter { !it.filler }.map { it.w }.toMutableList()
+        fun spill() { if (buf.isNotEmpty()) { leftover.add(buf.joinToString(" ") { it.w }); buf.clear() } }
+        fun flushTo(d: Draft) { d.words = names(buf); buf.clear() }
+
         for (el in els) {
             when (el) {
-                is Word -> buf.add(el.w)
+                is Word -> buf.add(el)
                 is Amount -> {
+                    if (requireCurrency && !el.currency) {
+                        // A number said without a currency is not an expense — it stays in the note.
+                        buf.add(Word(el.raw)); spill(); continue
+                    }
                     val last = drafts.lastOrNull()
-                    if (last != null && last.words.isEmpty() && buf.isNotEmpty()) {
+                    if (last != null && last.words.isEmpty() && names(buf).isNotEmpty()) {
                         flushTo(last)
                     }
-                    drafts.add(Draft(ArrayList(buf), el.v, el.itemAfter))
+                    var ws = names(buf)
+                    if (requireCurrency && ws.size > 3) {
+                        // A long sentence before the price. The item is what comes after the last verb/filler
+                        // ("…কিনলাম মুরগি ৩০০ টাকা" -> মুরগি), else the last two words; the rest is kept as a note.
+                        val lastFiller = buf.indexOfLast { it.filler }
+                        val cut = if (lastFiller >= 0 && names(buf.subList(lastFiller + 1, buf.size)).isNotEmpty()) lastFiller + 1
+                            else (buf.size - 2).coerceAtLeast(0)
+                        leftover.add(buf.subList(0, cut).joinToString(" ") { it.w })
+                        ws = names(buf.subList(cut, buf.size))
+                    }
+                    drafts.add(Draft(ws, el.v, el.itemAfter))
                     buf.clear()
                 }
                 Sep -> {
                     val last = drafts.lastOrNull()
-                    if (last != null && last.words.isEmpty() && buf.isNotEmpty()) flushTo(last)
+                    if (last != null && last.words.isEmpty() && names(buf).isNotEmpty()) flushTo(last)
+                    else if (requireCurrency && names(buf).size > 3) spill()   // a whole sentence: keep as note
                 }
             }
         }
         if (buf.isNotEmpty()) {
             val last = drafts.lastOrNull()
-            if (last != null && (last.words.isEmpty() || last.itemAfter)) {
-                if (last.words.isEmpty()) flushTo(last) else { last.words.addAll(buf); buf.clear() }
-            }
+            if (last != null && (last.words.isEmpty() || last.itemAfter) && (!requireCurrency || names(buf).size <= 4)) {
+                if (last.words.isEmpty()) flushTo(last) else { last.words.addAll(names(buf)); buf.clear() }
+            } else if (requireCurrency) spill()
         }
-        return drafts.map { d ->
+        val items = drafts.map { d ->
             val name = d.words.joinToString(" ").trim().trim('.', ',', '-')
             ParsedItem(name, d.amount, categorize(name))
         }
+        val note = leftover.map { it.trim().trim(',', '.').trim() }.filter { it.isNotBlank() && it.any { c -> c.isLetterOrDigit() } }.joinToString("\n")
+        return VoiceParse(items, note)
     }
 }

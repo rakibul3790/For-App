@@ -126,17 +126,18 @@ object Gemini {
     private val categoryKeys = Category.entries.joinToString(", ") { it.key }
 
     private val extractionRules = """
-        Extract every expense the speaker mentions. The speaker may use Bangla, English, Hindi, Urdu, Arabic or any language, often mixed.
-        Return ONLY JSON: {"transcript": "<what was said, in its original script>", "items": [{"item": "<short name>", "amount": <number>, "category": "<one of: $categoryKeys>"}]}
+        You read a short voice note (or text). The speaker may use Bangla, English, Hindi, Urdu, Arabic or any language, often mixed.
+        Return ONLY JSON: {"transcript": "<what was said, in its original script>", "items": [{"item": "<short name>", "amount": <number>, "category": "<one of: $categoryKeys>"}], "note": "<everything else>"}
         Rules:
-        - "item": short and natural, in the language the speaker used for it (keep Bangla words in Bangla script). Keep quantities ("২ কেজি চাল").
-        - "amount": a plain number. Convert number words: "তিরিশ"=30, "দেড়শো"=150, "আড়াই হাজার"=2500, "সাড়ে তিনশো"=350, "two fifty"=250, "1.5k"=1500.
-        - If one sentence has several expenses, return several items. Ignore anything that has no amount.
-        - Pick the best category: grocery (raw food & household supplies), food (ready food, snacks, drinks, restaurants), transport, bills (utilities, rent, subscriptions), mobile (recharge, data), health, shopping (clothes, gadgets), education, home (furniture, repairs), entertainment (fun, travel), gifts (gifts, charity, lending), other.
-        - If nothing was said or no amounts, return {"transcript": "...", "items": []}.
+        - An expense counts ONLY when a currency word is said with the amount: taka/টাকা/tk/৳/BDT, dollar/ডলার/USD/$, rupee/রুপি/₹/INR, euro, pound, riyal, dirham… A number said without a currency is NOT an expense.
+        - "item": short and natural, in the language the speaker used (keep Bangla in Bangla script). Keep quantities ("২ কেজি চাল").
+        - "amount": a plain number. Convert number words: "তিরিশ"=30, "দেড়শো"=150, "আড়াই হাজার"=2500, "সাড়ে তিনশো"=350, "two fifty"=250.
+        - Several expenses in one sentence -> several items.
+        - "note": every part that is not an expense (reminders, lists, numbers without currency), in the original words and script. Empty string if nothing is left.
+        - Category: grocery (raw food & household supplies), food (ready food, snacks, drinks, restaurants), transport, bills (utilities, rent, subscriptions), mobile (recharge, data), health, shopping (clothes, gadgets), education, home (furniture, repairs), entertainment (fun, travel), gifts (gifts, charity, lending), other.
     """.trimIndent()
 
-    data class VoiceResult(val transcript: String, val items: List<ParsedItem>)
+    data class VoiceResult(val transcript: String, val items: List<ParsedItem>, val note: String = "")
 
     private fun parseItems(text: String): VoiceResult {
         val clean = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
@@ -151,7 +152,7 @@ object Gemini {
             val cat = Category.of(it.optString("category")).let { c -> if (c == Category.OTHER) ExpenseParser.categorize(name) else c }
             list.add(ParsedItem(name, amount, cat))
         }
-        return VoiceResult(o.optString("transcript"), list)
+        return VoiceResult(o.optString("transcript"), list, o.optString("note").trim())
     }
 
     /** Smart voice: the recorded audio goes straight to Gemini, which hears it like the Gemini app does. */

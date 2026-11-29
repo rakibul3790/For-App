@@ -87,7 +87,7 @@ class SpeechSession(
         // Ask for long pauses before the service decides the sentence is over.
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 8000L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 5000L)
     }
 
     private fun begin() {
@@ -152,6 +152,8 @@ class SpeechSession(
         if (finishing || !active) { finish(); return }
         // Safety limits: 4 minutes in total, or about a minute of silence.
         if (System.currentTimeMillis() - startedAt > 240_000 || silentRounds >= 8) { finish(); return }
+        // Spoke, then stayed quiet for a whole round: that's the end — deliver it (expenses or a note).
+        if (parts.isNotEmpty() && silentRounds >= 1) { finish(); return }
         main.postDelayed({ begin() }, 60)
     }
 

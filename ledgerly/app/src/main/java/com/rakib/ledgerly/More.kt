@@ -107,7 +107,7 @@ fun formatReply(md: String): AnnotatedString = buildAnnotatedString {
 }
 
 @Composable
-fun AssistantScreen(today: LocalDate, a: Actions) {
+fun AssistantScreen(today: LocalDate, a: Actions, showTitle: Boolean = true) {
     val msgs = ChatState.messages
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -144,7 +144,7 @@ fun AssistantScreen(today: LocalDate, a: Actions) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle(S.assistantTitle, trailing = {
+        if (showTitle) ScreenTitle(S.assistantTitle, trailing = {
             if (msgs.isNotEmpty()) IconButton(onClick = { msgs.clear() }) { Icon(Icons.Outlined.DeleteSweep, contentDescription = S.clearChat, tint = P.muted) }
         })
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -335,6 +335,18 @@ fun SettingsScreen(a: Actions) {
                         Text(S.offlineVoiceDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
                     }
                     Icon(Icons.Outlined.Download, null, tint = P.accent, modifier = Modifier.padding(start = 8.dp).size(22.dp))
+                }
+                Divider(16.dp)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(S.autoConfirm, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                        Text(S.autoConfirmDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = Prefs.autoConfirm, onCheckedChange = { Prefs.updateAutoConfirm(it) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = P.accent, checkedThumbColor = MaterialTheme.colorScheme.onPrimary),
+                    )
                 }
                 if (Prefs.hasKey) {
                     Divider(16.dp)
