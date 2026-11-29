@@ -127,10 +127,10 @@ class SpeechSession(
                             offline = true
                             listener.onModeChanged(true)
                             main.postDelayed({ begin() }, 200)
-                        } else { listener.onProblem(error); finish() }
+                        } else { fail(error) }
                     }
                     SpeechRecognizer.ERROR_CLIENT -> if (finishing) finish() else retry(error, 300)
-                    else -> { listener.onProblem(error); finish() }
+                    else -> { fail(error) }
                 }
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -142,9 +142,15 @@ class SpeechSession(
         }
     }
 
+    /** A round failed for good. Once something was heard, deliver it quietly — no error on top of the result. */
+    private fun fail(error: Int) {
+        if (parts.isEmpty() && partial.isBlank() && !finishing) listener.onProblem(error)
+        finish()
+    }
+
     private fun retry(error: Int, delayMs: Long) {
         failures++
-        if (failures > 4) { listener.onProblem(error); finish(); return }
+        if (failures > 4) { fail(error); return }
         main.postDelayed({ begin() }, delayMs * failures)
     }
 

@@ -3,6 +3,7 @@
 package com.rakib.ledgerly
 
 import android.Manifest
+import android.os.Build
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -217,6 +218,9 @@ fun App(showIntro: Boolean = false) {
     var pending by remember { mutableStateOf<Pair<List<ParsedItem>, String>?>(null) }
 
     fun toast(msg: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(msg) } }
+    /** Voice feedback lives in the mic pill only (snackbar just when no entry bar is on screen). */
+    fun voiceNotice(msg: String) { if (!VoiceToasts.show(msg, "", null, error = true)) toast(msg) }
+    var voiceProblem by remember { mutableStateOf<String?>(null) }
 
     fun saveParsed(items: List<ParsedItem>, date: LocalDate, fromVoice: Boolean = false) {
         val base = millisOf(date)
@@ -247,7 +251,7 @@ fun App(showIntro: Boolean = false) {
     }
 
     fun commitVoice(items: List<ParsedItem>, note: String) {
-        if (items.isEmpty() && note.isBlank()) { toast(S.nothingHeard); return }
+        if (items.isEmpty() && note.isBlank()) { voiceNotice(S.nothingHeard); return }
         if (Prefs.autoConfirm) saveVoice(items, note, voiceDate) else pending = items to note
     }
 
@@ -303,13 +307,14 @@ fun App(showIntro: Boolean = false) {
 
     fun startListening() {
         if (!SpeechSession.available(ctx)) { systemDialogVoice(); return }
-        heard = ""; heardPartial = ""; level = 0f
+        heard = ""; heardPartial = ""; level = 0f; voiceProblem = null
         val s = SpeechSession(ctx, object : SpeechSession.Listener {
             override fun onText(full: String, partial: String) { heard = full; heardPartial = partial }
             override fun onLevel(level0: Float) { level = level0 }
             override fun onModeChanged(offline: Boolean) { offlineMode = offline }
             override fun onProblem(code: Int) {
-                toast(
+                // remembered, shown only if nothing usable was heard (one notice, never two)
+                voiceProblem = (
                     when (code) {
                         12, 13 -> S.offlineVoiceMissing
                         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
@@ -322,7 +327,9 @@ fun App(showIntro: Boolean = false) {
             override fun onFinished(text: String) {
                 phase = VoicePhase.IDLE
                 session = null
-                if (text.isNotBlank()) { val r = ExpenseParser.parseVoice(text); commitVoice(r.items, r.note) } else toast(S.nothingHeard)
+                val problem = voiceProblem
+                voiceProblem = null
+                if (text.isNotBlank()) { val r = ExpenseParser.parseVoice(text); commitVoice(r.items, r.note) } else voiceNotice(problem ?: S.nothingHeard)
             }
         })
         session = s
@@ -351,7 +358,7 @@ fun App(showIntro: Boolean = false) {
     fun finishRecording() {
         if (phase != VoicePhase.RECORDING) return
         val ok = recorder.stop()
-        if (!ok) { phase = VoicePhase.IDLE; toast(S.nothingHeard); return }
+        if (!ok) { phase = VoicePhase.IDLE; voiceNotice(S.nothingHeard); return }
         phase = VoicePhase.PROCESSING
         scope.launch {
             try {
@@ -360,15 +367,13 @@ fun App(showIntro: Boolean = false) {
                 when {
                     r.items.isNotEmpty() || r.note.isNotBlank() -> commitVoice(r.items, r.note)
                     r.transcript.isNotBlank() -> { val p = ExpenseParser.parseVoice(r.transcript); commitVoice(p.items, p.note) }
-                    else -> toast(S.nothingHeard)
+                    else -> voiceNotice(S.nothingHeard)
                 }
             } catch (e: GeminiException) {
                 phase = VoicePhase.IDLE
-                toast(e.userMessage() + " — " + S.smartFailedFallback)
-                startListening()
+                startListening()   // quietly falls back to normal listening (the panel's chip shows the mode)
             } catch (e: Exception) {
                 phase = VoicePhase.IDLE
-                toast(S.smartFailedFallback)
                 startListening()
             }
         }
@@ -431,6 +436,14 @@ fun App(showIntro: Boolean = false) {
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        modifier = Modifier.graphicsLayer {
+            val v = VoiceUi.progress
+            if (v > 0f) {
+                val k = (v / 0.5f).coerceIn(0f, 1f)
+                scaleX = 1f - 0.05f * k; scaleY = 1f - 0.05f * k
+                renderEffect = if (Build.VERSION.SDK_INT >= 31 && k > 0.02f) androidx.compose.ui.graphics.BlurEffect(18.dp.toPx() * k, 18.dp.toPx() * k) else null
+            } else renderEffect = null
+        },
         containerColor = P.bg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { AppSnackbarHost(snackbar) },
@@ -499,7 +512,7 @@ fun App(showIntro: Boolean = false) {
         VoiceConfirmSheet(items, note, onSave = { its, n -> pending = null; saveVoice(its, n, voiceDate) }, onDismiss = { pending = null })
     }
 
-    // listening panel: grows out of the mic corner with a springy scale, over a fading scrim
+    // listening panel: the mic lifts off as an orb, flies to the centre and unfolds into the panel
     val voiceOpen = phase != VoicePhase.IDLE
     var shownPhase by remember { mutableStateOf(VoicePhase.LISTENING) }
     if (voiceOpen) shownPhase = phase
@@ -509,35 +522,11 @@ fun App(showIntro: Boolean = false) {
         phase = VoicePhase.IDLE
     }
     BackHandler(enabled = voiceOpen) { if (phase != VoicePhase.PROCESSING) cancelVoice() }
-    AnimatedVisibility(voiceOpen, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
-        Box(
-            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
-                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
-                    if (phase != VoicePhase.PROCESSING) cancelVoice()
-                },
-        )
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(
-            voiceOpen,
-            enter = androidx.compose.animation.scaleIn(
-                androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 340f), initialScale = 0.2f,
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (Prefs.micLeft) 0.08f else 0.92f, 1f),
-            ) + fadeIn(tween(160)) + slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f)) { it / 5 },
-            exit = androidx.compose.animation.scaleOut(
-                tween(220), targetScale = 0.3f,
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (Prefs.micLeft) 0.08f else 0.92f, 1f),
-            ) + fadeOut(tween(200)),
-        ) {
-            Box(Modifier.navigationBarsPadding().padding(bottom = 70.dp)) {
-                VoicePanel(
-                    phase = shownPhase, level = level, heard = heard, partial = heardPartial, offline = offlineMode,
-                    onDone = { if (phase == VoicePhase.RECORDING) finishRecording() else session?.stop() },
-                    onCancel = { cancelVoice() },
-                )
-            }
-        }
-    }
+    VoiceOverlay(
+        open = voiceOpen, phase = shownPhase, level = level, heard = heard, partial = heardPartial, offline = offlineMode,
+        onDone = { if (phase == VoicePhase.RECORDING) finishRecording() else session?.stop() },
+        onCancel = { cancelVoice() },
+    )
 }
 }
 
@@ -622,101 +611,3 @@ private fun IntroScreen(onDone: () -> Unit) {
     }
 }
 
-/** Listening screen: live waveform, live transcript, Done / Cancel. */
-@Composable
-private fun VoicePanel(phase: VoicePhase, level: Float, heard: String, partial: String, offline: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
-    val lvl by animateFloatAsState(level, tween(90), label = "lvl")
-    var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(phase) { while (phase != VoicePhase.PROCESSING) { delay(60); tick++ } }
-    run {
-        Column(
-            Modifier.padding(horizontal = 14.dp).fillMaxWidth().shadow(24.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).background(P.card)
-                .border(1.dp, P.line, RoundedCornerShape(28.dp))
-                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-                .padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // mode chip
-            Text(
-                when { phase == VoicePhase.RECORDING || phase == VoicePhase.PROCESSING -> S.listeningSmart; offline -> S.listeningOffline; else -> S.listeningOnline },
-                style = MaterialTheme.typography.labelMedium, color = P.accent,
-                modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(P.accentSoft).padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-            Spacer(Modifier.height(18.dp))
-            // waveform
-            Box(Modifier.height(84.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (phase == VoicePhase.PROCESSING) {
-                    CircularProgressIndicator(color = P.accent, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val n = 17
-                        for (i in 0 until n) {
-                            val center = 1f - kotlin.math.abs(i - n / 2) / (n / 2f)
-                            val wobble = (kotlin.math.sin((tick * 0.35f) + i * 0.9f) + 1f) / 2f
-                            val h = 8f + (14f + 56f * lvl) * (0.35f + 0.65f * center) * (0.55f + 0.45f * wobble)
-                            Box(Modifier.width(5.dp).height(h.dp).clip(RoundedCornerShape(3.dp)).background(if (i == n / 2) P.accent else P.accent.copy(alpha = 0.35f + 0.5f * center)))
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                if (phase == VoicePhase.PROCESSING) S.understanding else S.listening,
-                style = MaterialTheme.typography.titleLarge, color = P.text,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(S.keepTalking, style = MaterialTheme.typography.bodyMedium, color = P.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            if (phase == VoicePhase.LISTENING) {
-                Spacer(Modifier.height(16.dp))
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 160.dp).clip(RoundedCornerShape(14.dp)).background(P.bg).padding(14.dp)
-                        .verticalScroll(rememberScrollState(), reverseScrolling = true),
-                ) {
-                    val shown = buildString {
-                        append(heard)
-                        if (partial.isNotBlank()) { if (isNotEmpty()) append(", "); append(partial) }
-                    }
-                    Text(
-                        shown.ifBlank { "…" },
-                        style = MaterialTheme.typography.bodyLarge, color = if (shown.isBlank()) P.faint else P.text,
-                    )
-                }
-                val live = remember(heard, partial) { ExpenseParser.parseVoice(listOf(heard, partial).filter { it.isNotBlank() }.joinToString(", ")) }
-                Spacer(Modifier.height(10.dp))
-                if (live.items.isEmpty()) {
-                    Text(S.currencyHint, style = MaterialTheme.typography.labelMedium, color = P.faint, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                } else {
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        live.items.forEach { p ->
-                            val appear = remember(p) { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
-                            androidx.compose.animation.AnimatedVisibility(visibleState = appear, enter = scaleIn() + fadeIn()) {
-                                Row(
-                                    Modifier.clip(RoundedCornerShape(16.dp)).background(P.accentSoft).padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(p.category.icon(), null, tint = p.category.color(), modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text((p.item.ifBlank { S.categoryName(p.category) }) + " · " + moneyIn(p.amount, resolveCurrency(p.currency)), style = MaterialTheme.typography.labelMedium, color = P.text)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            if (phase != VoicePhase.PROCESSING) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onCancel) { Text(S.cancel, color = P.muted) }
-                    Button(onClick = onDone, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(48.dp)) {
-                        Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(S.done)
-                    }
-                }
-            }
-        }
-    }
-}

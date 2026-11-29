@@ -2,6 +2,9 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -164,6 +167,8 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
     LaunchedEffect(toast?.id) {
         if (toast != null) {
             drag.snapTo(0f)
+            // let the voice orb fly back into the mic first, then grow the message out of it
+            while (VoiceUi.progress > 0.05f) kotlinx.coroutines.delay(16)
             expand.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f))
             kotlinx.coroutines.delay(6500)
             if (VoiceToasts.current?.id == toast.id) collapse(Prefs.micLeft)
@@ -223,7 +228,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
         if (e < 0.02f && !sending) {
             Box(
                 Modifier.offset { androidx.compose.ui.unit.IntOffset(x.roundToInt(), 0) }.size(micSize)
-                    .graphicsLayer { scaleX = 0.8f + ring * 0.45f; scaleY = 0.8f + ring * 0.45f; alpha = (1f - ring) * 0.45f }
+                    .graphicsLayer { scaleX = 0.8f + ring * 0.45f; scaleY = 0.8f + ring * 0.45f; alpha = (1f - ring) * 0.45f * (1f - (VoiceUi.progress * 5f).coerceIn(0f, 1f)) }
                     .clip(CircleShape).background(P.accent),
             )
         }
@@ -231,6 +236,9 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
             Modifier
                 .offset { androidx.compose.ui.unit.IntOffset(x.roundToInt(), 0) }
                 .width(with(density) { widthPx.toDp() }).height(micSize)
+                .onGloballyPositioned { c -> if (expand.value < 0.01f) VoiceUi.micCenter = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f) }
+                // the mic itself lifts off as the voice orb, so it hides while the panel is open
+                .graphicsLayer { val k = (VoiceUi.progress * 5f).coerceIn(0f, 1f); alpha = 1f - k; scaleX = 1f - 0.4f * k; scaleY = 1f - 0.4f * k }
                 .shadow(8.dp, RoundedCornerShape(29.dp), ambientColor = P.accent, spotColor = P.accent)
                 .clip(RoundedCornerShape(29.dp))
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(P.hero, P.heroEnd)))
@@ -247,7 +255,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                         }
                     },
                 )
-                .clickable(enabled = toast == null) { if (sending) { onSend(text); text = "" } else onMic() },
+                .clickable(enabled = toast == null) { if (sending) { onSend(text); text = "" } else { VoiceUi.launchFrom = VoiceUi.micCenter; onMic() } },
         ) {
             // message text fades with the stretch
             if (toast != null && e > 0.05f) {
@@ -273,7 +281,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
             ) {
                 androidx.compose.animation.AnimatedContent(if (toast != null) 2 else if (sending) 1 else 0, label = "micicon") { st ->
                     Icon(
-                        when (st) { 1 -> Icons.AutoMirrored.Filled.Send; 2 -> Icons.Filled.Check; else -> Icons.Filled.Mic },
+                        when (st) { 1 -> Icons.AutoMirrored.Filled.Send; 2 -> if (toast?.error == true) Icons.Outlined.ErrorOutline else Icons.Filled.Check; else -> Icons.Filled.Mic },
                         contentDescription = if (st == 1) S.add else S.voice,
                         tint = Color.White,
                         modifier = Modifier.size(if (st == 0) 26.dp else 22.dp),
@@ -452,13 +460,17 @@ private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val sc by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.92f else 1f, label = "qa")
+    var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Column(
-        modifier.graphicsLayer { scaleX = sc; scaleY = sc }.clip(RoundedCornerShape(18.dp)).clickable(interactionSource = src, indication = null, onClick = onClick)
+        modifier.graphicsLayer { scaleX = sc; scaleY = sc }.clip(RoundedCornerShape(18.dp))
+            .clickable(interactionSource = src, indication = null) { VoiceUi.launchFrom = center; onClick() }
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp)),
+            Modifier.size(54.dp)
+                .onGloballyPositioned { c -> center = c.positionInRoot() + androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f) }
+                .clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, tint = P.accent, modifier = Modifier.size(24.dp)) }
         Spacer(Modifier.height(6.dp))

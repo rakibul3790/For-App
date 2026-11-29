@@ -2,6 +2,11 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -501,36 +506,89 @@ fun AppSnackbarHost(state: SnackbarHostState) {
             val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
                 if (v != SwipeToDismissBoxValue.Settled) { data.dismiss(); true } else false
             })
+            // springs up from below with a small scale, the content follows a beat later
+            val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(Unit) { enter.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 380f)) }
+            val msg = data.visuals.message
+            val action = data.visuals.actionLabel
+            val kind = snackKind(msg)
+            val (icon, tint) = when (kind) {
+                2 -> Icons.Outlined.ErrorOutline to P.danger
+                1 -> Icons.Outlined.Delete to P.danger
+                else -> Icons.Filled.Check to P.accent
+            }
+            // remaining time, drawn as a thin line along the bottom
+            val life = remember { androidx.compose.animation.core.Animatable(1f) }
+            LaunchedEffect(Unit) {
+                val ms = if (data.visuals.duration == SnackbarDuration.Long) 10_000 else 4_000
+                life.animateTo(0f, androidx.compose.animation.core.tween(ms, easing = androidx.compose.animation.core.LinearEasing))
+            }
             SwipeToDismissBox(
                 state = swipe,
                 backgroundContent = {},
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    .graphicsLayer {
+                        val e = enter.value
+                        translationY = (1f - e) * 46.dp.toPx(); alpha = e.coerceIn(0f, 1f)
+                        val sc = 0.92f + 0.08f * e; scaleX = sc; scaleY = sc
+                    },
             ) {
-                val inverseBg = P.text
-                val inverseFg = P.bg
-                Row(
-                    Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(inverseBg)
-                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    Modifier.fillMaxWidth()
+                        .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = tint.copy(alpha = 0.4f), spotColor = tint.copy(alpha = 0.4f))
+                        .clip(RoundedCornerShape(22.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(22.dp)),
                 ) {
-                    Box(Modifier.size(30.dp).clip(CircleShape).background(P.accent2.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Check, null, tint = P.accent2, modifier = Modifier.size(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(40.dp).graphicsLayer { val k = ((enter.value - 0.3f) / 0.7f).coerceIn(0f, 1.2f); scaleX = 0.6f + 0.4f * k; scaleY = 0.6f + 0.4f * k; rotationZ = (1f - k.coerceAtMost(1f)) * -30f }
+                                .clip(RoundedCornerShape(13.dp)).background(tint.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp)) }
+                        Spacer(Modifier.width(12.dp))
+                        val lines = msg.split("\n")
+                        Column(Modifier.weight(1f).padding(vertical = 1.dp)) {
+                            Text(lines.first(), style = MaterialTheme.typography.bodyMedium, color = P.text, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (lines.size > 1) Text(lines.drop(1).joinToString(" "), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        if (action != null) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(14.dp)).background(P.accent).clickable { data.performAction() }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                            ) { Text(action, style = MaterialTheme.typography.labelLarge, color = P.onAccent, fontWeight = FontWeight.Bold) }
+                        } else {
+                            Box(
+                                Modifier.size(32.dp).clip(CircleShape).background(P.bg).clickable { data.dismiss() },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Filled.Close, null, tint = P.muted, modifier = Modifier.size(16.dp)) }
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    val lines = data.visuals.message.split("\n")
-                    Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
-                        Text(lines.first(), style = MaterialTheme.typography.bodyMedium, color = inverseFg, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                        if (lines.size > 1) Text(lines.drop(1).joinToString(" "), style = MaterialTheme.typography.labelMedium, color = inverseFg.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    val action = data.visuals.actionLabel
-                    if (action != null) {
-                        TextButton(onClick = { data.performAction() }) { Text(action, color = P.accent2, fontWeight = FontWeight.Bold) }
-                    } else {
-                        IconButton(onClick = { data.dismiss() }) { Icon(Icons.Filled.Close, null, tint = inverseFg.copy(alpha = 0.6f), modifier = Modifier.size(18.dp)) }
-                    }
+                    Box(
+                        Modifier.align(Alignment.BottomStart).padding(horizontal = 22.dp).fillMaxWidth().height(2.dp)
+                            .drawBehind {
+                                drawRoundRect(tint.copy(alpha = 0.10f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                                drawRoundRect(tint.copy(alpha = 0.55f), size = size.copy(width = size.width * life.value), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                            },
+                    )
                 }
             }
         }
+    }
+}
+
+/** 0 = done/info, 1 = deleted (undo-able), 2 = problem. */
+private fun snackKind(msg: String): Int {
+    val problems = listOf(
+        S.failed, S.voiceUnavailable, S.micNeeded, S.nothingHeard, S.couldNotUnderstand, S.voiceGeneric,
+        S.voiceNetworkProblem, S.offlineVoiceMissing, S.biometricUnavailable, S.smartFailedFallback,
+    )
+    return when {
+        problems.any { it.isNotBlank() && (msg.startsWith(it) || msg.endsWith(it)) } -> 2
+        msg.startsWith(S.deleted) -> 1
+        else -> 0
     }
 }
 
@@ -699,16 +757,15 @@ fun FitText(
 
 /* ---------------------------------------------------------------- voice toast (merged with the mic) */
 
-data class VoiceToast(val id: Long, val title: String, val sub: String, val undo: (() -> Unit)?)
+data class VoiceToast(val id: Long, val title: String, val sub: String, val undo: (() -> Unit)?, val error: Boolean = false)
 
-/** The message that grows out of the mic button after something is added by voice. */
 object VoiceToasts {
     var current by mutableStateOf<VoiceToast?>(null)
-    /** How many entry bars are on screen (the toast needs one to grow out of). */
     var bars by mutableStateOf(0)
-    fun show(title: String, sub: String, undo: (() -> Unit)?): Boolean {
+    /** Shows the message in the mic pill; false when no entry bar is on screen (caller falls back to a snackbar). */
+    fun show(title: String, sub: String, undo: (() -> Unit)?, error: Boolean = false): Boolean {
         if (bars <= 0) return false
-        current = VoiceToast(System.nanoTime(), title, sub, undo)
+        current = VoiceToast(System.nanoTime(), title, sub, undo, error)
         return true
     }
 }
