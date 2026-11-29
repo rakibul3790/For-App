@@ -219,7 +219,7 @@ fun App(showIntro: Boolean = false) {
 
     fun toast(msg: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(msg) } }
     /** Voice feedback lives in the mic pill only (snackbar just when no entry bar is on screen). */
-    fun voiceNotice(msg: String) { if (!VoiceToasts.show(msg, "", null, error = true)) toast(msg) }
+    fun voiceNotice(msg: String) { if (!VoiceToasts.show(msg, "", error = true)) toast(msg) }
     var voiceProblem by remember { mutableStateOf<String?>(null) }
 
     fun saveParsed(items: List<ParsedItem>, date: LocalDate, fromVoice: Boolean = false) {

@@ -763,7 +763,7 @@ object VoiceToasts {
     var current by mutableStateOf<VoiceToast?>(null)
     var bars by mutableStateOf(0)
     /** Shows the message in the mic pill; false when no entry bar is on screen (caller falls back to a snackbar). */
-    fun show(title: String, sub: String, undo: (() -> Unit)?, error: Boolean = false): Boolean {
+    fun show(title: String, sub: String, error: Boolean = false, undo: (() -> Unit)? = null): Boolean {
         if (bars <= 0) return false
         current = VoiceToast(System.nanoTime(), title, sub, undo, error)
         return true
