@@ -1,0 +1,25 @@
+name: Ledgerly v3 backup APK
+
+# Keeps a copy of the Ledgerly build from before the "money planner" update (branch backup/ledgerly-v3).
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ledgerly-v3-backup.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy the current APK into its own release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download ledgerly-latest -p ledgerly.apk
+          mv ledgerly.apk ledgerly-v3-backup.apk
+          gh release delete ledgerly-v3-backup --yes --cleanup-tag || true
+          gh release create ledgerly-v3-backup ledgerly-v3-backup.apk --target backup/ledgerly-v3 --title "Ledgerly v3 (backup)" --notes "Ledgerly as it was on 30 Nov 2026, before the money-planner update (wallets, budgets, goals…). Install ledgerly-v3-backup.apk to go back to it. Source: branch backup/ledgerly-v3."
