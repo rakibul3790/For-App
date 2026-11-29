@@ -87,143 +87,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.time.LocalDate
 
-/* ---------------------------------------------------------------- assistant */
-
-data class ChatMsg(val fromUser: Boolean, val text: String, val error: Boolean = false)
-
-/** Kept while the app is open, so switching tabs doesn't lose the conversation. */
-object ChatState { val messages = mutableStateListOf<ChatMsg>() }
-
-/** Light Markdown → styled text: **bold**, "* " / "- " bullets, "#" headings. */
-fun formatReply(md: String): AnnotatedString = buildAnnotatedString {
-    val lines = md.replace("\r", "").lines()
-    lines.forEachIndexed { li, raw ->
-        var line = raw
-        var heading = false
-        val trimmed = line.trimStart()
-        if (trimmed.startsWith("#")) { line = trimmed.trimStart('#').trim(); heading = true }
-        else if (trimmed.startsWith("* ") || trimmed.startsWith("- ")) line = "• " + trimmed.drop(2)
-        if (heading) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.replace("**", "")) }
-        else {
-            val parts = line.split("**")
-            parts.forEachIndexed { i, p -> if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(p) } else append(p) }
-        }
-        if (li < lines.lastIndex) append("\n")
-    }
-}
-
-@Composable
-fun AssistantScreen(today: LocalDate, a: Actions, showTitle: Boolean = true) {
-    val msgs = ChatState.messages
-    var input by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-
-    fun send(q: String) {
-        val text = q.trim()
-        if (text.isEmpty() || busy) return
-        msgs.add(ChatMsg(true, text))
-        input = ""
-        busy = true
-        scope.launch {
-            try {
-                val contents = JSONArray()
-                msgs.filter { !it.error }.takeLast(16).forEach { m ->
-                    contents.put(if (m.fromUser) Gemini.userText(m.text) else Gemini.modelText(m.text))
-                }
-                val reply = Gemini.generate(contents, system = Gemini.assistantSystem(today))
-                msgs.add(ChatMsg(false, reply.ifBlank { S.errGeneric }, reply.isBlank()))
-            } catch (e: GeminiException) {
-                msgs.add(ChatMsg(false, e.userMessage(), true))
-            } catch (e: Exception) {
-                msgs.add(ChatMsg(false, S.errGeneric, true))
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    LaunchedEffect(msgs.size, busy) {
-        val count = msgs.size + (if (busy) 1 else 0) + 1
-        listState.animateScrollToItem((count - 1).coerceAtLeast(0))
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        if (showTitle) ScreenTitle(S.assistantTitle, trailing = {
-            if (msgs.isNotEmpty()) IconButton(onClick = { msgs.clear() }) { Icon(Icons.Outlined.DeleteSweep, contentDescription = S.clearChat, tint = P.muted) }
-        })
-        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                if (msgs.isEmpty()) {
-                    Column {
-                        Text(S.assistantIntro, style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                        Spacer(Modifier.height(16.dp))
-                        S.suggestions.forEach { s ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(P.card)
-                                    .border(1.dp, P.line, RoundedCornerShape(12.dp)).clickable { send(s) }.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(s, style = MaterialTheme.typography.bodyMedium, color = P.text, modifier = Modifier.weight(1f))
-                                Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-            }
-            items(msgs) { m ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromUser) Arrangement.End else Arrangement.Start) {
-                    Box(
-                        Modifier.widthIn(max = 320.dp)
-                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (m.fromUser) 16.dp else 4.dp, bottomEnd = if (m.fromUser) 4.dp else 16.dp))
-                            .background(if (m.fromUser) P.accent else P.card)
-                            .then(if (m.fromUser) Modifier else Modifier.border(1.dp, P.line, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        if (m.fromUser) Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimary)
-                        else SelectionContainer {
-                            Text(formatReply(m.text), style = MaterialTheme.typography.bodyLarge, color = if (m.error) P.danger else P.text)
-                        }
-                    }
-                }
-            }
-            if (busy) item {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-                    CircularProgressIndicator(color = P.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(S.thinking, style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                }
-            }
-        }
-        Column(Modifier.fillMaxWidth().background(P.card).imePadding()) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(P.line))
-            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(P.bg).border(1.dp, P.line, RoundedCornerShape(24.dp))
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                ) {
-                    if (input.isEmpty()) Text(S.askHint, style = MaterialTheme.typography.bodyLarge, color = P.faint)
-                    BasicTextField(
-                        value = input, onValueChange = { input = it },
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = P.text),
-                        cursorBrush = SolidColor(P.accent),
-                        maxLines = 5,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { send(input) }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).background(if (input.isNotBlank() && !busy) P.accent else P.line).clickable { send(input) },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp)) }
-            }
-        }
-    }
-}
-
 /* ---------------------------------------------------------------- settings */
 
 private val voiceLanguages = listOf(
@@ -431,6 +294,8 @@ fun SettingsScreen(a: Actions) {
                 SettingRow(S.getFreeKey, color = P.accent, onClick = {
                     try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) } catch (_: Exception) {}
                 })
+                Divider(16.dp)
+                SwitchRow(S.avatarTitle, S.avatarDesc, Prefs.assistantAvatar) { Prefs.updateAssistantAvatar(it) }
             }
             if (!Prefs.hasKey) {
                 Text(S.smartVoiceNeedsKey, style = MaterialTheme.typography.bodyMedium, color = P.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp))
@@ -586,7 +451,7 @@ fun SettingsScreen(a: Actions) {
     if (showCurrency) CurrencyPickerSheet(onDismiss = { showCurrency = false })
 
     if (confirmRemoveKey) {
-        ConfirmDialog(S.removeKey, S.smartVoiceNeedsKey, S.removeKey, onConfirm = { Prefs.updateKey(""); ChatState.messages.clear() }, onDismiss = { confirmRemoveKey = false })
+        ConfirmDialog(S.removeKey, S.smartVoiceNeedsKey, S.removeKey, onConfirm = { Prefs.updateKey(""); ChatState.clearAll() }, onDismiss = { confirmRemoveKey = false })
     }
     if (confirmWipe) {
         ConfirmDialog(S.deleteAll, S.deleteAllBody, S.delete, onConfirm = { Store.clear() }, onDismiss = { confirmWipe = false })

@@ -137,7 +137,7 @@ fun PeriodSwitcher(title: String, canPrev: Boolean, canNext: Boolean, onPrev: ()
  * + button swaps to the right). The chosen side is remembered.
  */
 @Composable
-fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, coverNavBar: Boolean) {
+fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, coverNavBar: Boolean, allowDrag: Boolean = false) {
     var text by remember { mutableStateOf("") }
     val insets = if (coverNavBar) Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)) else Modifier.imePadding()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -202,7 +202,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val plus = @Composable {
-                        IconButton(onClick = onPlus, modifier = Modifier.voiceDropTarget(plusKey, VoiceMode.EXPENSE)) {
+                        IconButton(onClick = onPlus) {
                             Box(Modifier.size(32.dp).clip(CircleShape).background(P.accentSoft), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Filled.Add, contentDescription = S.addExpense, tint = P.accent, modifier = Modifier.size(20.dp))
                             }
@@ -281,7 +281,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                         }
                         if (tapped) {
                             if (sending) { sendAction.value(text); text = "" } else { VoiceUi.launchFrom = VoiceUi.micCenter; micAction.value() }
-                        } else if (moved == null && !sending) {
+                        } else if (moved == null && !sending && allowDrag) {
                             // held long enough: the mic lifts off and follows the finger
                             val center = VoiceUi.micCenter ?: return@awaitEachGesture
                             val local = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
@@ -576,7 +576,7 @@ private fun CategoryChips(list: List<Expense>) {
 @Composable
 private fun NotesPreview(a: Actions) {
     val notes = Notes.sorted
-    Panel(Modifier.padding(horizontal = 16.dp).voiceDropTarget("notes-card", VoiceMode.NOTE).clickable { a.openNotes() }) {
+    Panel(Modifier.padding(horizontal = 16.dp).clickable { a.openNotes() }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Outlined.StickyNote2, null, tint = P.accent, modifier = Modifier.size(18.dp))
@@ -669,6 +669,8 @@ fun TodayScreen(today: LocalDate, a: Actions) {
     val byDay = all.groupBy { it.date }.toSortedMap(Comparator.reverseOrder())
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val selected = remember { androidx.compose.runtime.mutableStateListOf<Long>() }
+    // dragging the mic: bring the Add / Notes buttons into view
+    LaunchedEffect(VoiceDrag.active) { if (VoiceDrag.active && listState.firstVisibleItemIndex > 0 || VoiceDrag.active && listState.firstVisibleItemScrollOffset > 0) listState.animateScrollToItem(0) }
     val selecting = selected.isNotEmpty()
     var confirmDelete by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = selecting) { selected.clear() }
@@ -758,6 +760,7 @@ fun TodayScreen(today: LocalDate, a: Actions) {
                     onMic = { a.startVoice(today) },
                     onPlus = { a.openEditor(EditorRequest(null, today)) },
                     coverNavBar = false,
+                    allowDrag = true,
                 )
             }
         }

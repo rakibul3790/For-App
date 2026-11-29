@@ -121,6 +121,7 @@ class MainActivity : FragmentActivity() {
         Prefs.init(applicationContext)
         Store.init(applicationContext)
         Notes.init(applicationContext)
+        ChatState.init(applicationContext)
         Fx.init(applicationContext)
         if (!Prefs.demoSeeded) { seedDemoData(); Prefs.demoSeeded = true }
         Cloud.start()
@@ -502,7 +503,7 @@ fun App(showIntro: Boolean = false) {
                     Route.Privacy -> PrivacyScreen(actions)
                     Route.FxHistory -> ConversionHistoryScreen(actions)
                     Route.Language -> LanguageScreen(actions)
-                    Route.Assistant -> Column(Modifier.fillMaxSize()) { SubTopBar(S.assistantTitle, actions.back); Box(Modifier.weight(1f)) { AssistantScreen(today, actions, showTitle = false) } }
+                    Route.Assistant -> AssistantScreen(today, actions)
                     null -> when (sc.tab) {
                         Tab.TODAY -> TodayScreen(today, actions)
                         Tab.HISTORY -> HistoryScreen(today, actions)
@@ -546,6 +547,7 @@ fun App(showIntro: Boolean = false) {
         phase = VoicePhase.IDLE
     }
     BackHandler(enabled = voiceOpen) { if (phase != VoicePhase.PROCESSING) cancelVoice() }
+    AssistantFloating(visible = ChatState.minimized && stack.lastOrNull() != Route.Assistant && !intro, onOpen = { stack.add(Route.Assistant) })
     VoiceDragLayer()
     VoiceOverlay(
         open = voiceOpen, phase = shownPhase, level = level, heard = heard, partial = heardPartial, offline = offlineMode,
@@ -581,8 +583,7 @@ private fun FloatingNav(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit)
                 val bg by androidx.compose.animation.animateColorAsState(if (sel) P.accentSoft else P.card, label = "navbg")
                 val tint by androidx.compose.animation.animateColorAsState(if (sel) P.accent else P.muted, label = "navtint")
                 Row(
-                    Modifier.then(if (t == Tab.NOTES) Modifier.voiceDropTarget("nav-notes", VoiceMode.NOTE) else Modifier)
-                        .clip(RoundedCornerShape(24.dp)).background(bg)
+                    Modifier.clip(RoundedCornerShape(24.dp)).background(bg)
                         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onSelect(t) }
                         .animateContentSize(androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
                         .padding(horizontal = if (sel) 14.dp else 12.dp, vertical = 10.dp),

@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -115,19 +116,49 @@ object VoiceDrag {
     /** Key of the drop target under the finger. */
     var hover by mutableStateOf<String?>(null)
     val targets = HashMap<String, Pair<VoiceMode, Rect>>()
+    /** Where each target is drawn right now (after its water-like pull), for the spotlight. */
+    val visual = HashMap<String, Rect>()
     fun hit(p: Offset, slop: Float): String? =
         targets.entries.filter { val r = it.value.second; r.width > 1f && r.height > 1f && r.inflate(slop).contains(p) }.minByOrNull { (it.value.second.center - p).getDistance() }?.key
     fun modeOf(key: String?): VoiceMode? = key?.let { targets[it]?.first }
 }
 
-/** Registers a drop target for the dragged mic; it swells a little while the mic is dragged and more when hovered. */
+/**
+ * Registers a drop target for the dragged mic. It behaves like a drop of water: as the orb comes
+ * near it is pulled toward it, swells and stretches in that direction, then wobbles back.
+ */
 fun Modifier.voiceDropTarget(key: String, mode: VoiceMode): Modifier = composed {
-    androidx.compose.runtime.DisposableEffect(key) { onDispose { VoiceDrag.targets.remove(key) } }
+    androidx.compose.runtime.DisposableEffect(key) { onDispose { VoiceDrag.targets.remove(key); VoiceDrag.visual.remove(key) } }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val on = VoiceDrag.active
+    val rect = VoiceDrag.targets[key]?.second
+    val finger = VoiceDrag.pos
+    var pull = 0f
+    var dir = Offset.Zero
+    if (on && rect != null) {
+        val d = finger - rect.center
+        val dist = d.getDistance().coerceAtLeast(1f)
+        val reach = with(density) { 190.dp.toPx() }
+        val k = (1f - dist / reach).coerceIn(0f, 1f)
+        pull = k * k * (3f - 2f * k)
+        dir = d / dist
+    }
     val hov = on && VoiceDrag.hover == key
-    val sc by animateFloatAsState(if (hov) 1.16f else if (on) 1.05f else 1f, spring(dampingRatio = 0.5f, stiffness = 520f), label = "drop")
+    val water = spring<Float>(dampingRatio = 0.42f, stiffness = 230f)
+    val reachPx = with(density) { 16.dp.toPx() }
+    val tx by animateFloatAsState(dir.x * reachPx * pull, water, label = "tx")
+    val ty by animateFloatAsState(dir.y * reachPx * pull, water, label = "ty")
+    val base = 1f + 0.12f * pull + (if (hov) 0.14f else 0f) + (if (on) 0.03f else 0f)
+    val sx by animateFloatAsState(base + 0.07f * pull * kotlin.math.abs(dir.x), water, label = "sx")
+    val sy by animateFloatAsState(base + 0.07f * pull * kotlin.math.abs(dir.y), water, label = "sy")
     this.onGloballyPositioned { VoiceDrag.targets[key] = mode to it.boundsInRoot() }
-        .graphicsLayer { scaleX = sc; scaleY = sc }
+        .graphicsLayer {
+            translationX = tx; translationY = ty; scaleX = sx; scaleY = sy
+            rect?.let { r ->
+                val c = r.center + Offset(tx, ty)
+                VoiceDrag.visual[key] = Rect(c.x - r.width * sx / 2f, c.y - r.height * sy / 2f, c.x + r.width * sx / 2f, c.y + r.height * sy / 2f)
+            }
+        }
 }
 
 /** Shared bits between the entry bar's mic and the voice panel. */
@@ -456,10 +487,40 @@ private fun Stagger(t: Animatable<Float, *>, index: Int, content: @Composable ()
 }
 
 
+/** Metaball bridge between two circles — the "water" neck between the orb and a target. */
+private fun gooBridge(c1: Offset, r1: Float, c2: Offset, r2: Float, maxDist: Float, v: Float = 0.5f): Path? {
+    val d = (c2 - c1).getDistance()
+    if (d > maxDist || d <= kotlin.math.abs(r1 - r2) || d < 1f) return null
+    val u1: Float
+    val u2: Float
+    if (d < r1 + r2) {
+        u1 = kotlin.math.acos(((r1 * r1 + d * d - r2 * r2) / (2 * r1 * d)).coerceIn(-1f, 1f))
+        u2 = kotlin.math.acos(((r2 * r2 + d * d - r1 * r1) / (2 * r2 * d)).coerceIn(-1f, 1f))
+    } else { u1 = 0f; u2 = 0f }
+    val between = kotlin.math.atan2(c2.y - c1.y, c2.x - c1.x)
+    val spread = kotlin.math.acos(((r1 - r2) / d).coerceIn(-1f, 1f))
+    val pi = PI.toFloat()
+    val a1 = between + u1 + (spread - u1) * v
+    val a2 = between - u1 - (spread - u1) * v
+    val a3 = between + pi - u2 - (pi - u2 - spread) * v
+    val a4 = between - pi + u2 + (pi - u2 - spread) * v
+    fun at(c: Offset, r: Float, a: Float) = Offset(c.x + r * cos(a), c.y + r * sin(a))
+    val p1 = at(c1, r1, a1); val p2 = at(c1, r1, a2); val p3 = at(c2, r2, a3); val p4 = at(c2, r2, a4)
+    val total = r1 + r2
+    val d2 = minOf(v * 2.4f, (p1 - p3).getDistance() / total) * minOf(1f, d * 2f / total)
+    val h1 = at(p1, r1 * d2, a1 - pi / 2f); val h2 = at(p2, r1 * d2, a2 + pi / 2f)
+    val h3 = at(p3, r2 * d2, a3 + pi / 2f); val h4 = at(p4, r2 * d2, a4 - pi / 2f)
+    return Path().apply {
+        moveTo(p1.x, p1.y); cubicTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y)
+        lineTo(p4.x, p4.y); cubicTo(h4.x, h4.y, h2.x, h2.y, p2.x, p2.y); close()
+    }
+}
+
 /**
- * Shown while the mic is being dragged: the screen dims except the drop targets (spotlit with
- * pulsing rings), a hint at the top says what each target does, and the mic follows the finger
- * as a glowing orb whose icon turns into + or a note when it is over a target.
+ * Shown while the mic is being dragged: the screen dims except Add and Notes, a hint at the top
+ * says what each does, and the mic follows the finger as a glowing orb. The orb stretches with its
+ * speed and leaves a soft trail; near a target the two pull toward each other and a water-like
+ * neck forms between them; over a target the orb's icon becomes + or a note.
  */
 @Composable
 fun VoiceDragLayer() {
@@ -469,35 +530,105 @@ fun VoiceDragLayer() {
     if (!visible) return
     var layerPos by remember { mutableStateOf(Offset.Zero) }
     val loop = rememberInfiniteTransition(label = "drag")
-    val pulse = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "pulse")
+    val pulse = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "pulse")
     val accent = P.accent
     val hero = P.hero
     val heroEnd = P.heroEnd
     val hoverMode = VoiceDrag.modeOf(VoiceDrag.hover)
-    val lift by animateFloatAsState(if (hoverMode != null) 1.18f else 1f, spring(dampingRatio = 0.5f, stiffness = 480f), label = "lift")
+    val lift by animateFloatAsState(if (hoverMode != null) 1.15f else 1f, spring(dampingRatio = 0.45f, stiffness = 420f), label = "lift")
+    val iconMic = rememberVectorPainter(Icons.Filled.Mic)
+    val iconAdd = rememberVectorPainter(Icons.Filled.Add)
+    val iconNote = rememberVectorPainter(Icons.AutoMirrored.Filled.StickyNote2)
+
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    // motion: smoothed velocity + a short trail, sampled every frame
+    val trail = remember { ArrayDeque<Offset>() }
+    var vel by remember { mutableStateOf(Offset.Zero) }
+    var orb by remember { mutableStateOf(VoiceDrag.pos) }
+    LaunchedEffect(Unit) {
+        var last = VoiceDrag.pos
+        var lastT = 0L
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { now ->
+                val p = VoiceDrag.pos
+                val dt = if (lastT == 0L) 0.016f else ((now - lastT) / 1e9f).coerceIn(0.001f, 0.05f)
+                lastT = now
+                val raw = (p - last) / dt
+                vel = Offset(vel.x + (raw.x - vel.x) * 0.25f, vel.y + (raw.y - vel.y) * 0.25f)
+                last = p
+                // the orb is gently pulled toward a nearby target
+                var target = p
+                var best = Float.MAX_VALUE
+                VoiceDrag.visual.values.forEach { r ->
+                    val dd = (r.center - p).getDistance()
+                    if (dd < best) { best = dd; target = r.center }
+                }
+                val reach = 190f * density
+                val k = (1f - best / reach).coerceIn(0f, 1f)
+                val want = p + (target - p) * (0.22f * k * k)
+                orb = Offset(orb.x + (want.x - orb.x) * 0.45f, orb.y + (want.y - orb.y) * 0.45f)
+                trail.addFirst(orb)
+                while (trail.size > 9) trail.removeLast()
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { layerPos = it.positionInRoot() }) {
-        // dim everything except the targets
         Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = show.value }) {
-            drawRect(Color.Black.copy(alpha = 0.55f))
+            // dim with holes where Add and Notes sit (following their wobble)
+            drawRect(Color.Black.copy(alpha = 0.5f))
             val hov = VoiceDrag.hover
-            VoiceDrag.targets.forEach { (key, v) ->
-                val r = v.second.translate(-layerPos)
+            VoiceDrag.visual.forEach { (key, vr) ->
+                val r = vr.translate(-layerPos)
                 if (r.width <= 1f || r.height <= 1f) return@forEach
-                val pad = 6.dp.toPx()
-                val cr = CornerRadius(20.dp.toPx())
-                drawRoundRect(Color.Black, topLeft = Offset(r.left - pad, r.top - pad), size = Size(r.width + pad * 2, r.height + pad * 2), cornerRadius = cr, blendMode = BlendMode.Clear)
+                val pad = 7.dp.toPx()
+                drawRoundRect(Color.Black, topLeft = Offset(r.left - pad, r.top - pad), size = Size(r.width + pad * 2, r.height + pad * 2), cornerRadius = CornerRadius(22.dp.toPx()), blendMode = BlendMode.Clear)
                 val on = key == hov
                 val q = pulse.value
-                val grow = (if (on) 10.dp.toPx() else 4.dp.toPx()) + q * 8.dp.toPx()
+                val grow = (if (on) 9.dp.toPx() else 3.dp.toPx()) + q * 9.dp.toPx()
                 drawRoundRect(
-                    accent.copy(alpha = if (on) 0.95f else 0.55f * (1f - q) + 0.25f),
+                    accent.copy(alpha = if (on) 0.95f else 0.6f * (1f - q) + 0.2f),
                     topLeft = Offset(r.left - pad - grow * 0.5f, r.top - pad - grow * 0.5f),
                     size = Size(r.width + pad * 2 + grow, r.height + pad * 2 + grow),
-                    cornerRadius = CornerRadius(22.dp.toPx()),
+                    cornerRadius = CornerRadius(24.dp.toPx()),
                     style = Stroke(if (on) 3.dp.toPx() else 2.dp.toPx()),
                 )
             }
+
+            val c = orb - layerPos + Offset(0f, -30.dp.toPx() * show.value)
+            val baseR = 34.dp.toPx() * (0.6f + 0.4f * show.value) * lift
+            // soft trail
+            trail.forEachIndexed { i, tp ->
+                if (i == 0) return@forEachIndexed
+                val k = 1f - i / trail.size.toFloat()
+                drawCircle(accent.copy(alpha = 0.16f * k * show.value), radius = baseR * (0.45f + 0.45f * k), center = tp - layerPos + Offset(0f, -30.dp.toPx() * show.value))
+            }
+            // water neck to the nearest target
+            var near: Rect? = null
+            var nd = Float.MAX_VALUE
+            VoiceDrag.visual.values.forEach { vr -> val r = vr.translate(-layerPos); val dd = (r.center - c).getDistance(); if (dd < nd) { nd = dd; near = r } }
+            near?.let { r ->
+                val r2 = minOf(r.width, r.height) * 0.42f
+                gooBridge(c, baseR * 0.82f, r.center, r2, maxDist = baseR + r2 + 120.dp.toPx())?.let { path ->
+                    val k = (1f - (nd - baseR - r2) / (120.dp.toPx())).coerceIn(0f, 1f)
+                    drawPath(path, Brush.linearGradient(listOf(hero.copy(alpha = 0.55f * k), heroEnd.copy(alpha = 0.35f * k)), start = c, end = r.center))
+                }
+            }
+            // the orb: stretched along its motion
+            val speed = vel.getDistance()
+            val stretch = (speed / 4500f).coerceIn(0f, 0.32f)
+            val ang = Math.toDegrees(kotlin.math.atan2(vel.y, vel.x).toDouble()).toFloat()
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent), center = c, radius = baseR * 2f), radius = baseR * 2f, center = c)
+            withTransform({
+                rotate(ang, c)
+                scale(1f + stretch, 1f - stretch * 0.55f, c)
+            }) {
+                drawCircle(Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(baseR, baseR), end = c + Offset(baseR, baseR)), radius = baseR, center = c)
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), center = c + Offset(-baseR * 0.3f, -baseR * 0.35f), radius = baseR * 0.85f), radius = baseR, center = c)
+            }
+            val icon = when (hoverMode) { VoiceMode.NOTE -> iconNote; VoiceMode.EXPENSE -> iconAdd; else -> iconMic }
+            val isz = 28.dp.toPx() * lift
+            translate(c.x - isz / 2f, c.y - isz / 2f) { with(icon) { draw(Size(isz, isz), colorFilter = ColorFilter.tint(Color.White)) } }
         }
 
         // hint at the top
@@ -519,28 +650,6 @@ fun VoiceDragLayer() {
                         style = MaterialTheme.typography.labelLarge, color = P.text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                     )
                 }
-            }
-        }
-
-        // the orb under the finger (lifted a bit so the finger doesn't hide it)
-        Box(
-            Modifier
-                .offset {
-                    val c = VoiceDrag.pos - layerPos
-                    IntOffset((c.x - 34.dp.toPx()).roundToInt(), (c.y - 34.dp.toPx() - 34.dp.toPx() * show.value).roundToInt())
-                }
-                .size(68.dp)
-                .graphicsLayer { val sc = (0.6f + 0.4f * show.value) * lift; scaleX = sc; scaleY = sc; alpha = show.value }
-                .shadow(18.dp, CircleShape, ambientColor = accent, spotColor = accent)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(hero, heroEnd))),
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedContent(hoverMode, label = "orbicon") { m ->
-                Icon(
-                    when (m) { VoiceMode.NOTE -> Icons.AutoMirrored.Filled.StickyNote2; VoiceMode.EXPENSE -> Icons.Filled.Add; else -> Icons.Filled.Mic },
-                    null, tint = Color.White, modifier = Modifier.size(28.dp),
-                )
             }
         }
     }

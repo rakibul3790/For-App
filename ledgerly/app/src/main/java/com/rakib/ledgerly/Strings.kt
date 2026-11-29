@@ -451,6 +451,26 @@ class Strings private constructor(private val lang: String) {
     val lightMode = t("লাইট মোড", "Light mode")
     val micDragTip = t("মাইক চেপে ধরে + (শুধু লেনদেন) বা নোটে (শুধু নোট) টেনে নিন", "Hold the mic, then drag it onto + (transaction only) or Notes (note only)")
 
+    // ---------- v3.4: assistant ----------
+    val errTimeout = t("জেমিনি উত্তর দিতে বেশি সময় নিচ্ছে — আবার চেষ্টা করুন", "Gemini took too long to answer — please try again")
+    val newChat = t("নতুন চ্যাট", "New chat")
+    val recentChats = t("সাম্প্রতিক চ্যাট", "Recent chats")
+    val noChats = t("এখনো কোনো চ্যাট নেই", "No chats yet")
+    val minimize = t("ছোট করুন", "Minimize")
+    val attachPhoto = t("ছবি", "Photo")
+    val attachFile = t("ফাইল", "File")
+    val fileTooBig = t("ফাইলটি অনেক বড় (সর্বোচ্চ ১৫ MB)", "That file is too big (max 15 MB)")
+    val fileUnsupported = t("এই ধরনের ফাইল পড়া যায় না — ছবি, PDF বা টেক্সট ফাইল দিন", "This file type can't be read — use an image, PDF or text file")
+    val assistantHello = t("টাকার হিসাব নিয়ে কী জানতে চান?", "What would you like to know about your money?")
+    val copy = t("কপি", "Copy")
+    val copied = t("কপি হয়েছে", "Copied")
+    val askAboutFile = t("এই ফাইলটা দেখে বলো", "Take a look at this file")
+    val retry = t("আবার চেষ্টা করুন", "Try again")
+    val deleteChat = t("এই চ্যাট মুছুন", "Delete this chat")
+    val avatarTitle = t("সহকারীর অ্যানিমেটেড অ্যাভাটার", "Animated assistant avatar")
+    val avatarDesc = t("AI সহকারীর ভেতরে ছোট্ট একটি সঙ্গী দেখাবে — চোখ পিটপিট করে, ভাবে, উত্তর পেলে খুশি হয়", "Shows a little companion inside the assistant — it blinks, thinks and cheers when an answer arrives")
+    val speakToType = t("বলে লিখুন", "Speak to type")
+
     fun categoryName(c: Category): String = when (c) {
         Category.GROCERY -> t("বাজার-সদাই", "Groceries")
         Category.FOOD -> t("খাবার ও নাস্তা", "Food & snacks")

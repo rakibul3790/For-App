@@ -17,12 +17,13 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 class GeminiException(val kind: Kind, msg: String) : Exception(msg) {
-    enum class Kind { NO_INTERNET, BAD_KEY, QUOTA, OTHER }
+    enum class Kind { NO_INTERNET, BAD_KEY, QUOTA, TIMEOUT, OTHER }
 
     fun userMessage(): String = when (kind) {
         Kind.NO_INTERNET -> S.errNoInternet
         Kind.BAD_KEY -> S.errBadKey
         Kind.QUOTA -> S.errQuota
+        Kind.TIMEOUT -> S.errTimeout
         Kind.OTHER -> S.errGeneric
     }
 }
@@ -102,13 +103,17 @@ object Gemini {
             } catch (e: UnknownHostException) {
                 throw GeminiException(GeminiException.Kind.NO_INTERNET, e.message ?: "")
             } catch (e: IOException) {
-                throw GeminiException(GeminiException.Kind.NO_INTERNET, e.message ?: "")
+                // a dropped or slow connection: try the next model once more before giving up
+                last = e
+                continue
             } catch (e: GeminiException) {
                 throw e
             } catch (e: Exception) {
                 last = e
             }
         }
+        if (last is java.net.SocketTimeoutException) throw GeminiException(GeminiException.Kind.TIMEOUT, last.message ?: "")
+        if (last is IOException) throw GeminiException(GeminiException.Kind.NO_INTERNET, last.message ?: "")
         val h = last as? Http
         if (h?.code == 429) throw GeminiException(GeminiException.Kind.QUOTA, h.body)
         throw GeminiException(GeminiException.Kind.OTHER, last?.message ?: "failed")

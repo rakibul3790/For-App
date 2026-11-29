@@ -444,7 +444,8 @@ object Prefs {
         private set
     var currency by mutableStateOf("৳")
         private set
-    var smartVoice by mutableStateOf(true)
+    var smartVoice by mutableStateOf(false)
+    var assistantAvatar by mutableStateOf(false)
         private set
     var apiKey by mutableStateOf("")
         private set
@@ -489,7 +490,10 @@ object Prefs {
         theme = sp.getString("theme", "system") ?: "system"
         voiceLang = sp.getString("voiceLang", "auto") ?: "auto"
         currency = sp.getString("currency", "৳") ?: "৳"
-        smartVoice = sp.getBoolean("smartVoice", true)
+        // Gemini voice was slower than Google's — it is now off unless turned on again (one-time reset)
+        if (!sp.getBoolean("smartVoiceReset1", false)) sp.edit().putBoolean("smartVoice", false).putBoolean("smartVoiceReset1", true).apply()
+        smartVoice = sp.getBoolean("smartVoice", false)
+        assistantAvatar = sp.getBoolean("assistantAvatar", false)
         workingModel = sp.getString("model", "") ?: ""
         chartType = sp.getString("chartType", "bar") ?: "bar"
         palette = sp.getString("palette", "gold") ?: "gold"
@@ -519,6 +523,7 @@ object Prefs {
     var demoSeeded: Boolean
         get() = sp.getBoolean("demoSeeded3", false)
         set(v) { sp.edit().putBoolean("demoSeeded3", v).apply() }
+    fun updateAssistantAvatar(v: Boolean) { assistantAvatar = v; sp.edit().putBoolean("assistantAvatar", v).apply() }
     fun updateSmartVoice(v: Boolean) { smartVoice = v; sp.edit().putBoolean("smartVoice", v).apply() }
     fun updateModel(v: String) { workingModel = v; sp.edit().putString("model", v).apply() }
     fun updateAutoConfirm(v: Boolean) { autoConfirm = v; sp.edit().putBoolean("autoConfirm", v).apply() }
