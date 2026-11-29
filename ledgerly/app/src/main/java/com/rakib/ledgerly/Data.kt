@@ -13,17 +13,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
+import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 
 /* ---------------------------------------------------------------- model */
 
@@ -35,6 +39,8 @@ data class Expense(
     /** Epoch millis of when the money was spent. The calendar day comes from this. */
     val time: Long,
     val note: String = "",
+    /** Last time this entry was created or edited (for cloud sync: newest wins). */
+    val updated: Long = time,
 ) {
     val date: LocalDate get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
     val clock: LocalTime get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalTime()
@@ -67,11 +73,18 @@ fun List<Expense>.total(): Double = sumOf { it.amount }
 
 /* ---------------------------------------------------------------- storage */
 
-/** All expenses live in one small JSON file inside the app. Nothing leaves the phone. */
+/**
+ * All expenses live in one small JSON file inside the app. Deleted entries leave a small
+ * "tombstone" (id → time of deletion) so a deletion also reaches the cloud copy.
+ */
 object Store {
     private lateinit var file: File
     private val idSeq = AtomicLong(System.currentTimeMillis() * 1000)
     val expenses = mutableStateListOf<Expense>()
+    private val tombstones = HashMap<Long, Long>()
+
+    /** Called after every local change (used to schedule a cloud sync). */
+    var onChange: (() -> Unit)? = null
 
     fun init(ctx: Context) {
         if (::file.isInitialized) return
@@ -81,79 +94,144 @@ object Store {
 
     fun newId(): Long = idSeq.incrementAndGet()
 
+    private fun parseExpense(o: JSONObject): Expense = Expense(
+        id = o.getLong("id"),
+        item = o.optString("item"),
+        amount = o.optDouble("amount", 0.0),
+        category = o.optString("category", "other"),
+        time = o.getLong("time"),
+        note = o.optString("note"),
+        updated = o.optLong("updated", o.getLong("time")),
+    )
+
     private fun load() {
-        expenses.clear()
+        expenses.clear(); tombstones.clear()
         if (!file.exists()) return
         try {
-            val arr = JSONArray(file.readText())
-            val list = ArrayList<Expense>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(
-                    Expense(
-                        id = o.getLong("id"),
-                        item = o.optString("item"),
-                        amount = o.optDouble("amount", 0.0),
-                        category = o.optString("category", "other"),
-                        time = o.getLong("time"),
-                        note = o.optString("note"),
-                    )
-                )
+            val text = file.readText().trim()
+            val arr: JSONArray
+            if (text.startsWith("[")) {
+                arr = JSONArray(text)                       // v1 file format
+            } else {
+                val root = JSONObject(text)
+                arr = root.optJSONArray("entries") ?: JSONArray()
+                root.optJSONObject("tombstones")?.let { t ->
+                    t.keys().forEach { k -> k.toLongOrNull()?.let { tombstones[it] = t.optLong(k) } }
+                }
             }
+            val list = ArrayList<Expense>(arr.length())
+            for (i in 0 until arr.length()) list.add(parseExpense(arr.getJSONObject(i)))
             expenses.addAll(list.sortedBy { it.time })
-            val maxId = list.maxOfOrNull { it.id } ?: 0L
+            val maxId = (list.map { it.id } + tombstones.keys).maxOrNull() ?: 0L
             if (maxId >= idSeq.get()) idSeq.set(maxId + 1)
         } catch (_: Exception) {
-            // Keep a copy of an unreadable file instead of overwriting it.
             try { file.copyTo(File(file.parentFile, "expenses.broken.json"), overwrite = true) } catch (_: Exception) {}
         }
     }
 
-    private fun save() {
+    private fun toJson(e: Expense): JSONObject = JSONObject()
+        .put("id", e.id).put("item", e.item).put("amount", e.amount).put("category", e.category)
+        .put("time", e.time).put("note", e.note).put("updated", e.updated)
+
+    private fun save(notify: Boolean = true) {
         val arr = JSONArray()
-        for (e in expenses) {
-            arr.put(
-                JSONObject()
-                    .put("id", e.id)
-                    .put("item", e.item)
-                    .put("amount", e.amount)
-                    .put("category", e.category)
-                    .put("time", e.time)
-                    .put("note", e.note)
-            )
-        }
+        for (e in expenses) arr.put(toJson(e))
+        val t = JSONObject()
+        // keep tombstones for 400 days — long enough for every device to sync
+        val cutoff = System.currentTimeMillis() - 400L * 24 * 3600 * 1000
+        tombstones.entries.removeAll { it.value < cutoff }
+        tombstones.forEach { (k, v) -> t.put(k.toString(), v) }
+        val text = JSONObject().put("version", 2).put("entries", arr).put("tombstones", t).toString()
         val tmp = File(file.parentFile, "expenses.json.tmp")
-        tmp.writeText(arr.toString())
-        if (!tmp.renameTo(file)) {
-            file.writeText(arr.toString())
-            tmp.delete()
-        }
+        tmp.writeText(text)
+        if (!tmp.renameTo(file)) { file.writeText(text); tmp.delete() }
+        if (notify) onChange?.invoke()
     }
 
-    fun add(e: Expense) { expenses.add(e); save() }
+    private fun stamp(e: Expense) = e.copy(updated = System.currentTimeMillis())
 
-    fun addAll(list: List<Expense>) { if (list.isEmpty()) return; expenses.addAll(list); save() }
+    fun add(e: Expense) { expenses.add(stamp(e)); save() }
+
+    fun addAll(list: List<Expense>) {
+        if (list.isEmpty()) return
+        val now = System.currentTimeMillis()
+        expenses.addAll(list.map { it.copy(updated = now) }); save()
+    }
 
     fun update(e: Expense) {
         val i = expenses.indexOfFirst { it.id == e.id }
-        if (i >= 0) { expenses[i] = e; save() }
+        if (i >= 0) { expenses[i] = stamp(e); save() }
     }
 
+    /** Puts back an entry that was just deleted (undo). */
+    fun restore(e: Expense) { tombstones.remove(e.id); expenses.add(stamp(e)); save() }
+
     fun delete(id: Long) {
-        if (expenses.removeAll { it.id == id }) save()
+        if (expenses.removeAll { it.id == id }) { tombstones[id] = System.currentTimeMillis(); save() }
     }
 
     fun deleteAll(ids: Collection<Long>) {
         val set = ids.toSet()
-        if (expenses.removeAll { it.id in set }) save()
+        if (expenses.removeAll { it.id in set }) {
+            val now = System.currentTimeMillis()
+            set.forEach { tombstones[it] = now }
+            save()
+        }
     }
 
-    fun clear() { expenses.clear(); save() }
+    fun clear() {
+        val now = System.currentTimeMillis()
+        expenses.forEach { tombstones[it.id] = now }
+        expenses.clear(); save()
+    }
+
+    /* ---- cloud sync ---- */
+
+    /** Entries + tombstones changed after [since] (0 = everything), in the API's format. */
+    fun changesSince(since: Long): JSONArray {
+        val arr = JSONArray()
+        for (e in expenses) if (e.updated > since) arr.put(toJson(e).put("id", e.id.toString()))
+        for ((id, at) in tombstones) if (at > since) arr.put(JSONObject().put("id", id.toString()).put("deleted", true).put("updated", at))
+        return arr
+    }
+
+    /** Applies the merged list the server sent back. Newest edit wins on both sides. */
+    fun applyRemote(arr: JSONArray) {
+        val local = HashMap<Long, Expense>(expenses.size * 2)
+        expenses.forEach { local[it.id] = it }
+        var changed = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").toLongOrNull() ?: continue
+            val upd = o.optLong("updated", 0)
+            if (o.optBoolean("deleted", false)) {
+                val cur = local[id]
+                if (cur != null && cur.updated <= upd) { local.remove(id); changed = true }
+                if ((tombstones[id] ?: 0L) < upd) tombstones[id] = upd
+            } else {
+                val dead = tombstones[id]
+                if (dead != null && dead >= upd) continue
+                val cur = local[id]
+                if (cur == null || cur.updated < upd) {
+                    local[id] = Expense(
+                        id, o.optString("item"), o.optDouble("amount", 0.0), Category.of(o.optString("category")).key,
+                        o.optLong("time"), o.optString("note"), upd,
+                    )
+                    tombstones.remove(id)
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            val sorted = local.values.sortedBy { it.time }
+            expenses.clear(); expenses.addAll(sorted)
+            val maxId = sorted.maxOfOrNull { it.id } ?: 0L
+            if (maxId >= idSeq.get()) idSeq.set(maxId + 1)
+        }
+        save(notify = false)
+    }
 
     fun onDay(d: LocalDate): List<Expense> = expenses.filter { it.date == d }.sortedByDescending { it.time }
-    fun inMonth(m: YearMonth): List<Expense> = expenses.filter { it.month == m }
-    fun inYear(y: Int): List<Expense> = expenses.filter { it.date.year == y }
-    fun between(from: LocalDate, to: LocalDate): List<Expense> = expenses.filter { !it.date.isBefore(from) && !it.date.isAfter(to) }
 
     /* ---- CSV backup ---- */
 
@@ -206,6 +284,7 @@ object Store {
         if (rows.isEmpty()) return 0
         val existing = expenses.map { it.id }.toHashSet()
         val added = ArrayList<Expense>()
+        val now = System.currentTimeMillis()
         for (r in rows.drop(1)) {
             if (r.size < 6) continue
             try {
@@ -214,8 +293,9 @@ object Store {
                 val id = r[0].trim().toLongOrNull() ?: newId()
                 if (id in existing) continue
                 val amount = r[5].trim().toDoubleOrNull() ?: continue
-                added.add(Expense(id, r[3], amount, Category.of(r[4]).key, millisOf(date, time), r.getOrElse(6) { "" }))
+                added.add(Expense(id, r[3], amount, Category.of(r[4]).key, millisOf(date, time), r.getOrElse(6) { "" }, now))
                 existing.add(id)
+                tombstones.remove(id)
             } catch (_: Exception) {}
         }
         if (added.isNotEmpty()) {
@@ -233,9 +313,9 @@ object Store {
 object Prefs {
     private lateinit var sp: SharedPreferences
 
-    var lang by mutableStateOf("bn")          // "bn" | "en"
+    var lang by mutableStateOf("bn")   // "bn" | "en"
         private set
-    var theme by mutableStateOf("system")     // "system" | "light" | "dark"
+    var theme by mutableStateOf("system")   // "system" | "light" | "dark"
         private set
     var voiceLang by mutableStateOf("auto")   // speech language for the free voice
         private set
@@ -247,8 +327,27 @@ object Prefs {
         private set
     var workingModel by mutableStateOf("")
         private set
+    var chartType by mutableStateOf("bar")   // "bar" | "line"
+        private set
+
+    // account
+    var token by mutableStateOf("")
+        private set
+    var accountEmail by mutableStateOf("")
+        private set
+    var lastSync by mutableStateOf(0L)
+        private set
+    lateinit var deviceId: String
+        private set
+
+    // app lock
+    var secureScreen by mutableStateOf(false)
+        private set
+    var lockType by mutableStateOf("none")   // "none" | "pin" | "password" | "biometric"
+        private set
 
     val hasKey: Boolean get() = apiKey.isNotBlank()
+    val signedIn: Boolean get() = token.isNotBlank()
 
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
@@ -259,7 +358,14 @@ object Prefs {
         currency = sp.getString("currency", "৳") ?: "৳"
         smartVoice = sp.getBoolean("smartVoice", true)
         workingModel = sp.getString("model", "") ?: ""
+        chartType = sp.getString("chartType", "bar") ?: "bar"
         apiKey = sp.getString("key", null)?.let { KeyCipher.decrypt(it) } ?: ""
+        token = sp.getString("token", null)?.let { KeyCipher.decrypt(it) } ?: ""
+        accountEmail = sp.getString("accountEmail", "") ?: ""
+        lastSync = sp.getLong("lastSync", 0L)
+        lockType = sp.getString("lockType", "none") ?: "none"
+        secureScreen = sp.getBoolean("secureScreen", false)
+        deviceId = sp.getString("deviceId", null) ?: UUID.randomUUID().toString().also { sp.edit().putString("deviceId", it).apply() }
     }
 
     fun updateLang(v: String) { lang = v; sp.edit().putString("lang", v).apply() }
@@ -268,17 +374,60 @@ object Prefs {
     fun updateCurrency(v: String) { currency = v; sp.edit().putString("currency", v).apply() }
     fun updateSmartVoice(v: Boolean) { smartVoice = v; sp.edit().putBoolean("smartVoice", v).apply() }
     fun updateModel(v: String) { workingModel = v; sp.edit().putString("model", v).apply() }
+    fun updateSecureScreen(v: Boolean) { secureScreen = v; sp.edit().putBoolean("secureScreen", v).apply() }
+    fun updateChartType(v: String) { chartType = v; sp.edit().putString("chartType", v).apply() }
 
     fun updateKey(v: String) {
         val k = v.trim()
         apiKey = k
-        if (k.isEmpty()) sp.edit().remove("key").remove("model").apply()
+        if (k.isEmpty()) { sp.edit().remove("key").remove("model").apply(); workingModel = "" }
         else sp.edit().putString("key", KeyCipher.encrypt(k)).apply()
-        if (k.isEmpty()) workingModel = ""
     }
+
+    fun signIn(token: String, email: String) {
+        this.token = token; accountEmail = email
+        sp.edit().putString("token", KeyCipher.encrypt(token)).putString("accountEmail", email).apply()
+    }
+
+    fun signOut() {
+        token = ""; lastSync = 0L
+        sp.edit().remove("token").putLong("lastSync", 0L).apply()
+    }
+
+    fun updateLastSync(v: Long) { lastSync = v; sp.edit().putLong("lastSync", v).apply() }
+
+    /* ---- app lock ---- */
+
+    fun setLock(type: String, secret: String?) {
+        val e = sp.edit().putString("lockType", type)
+        if (secret != null) {
+            val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            e.putString("lockSalt", Base64.encodeToString(salt, Base64.NO_WRAP))
+                .putString("lockHash", Base64.encodeToString(pbkdf2(secret, salt), Base64.NO_WRAP))
+        } else e.remove("lockSalt").remove("lockHash")
+        e.putInt("lockFails", 0).putLong("lockUntil", 0L).apply()
+        lockType = type
+    }
+
+    fun checkLockSecret(secret: String): Boolean {
+        val salt = sp.getString("lockSalt", null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return false
+        val hash = sp.getString("lockHash", null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return false
+        return java.security.MessageDigest.isEqual(pbkdf2(secret, salt), hash)
+    }
+
+    var lockFails: Int
+        get() = sp.getInt("lockFails", 0)
+        set(v) { sp.edit().putInt("lockFails", v).apply() }
+    var lockUntil: Long
+        get() = sp.getLong("lockUntil", 0L)
+        set(v) { sp.edit().putLong("lockUntil", v).apply() }
+
+    private fun pbkdf2(secret: String, salt: ByteArray): ByteArray =
+        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(PBEKeySpec(secret.toCharArray(), salt, 60_000, 256)).encoded
 }
 
-/** Encrypts the API key with a key that never leaves the phone's secure hardware (Android Keystore). */
+/** Encrypts secrets with a key that never leaves the phone's secure hardware (Android Keystore). */
 object KeyCipher {
     private const val ALIAS = "ledgerly_api_key"
 

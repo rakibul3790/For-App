@@ -82,7 +82,14 @@ export function readToken(token) {
 // Every write goes to a brand-new random URL, and reads list the folder first, so a read
 // never hits a stale CDN copy. Older copies are deleted after each write.
 
+export const storageReady = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+
+function needStorage() {
+  if (!storageReady()) throw new ApiError(503, "STORAGE_NOT_READY", "Cloud storage is not available yet");
+}
+
 async function latest(prefix) {
+  needStorage();
   const out = [];
   let cursor;
   do {

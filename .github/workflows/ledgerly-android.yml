@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'ledgerly/**'
+      - '!ledgerly/server/**'
       - '.github/workflows/ledgerly-android.yml'
   workflow_dispatch:
 
@@ -46,4 +47,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ledgerly-latest --yes --cleanup-tag || true
-          gh release create ledgerly-latest ledgerly.apk --target "$GITHUB_SHA" --title "Ledgerly expense tracker (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Download ledgerly.apk and install it on your Android phone."
+          gh release create ledgerly-latest ledgerly.apk --target "$GITHUB_SHA" --title "Ledgerly 2 (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Download ledgerly.apk and install it on your Android phone."

@@ -1,18 +1,18 @@
 package com.rakib.ledgerly
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.DirectionsBus
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MedicalServices
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.ShoppingBag
-import androidx.compose.material.icons.outlined.ShoppingBasket
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.DirectionsBus
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MedicalServices
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
 
 /** Extra semantic colours that Material's scheme doesn't name. */
 @Immutable
@@ -40,6 +41,9 @@ data class Palette(
     val danger: Color,
     val up: Color,
     val down: Color,
+    val hero: Color,
+    val heroText: Color,
+    val heroMuted: Color,
 )
 
 private val LightPalette = Palette(
@@ -47,6 +51,7 @@ private val LightPalette = Palette(
     text = Color(0xFF14171C), muted = Color(0xFF5F6672), faint = Color(0xFF9AA1AC),
     accent = Color(0xFF0F6E56), accentSoft = Color(0xFFE3F1EC), danger = Color(0xFFC0392B),
     up = Color(0xFFC0392B), down = Color(0xFF0F6E56),
+    hero = Color(0xFF0F6E56), heroText = Color(0xFFFFFFFF), heroMuted = Color(0xCCE3F4EE),
 )
 
 private val DarkPalette = Palette(
@@ -54,6 +59,7 @@ private val DarkPalette = Palette(
     text = Color(0xFFECEEF1), muted = Color(0xFFA2A9B3), faint = Color(0xFF6B727C),
     accent = Color(0xFF3DBE98), accentSoft = Color(0xFF16302A), danger = Color(0xFFE5675A),
     up = Color(0xFFE5675A), down = Color(0xFF3DBE98),
+    hero = Color(0xFF14463A), heroText = Color(0xFFF2FBF8), heroMuted = Color(0xB3CDEBE1),
 )
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }
@@ -94,18 +100,18 @@ fun LedgerlyTheme(dark: Boolean, content: @Composable () -> Unit) {
 /* ---------------------------------------------------------------- categories */
 
 fun Category.icon(): ImageVector = when (this) {
-    Category.GROCERY -> Icons.Outlined.ShoppingBasket
-    Category.FOOD -> Icons.Outlined.Restaurant
-    Category.TRANSPORT -> Icons.Outlined.DirectionsBus
-    Category.BILLS -> Icons.Outlined.Receipt
-    Category.MOBILE -> Icons.Outlined.PhoneAndroid
-    Category.HEALTH -> Icons.Outlined.MedicalServices
-    Category.SHOPPING -> Icons.Outlined.ShoppingBag
-    Category.EDUCATION -> Icons.Outlined.School
-    Category.HOME -> Icons.Outlined.Home
-    Category.ENTERTAINMENT -> Icons.Outlined.Movie
-    Category.GIFTS -> Icons.Outlined.CardGiftcard
-    Category.OTHER -> Icons.Outlined.Category
+    Category.GROCERY -> Icons.Rounded.ShoppingBasket
+    Category.FOOD -> Icons.Rounded.Restaurant
+    Category.TRANSPORT -> Icons.Rounded.DirectionsBus
+    Category.BILLS -> Icons.Rounded.ReceiptLong
+    Category.MOBILE -> Icons.Rounded.PhoneAndroid
+    Category.HEALTH -> Icons.Rounded.MedicalServices
+    Category.SHOPPING -> Icons.Rounded.ShoppingBag
+    Category.EDUCATION -> Icons.Rounded.School
+    Category.HOME -> Icons.Rounded.Home
+    Category.ENTERTAINMENT -> Icons.Rounded.Movie
+    Category.GIFTS -> Icons.Rounded.CardGiftcard
+    Category.OTHER -> Icons.Rounded.Category
 }
 
 /** Muted, print-like hues — readable in both themes, never neon. */
@@ -122,4 +128,29 @@ fun Category.color(): Color = when (this) {
     Category.ENTERTAINMENT -> Color(0xFFCB6E2E)
     Category.GIFTS -> Color(0xFFB8913A)
     Category.OTHER -> Color(0xFF7B828C)
+}
+
+/* ---------------------------------------------------------------- logo */
+
+/** The Ledgerly mark (same drawing as the launcher icon). */
+@Composable
+fun LogoMark(size: androidx.compose.ui.unit.Dp) {
+    androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.size(size)) {
+        val u = this.size.width / 108f
+        drawRoundRect(Color(0xFF0F6E56), cornerRadius = androidx.compose.ui.geometry.CornerRadius(26f * u))
+        val w = 7f * u
+        val white = Color.White
+        val mint = Color(0xFF9BE8CF)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(33f * u, 29f * u); lineTo(33f * u, 68f * u)
+            quadraticTo(33f * u, 75f * u, 40f * u, 75f * u)
+            lineTo(76f * u, 75f * u)
+        }
+        drawPath(path, white, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        fun bar(x: Float, y1: Float, y2: Float, c: Color) =
+            drawLine(c, androidx.compose.ui.geometry.Offset(x * u, y1 * u), androidx.compose.ui.geometry.Offset(x * u, y2 * u), strokeWidth = w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        bar(49f, 46f, 56f, white)
+        bar(60f, 36f, 62f, mint)
+        bar(71f, 42f, 58f, white)
+    }
 }

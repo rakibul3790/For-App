@@ -42,6 +42,9 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -270,6 +273,43 @@ fun SettingsScreen(a: Actions) {
         ScreenTitle(S.tabSettings)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
+            // profile / account
+            Panel(padding = 0.dp) {
+                Row(Modifier.fillMaxWidth().clickable { a.openAccount() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (Prefs.signedIn) Avatar(Prefs.accountEmail, 46.dp)
+                    else Box(Modifier.size(46.dp).clip(CircleShape).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Person, null, tint = P.accent)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (Prefs.signedIn) Prefs.accountEmail else S.signInPrompt, style = MaterialTheme.typography.titleMedium, color = P.text, maxLines = 1)
+                        Text(
+                            if (Prefs.signedIn) (Cloud.syncError ?: if (Prefs.lastSync > 0) S.syncedAt(relTime(Prefs.lastSync)) else S.neverSynced) else S.signInPromptDesc,
+                            style = MaterialTheme.typography.bodyMedium, color = if (Prefs.signedIn && Cloud.syncError != null) P.danger else P.muted,
+                        )
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Panel(padding = 0.dp) {
+                Row(Modifier.fillMaxWidth().clickable { a.openPrivacy() }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Shield, null, tint = P.accent, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(S.privacy, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                        Text(
+                            S.privacyDesc + " · " + when (Prefs.lockType) { "pin" -> S.lockPin; "password" -> S.lockPassword; "biometric" -> S.lockBiometric; else -> S.lockNone },
+                            style = MaterialTheme.typography.bodyMedium, color = P.muted, maxLines = 1,
+                        )
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = P.faint, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
             SectionLabel(S.language)
             Segmented(listOf("বাংলা", "English"), if (isBn) 0 else 1) { Prefs.updateLang(if (it == 0) "bn" else "en") }
 
@@ -283,6 +323,19 @@ fun SettingsScreen(a: Actions) {
             SectionLabel(S.voice)
             Panel(padding = 0.dp) {
                 SettingRow(S.voiceLanguage, voiceLabel(Prefs.voiceLang), onClick = { showVoiceLang = true })
+                Divider(16.dp)
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        if (SpeechSession.downloadOfflineModel(ctx)) a.toast(S.offlineVoiceStarted) else a.toast(S.offlineVoiceManual)
+                    }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(S.offlineVoice, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                        Text(S.offlineVoiceDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                    }
+                    Icon(Icons.Outlined.Download, null, tint = P.accent, modifier = Modifier.padding(start = 8.dp).size(22.dp))
+                }
                 if (Prefs.hasKey) {
                     Divider(16.dp)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -338,9 +391,9 @@ fun SettingsScreen(a: Actions) {
             Panel(padding = 0.dp) {
                 SettingRow(S.totalEntries, digits(Store.expenses.size))
                 Divider(16.dp)
-                SettingRow(S.exportCsv, onClick = { exportLauncher.launch("ledgerly-backup-${LocalDate.now()}.csv") })
+                SettingRow(S.exportCsv, onClick = { AppLock.external = true; exportLauncher.launch("ledgerly-backup-${LocalDate.now()}.csv") })
                 Divider(16.dp)
-                SettingRow(S.importCsv, onClick = { importLauncher.launch(arrayOf("text/*", "application/csv", "application/octet-stream", "*/*")) })
+                SettingRow(S.importCsv, onClick = { AppLock.external = true; importLauncher.launch(arrayOf("text/*", "application/csv", "application/octet-stream", "*/*")) })
                 Divider(16.dp)
                 SettingRow(S.deleteAll, color = P.danger, onClick = { confirmWipe = true }, trailing = {})
             }

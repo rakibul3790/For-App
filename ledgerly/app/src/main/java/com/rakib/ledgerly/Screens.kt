@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -153,41 +157,112 @@ private fun EntriesPanel(list: List<Expense>, a: Actions, showDate: Boolean = fa
 
 /* ---------------------------------------------------------------- today */
 
+/** Money that counts up/down smoothly when it changes. */
+@Composable
+fun AnimatedMoney(amount: Double, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    val v by androidx.compose.animation.core.animateFloatAsState(amount.toFloat(), androidx.compose.animation.core.tween(700), label = "money")
+    val shown = if (kotlin.math.abs(v - amount.toFloat()) < 0.01f) amount else kotlin.math.round(v.toDouble())
+    Text(money(shown), style = style, color = color, modifier = modifier, maxLines = 1)
+}
+
+@Composable
+private fun HeroCard(today: LocalDate, list: List<Expense>, monthTotal: Double, a: Actions) {
+    val month = YearMonth.from(today)
+    Column(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(P.hero).padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LogoMark(26.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Ledgerly", style = MaterialTheme.typography.titleMedium, color = P.heroText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (Prefs.signedIn) {
+                if (Cloud.syncing) androidx.compose.material3.CircularProgressIndicator(color = P.heroText, strokeWidth = 2.dp, modifier = Modifier.size(16.dp).padding(end = 0.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.clip(CircleShape).clickable { a.openAccount() }) { Avatar(Prefs.accountEmail, 34.dp) }
+            } else {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(P.heroText.copy(alpha = 0.14f)).clickable { a.openAccount() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Outlined.Person, contentDescription = S.profile, tint = P.heroText, modifier = Modifier.size(20.dp)) }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(dateLong(today), style = MaterialTheme.typography.bodyMedium, color = P.heroMuted)
+        Spacer(Modifier.height(10.dp))
+        Text(S.todaySpending, style = MaterialTheme.typography.bodyMedium, color = P.heroMuted)
+        AnimatedMoney(list.total(), MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp), P.heroText)
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeroPill(S.entries(list.size)) {}
+            HeroPill(S.thisMonth + " " + money(monthTotal)) { a.openMonth(month) }
+        }
+    }
+}
+
+@Composable
+private fun HeroPill(text: String, onClick: () -> Unit) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, color = P.heroText,
+        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(P.heroText.copy(alpha = 0.13f)).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    )
+}
+
+/** Draggable spending chart with Bar/Graph switch (and Days/Months when [allowMonths]). */
+@Composable
+fun TrendCard(today: LocalDate, a: Actions, title: String, height: androidx.compose.ui.unit.Dp, allowMonths: Boolean) {
+    var gran by remember { mutableStateOf(Granularity.DAY) }
+    Panel(Modifier.padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.weight(1f))
+            MiniToggle(listOf(S.bar, S.lineGraph), if (Prefs.chartType == "line") 1 else 0) { Prefs.updateChartType(if (it == 1) "line" else "bar") }
+        }
+        if (allowMonths) {
+            Spacer(Modifier.height(10.dp))
+            MiniToggle(listOf(S.daysTab, S.monthsTab), if (gran == Granularity.DAY) 0 else 1) { gran = if (it == 0) Granularity.DAY else Granularity.MONTH }
+        }
+        Spacer(Modifier.height(12.dp))
+        TrendChart(today, gran, Prefs.chartType, height = height, onOpen = { d -> a.openDay(d) })
+        Spacer(Modifier.height(6.dp))
+        Text(S.dragHint, style = MaterialTheme.typography.labelMedium, color = P.faint)
+    }
+}
+
+@Composable
+private fun EntryCard(e: Expense, first: Boolean, last: Boolean, a: Actions, showDate: Boolean = false, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(
+        topStart = if (first) 16.dp else 0.dp, topEnd = if (first) 16.dp else 0.dp,
+        bottomStart = if (last) 16.dp else 0.dp, bottomEnd = if (last) 16.dp else 0.dp,
+    )
+    Column(modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(P.card)) {
+        if (first) Spacer(Modifier.height(4.dp))
+        ExpenseRow(e, showDate) { a.openEditor(EditorRequest(e, e.date)) }
+        if (!last) Divider() else Spacer(Modifier.height(4.dp))
+    }
+}
+
 @Composable
 fun TodayScreen(today: LocalDate, a: Actions) {
     val list = Store.expenses.filter { it.date == today }.sortedByDescending { it.time }
     val month = YearMonth.from(today)
     val monthTotal = Store.expenses.filter { it.month == month }.total()
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+            item { Spacer(Modifier.statusBarsPadding().height(10.dp)) }
+            item { HeroCard(today, list, monthTotal, a) }
+            item { Spacer(Modifier.height(14.dp)); TrendCard(today, a, S.recentDays, 150.dp, allowMonths = false) }
             item {
-                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Ledgerly", style = MaterialTheme.typography.titleMedium, color = P.accent, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(dateLong(today), style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                    }
-                    Spacer(Modifier.height(22.dp))
-                    Text(S.todaySpending, style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                    Spacer(Modifier.height(2.dp))
-                    Text(money(list.total()), style = MaterialTheme.typography.headlineLarge, color = P.text)
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(S.entries(list.size), style = MaterialTheme.typography.bodyMedium, color = P.muted)
-                        Spacer(Modifier.width(10.dp))
-                        Dot(P.faint, 4.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            S.thisMonth + " " + money(monthTotal),
-                            style = MaterialTheme.typography.bodyMedium, color = P.muted,
-                            modifier = Modifier.clickable { a.openMonth(month) },
-                        )
-                    }
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(S.todaySpending, style = MaterialTheme.typography.titleMedium, color = P.text, modifier = Modifier.weight(1f))
+                    Text(S.entries(list.size), style = MaterialTheme.typography.bodyMedium, color = P.muted)
                 }
             }
             if (list.isEmpty()) {
                 item { EmptyState(S.noEntriesToday, S.noEntriesHint) }
             } else {
-                item { EntriesPanel(list, a) }
+                itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
+                    EntryCard(e, i == 0, i == list.lastIndex, a, modifier = Modifier.animateItem())
+                }
             }
         }
         EntryBar(
@@ -408,15 +483,25 @@ fun ReportsScreen(today: LocalDate, a: Actions) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(S.tabReports)
-        Box(Modifier.padding(horizontal = 16.dp)) { Segmented(listOf(S.month, S.year), mode) { mode = it } }
-        Spacer(Modifier.height(6.dp))
-        if (mode == 0) {
-            PeriodSwitcher(monthTitle(ym), ym.isAfter(minYm), ym.isBefore(YearMonth.from(today)), { ym = ym.minusMonths(1) }, { ym = ym.plusMonths(1) })
-        } else {
-            PeriodSwitcher(digits(yr), yr > minYear, yr < today.year, { yr-- }, { yr++ })
-        }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
-            if (mode == 0) item { MonthReport(ym, today, a) } else item { YearReport(yr, today, a) }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+            item { TrendCard(today, a, S.trend, 200.dp, allowMonths = true) }
+            item {
+                Spacer(Modifier.height(20.dp))
+                Box(Modifier.padding(horizontal = 16.dp)) { Segmented(listOf(S.month, S.year), mode) { mode = it } }
+                Spacer(Modifier.height(6.dp))
+                if (mode == 0) PeriodSwitcher(monthTitle(ym), ym.isAfter(minYm), ym.isBefore(YearMonth.from(today)), { ym = ym.minusMonths(1) }, { ym = ym.plusMonths(1) })
+                else PeriodSwitcher(digits(yr), yr > minYear, yr < today.year, { yr-- }, { yr++ })
+            }
+            item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = if (mode == 0) "m$ym" else "y$yr", label = "period",
+                        transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) },
+                    ) { key ->
+                        if (key.startsWith("m")) MonthReport(ym, today, a) else YearReport(yr, today, a)
+                    }
+                }
+            }
         }
     }
 }
@@ -441,32 +526,22 @@ private fun MonthReport(ym: YearMonth, today: LocalDate, a: Actions) {
     val total = list.total()
     val isCurrent = ym == YearMonth.from(today)
     val days = if (isCurrent) today.dayOfMonth else ym.lengthOfMonth()
-    val len = ym.lengthOfMonth()
-    val perDay = (1..len).map { d -> list.filter { it.date.dayOfMonth == d }.total() }
-    val best = perDay.withIndex().maxByOrNull { it.value }
+    val perDay = list.groupBy { it.date }.mapValues { it.value.total() }
+    val best = perDay.maxByOrNull { it.value }
 
     Column {
         Panel(Modifier.clickable { a.openMonth(ym) }) {
             Text(S.monthTotal, style = MaterialTheme.typography.bodyMedium, color = P.muted)
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(money(total), style = MaterialTheme.typography.headlineSmall, color = P.text, modifier = Modifier.weight(1f))
+                AnimatedMoney(total, MaterialTheme.typography.headlineSmall, P.text, Modifier.weight(1f))
                 ChangeChip(total, prev)
             }
             Spacer(Modifier.height(14.dp))
             Row {
                 StatBlock(S.dailyAverage, money(total / days), Modifier.weight(1f))
-                StatBlock(
-                    S.highestDay,
-                    if (best != null && best.value > 0) dateShort(ym.atDay(best.index + 1)) + " · " + money(best.value) else "—",
-                    Modifier.weight(1.4f),
-                )
+                StatBlock(S.highestDay, if (best != null && best.value > 0) dateShort(best.key) + " · " + money(best.value) else "—", Modifier.weight(1.4f))
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        SectionLabel(S.dailySpending)
-        Panel {
-            BarChart(perDay, listOf(digits(1), digits((len + 1) / 2), digits(len)), highlight = if (isCurrent) today.dayOfMonth - 1 else -1)
         }
         Spacer(Modifier.height(16.dp))
         SectionLabel(S.byCategory)
@@ -488,29 +563,20 @@ private fun YearReport(yr: Int, today: LocalDate, a: Actions) {
             Text(S.yearTotal, style = MaterialTheme.typography.bodyMedium, color = P.muted)
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(money(total), style = MaterialTheme.typography.headlineSmall, color = P.text, modifier = Modifier.weight(1f))
+                AnimatedMoney(total, MaterialTheme.typography.headlineSmall, P.text, Modifier.weight(1f))
                 ChangeChip(total, prev)
             }
             Spacer(Modifier.height(14.dp))
             Row {
                 StatBlock(S.monthlyAverage, money(total / months), Modifier.weight(1f))
-                StatBlock(
-                    S.highestDay.let { if (isBn) "সবচেয়ে বেশি খরচের মাস" else "Highest month" },
-                    if (best != null && best.value > 0) monthName(best.index + 1) + " · " + money(best.value) else "—",
-                    Modifier.weight(1.4f),
-                )
+                StatBlock(S.highestMonth, if (best != null && best.value > 0) monthName(best.index + 1) + " · " + money(best.value) else "—", Modifier.weight(1.4f))
             }
         }
         Spacer(Modifier.height(16.dp))
         SectionLabel(S.monthlySpending)
         Panel {
-            BarChart(
-                perMonth,
-                (1..12).map { if (isBn) digits(it) else enInitials[it - 1] },
-                highlight = if (yr == today.year) today.monthValue - 1 else -1,
-            )
+            BarChart(perMonth, (1..12).map { if (isBn) digits(it) else enInitials[it - 1] }, highlight = if (yr == today.year) today.monthValue - 1 else -1)
             Spacer(Modifier.height(8.dp))
-            // Month rows double as shortcuts into each month
             perMonth.forEachIndexed { i, v ->
                 if (v > 0) {
                     Row(

@@ -5,10 +5,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only used by smart voice (Gemini). The free voice uses the phone's own speech service. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Checks whether the phone is online, to choose online (Google) or offline voice. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
