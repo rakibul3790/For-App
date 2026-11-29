@@ -512,11 +512,11 @@ private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.16f)))
             Spacer(Modifier.height(14.dp))
             Row {
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { preview = monthTotal to S.thisMonth }) {
+                Column(Modifier.weight(1f).offset(x = (-6).dp).clip(RoundedCornerShape(10.dp)).clickable { preview = monthTotal to S.thisMonth }.padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text(S.thisMonth, style = MaterialTheme.typography.labelMedium, color = P.heroMuted)
                     AnimatedMoney(monthTotal, MaterialTheme.typography.titleMedium, P.heroText)
                 }
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { preview = avg to S.dailyAverage }) {
+                Column(Modifier.weight(1f).offset(x = (-6).dp).clip(RoundedCornerShape(10.dp)).clickable { preview = avg to S.dailyAverage }.padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text(S.dailyAverage, style = MaterialTheme.typography.labelMedium, color = P.heroMuted)
                     AnimatedMoney(avg, MaterialTheme.typography.titleMedium, P.heroText)
                 }
