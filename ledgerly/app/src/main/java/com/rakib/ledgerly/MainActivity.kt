@@ -29,6 +29,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -355,10 +356,15 @@ fun App(showIntro: Boolean = false) {
 
     LaunchedEffect(phase) {
         var elapsed = 0L
+        var spoke = false
+        var quiet = 0L
         while (phase == VoicePhase.RECORDING) {
             level = recorder.level()
             delay(70)
             elapsed += 70
+            if (level > 0.12f) { spoke = true; quiet = 0 } else if (level < 0.05f) quiet += 70
+            // Said something, then stayed quiet for ~3.5 s: stop and understand it.
+            if (spoke && quiet > 3500) finishRecording()
             if (elapsed > 180_000) finishRecording() // safety stop after 3 minutes
         }
     }
