@@ -82,14 +82,23 @@ export function readToken(token) {
 // Every write goes to a brand-new random URL, and reads list the folder first, so a read
 // never hits a stale CDN copy. Older copies are deleted after each write.
 
-export const storageReady = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+// Two interchangeable backends:
+//  • Vercel Blob (BLOB_READ_WRITE_TOKEN) — preferred when a Blob store is connected.
+//  • A private GitHub repo (GITHUB_DATA_TOKEN + GITHUB_DATA_REPO "owner/name") — free fallback.
+// Docs are always encrypted with APP_SECRET before they leave the function.
+
+const useBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+const useGithub = () => Boolean(process.env.GITHUB_DATA_TOKEN && process.env.GITHUB_DATA_REPO);
+export const storageReady = () => useBlob() || useGithub();
+export const storageKind = () => (useBlob() ? "blob" : useGithub() ? "github" : "none");
 
 function needStorage() {
   if (!storageReady()) throw new ApiError(503, "STORAGE_NOT_READY", "Cloud storage is not available yet");
 }
 
+/* ---- Vercel Blob ---- */
+
 async function latest(prefix) {
-  needStorage();
   const out = [];
   let cursor;
   do {
@@ -101,30 +110,100 @@ async function latest(prefix) {
   return out;
 }
 
+const blobStore = {
+  async read(key, kind) {
+    const blobs = await latest(`u/${key}/${kind}-`);
+    if (!blobs.length) return null;
+    const r = await fetch(blobs[0].url + "?n=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new ApiError(503, "STORAGE_ERROR", "Could not read storage");
+    return await r.text();
+  },
+  async write(key, kind, data) {
+    const before = await latest(`u/${key}/${kind}-`);
+    await put(`u/${key}/${kind}-${Date.now()}.bin`, data, {
+      access: "public", addRandomSuffix: true, contentType: "application/octet-stream", cacheControlMaxAge: 60,
+    });
+    if (before.length) {
+      try { await del(before.map((b) => b.url)); } catch { /* old copies are harmless */ }
+    }
+  },
+  async removeUser(key) {
+    const blobs = await latest(`u/${key}/`);
+    if (blobs.length) await del(blobs.map((b) => b.url));
+  },
+};
+
+/* ---- GitHub repo (Contents API) ---- */
+
+async function gh(method, path, body, raw = false) {
+  const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_DATA_REPO}/contents/${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${process.env.GITHUB_DATA_TOKEN}`,
+      accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json",
+      "x-github-api-version": "2022-11-28",
+      "user-agent": "ledgerly-api",
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  if (r.status === 404) return null;
+  if (r.status === 401 || r.status === 403) throw new ApiError(503, "STORAGE_ERROR", "GitHub storage token was refused");
+  if (!r.ok && r.status !== 409 && r.status !== 422) throw new ApiError(503, "STORAGE_ERROR", `GitHub storage error ${r.status}`);
+  return r;
+}
+
+async function ghSha(path) {
+  const r = await gh("GET", path);
+  if (!r || !r.ok) return null;
+  const j = await r.json();
+  return Array.isArray(j) ? null : j.sha;
+}
+
+const githubStore = {
+  async read(key, kind) {
+    const r = await gh("GET", `u/${key}/${kind}.bin`, null, true);
+    if (!r || !r.ok) return null;
+    return await r.text();
+  },
+  async write(key, kind, data) {
+    const path = `u/${key}/${kind}.bin`;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const sha = await ghSha(path);
+      const r = await gh("PUT", path, {
+        message: `${kind} ${key.slice(0, 8)}`,
+        content: Buffer.from(data, "utf8").toString("base64"),
+        ...(sha ? { sha } : {}),
+      });
+      if (r && r.ok) return;
+      // 409/422: someone wrote in between — fetch the new sha and try again
+    }
+    throw new ApiError(503, "STORAGE_ERROR", "Could not save to storage");
+  },
+  async removeUser(key) {
+    const r = await gh("GET", `u/${key}`);
+    if (!r || !r.ok) return;
+    const files = await r.json();
+    for (const f of Array.isArray(files) ? files : []) {
+      await gh("DELETE", f.path, { message: `delete ${key.slice(0, 8)}`, sha: f.sha });
+    }
+  },
+};
+
+const store = () => { needStorage(); return useBlob() ? blobStore : githubStore; };
+
 export async function readDoc(key, kind) {
-  const blobs = await latest(`u/${key}/${kind}-`);
-  if (!blobs.length) return null;
-  const r = await fetch(blobs[0].url + "?n=" + Date.now(), { cache: "no-store" });
-  if (!r.ok) throw new ApiError(503, "STORAGE_ERROR", "Could not read storage");
-  return decrypt(await r.text());
+  const text = await store().read(key, kind);
+  return text == null ? null : decrypt(text);
 }
 
 export async function writeDoc(key, kind, obj) {
-  const before = await latest(`u/${key}/${kind}-`);
-  await put(`u/${key}/${kind}-${Date.now()}.bin`, encrypt(obj), {
-    access: "public",
-    addRandomSuffix: true,
-    contentType: "application/octet-stream",
-    cacheControlMaxAge: 60,
-  });
-  if (before.length) {
-    try { await del(before.map((b) => b.url)); } catch { /* old copies are harmless */ }
-  }
+  await store().write(key, kind, encrypt(obj));
 }
 
 export async function deleteUser(key) {
-  const blobs = await latest(`u/${key}/`);
-  if (blobs.length) await del(blobs.map((b) => b.url));
+  await store().removeUser(key);
 }
 
 /* ------------------------------------------------------------------ codes */

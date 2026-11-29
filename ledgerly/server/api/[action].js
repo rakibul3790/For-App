@@ -1,7 +1,7 @@
 // Ledgerly API — one function, routed by /api/<action>.
 import {
   ApiError, VERSION, EMAIL_RE, userKey, hashPassword, checkPassword, makeToken, readToken,
-  readDoc, writeDoc, deleteUser, issueCode, useCode, sendCode, mailConfigured, mask, storageReady,
+  readDoc, writeDoc, deleteUser, issueCode, useCode, sendCode, mailConfigured, mask, storageReady, storageKind,
 } from "../lib/core.js";
 
 /* ------------------------------------------------------------------ helpers */
@@ -95,7 +95,7 @@ async function sendTo(p, key, purpose, lang, alsoBackup) {
 
 const actions = {
   async health() {
-    return { ok: true, version: VERSION, mail: mailConfigured(), storage: storageReady() };
+    return { ok: true, version: VERSION, mail: mailConfigured(), storage: storageReady(), store: storageKind() };
   },
 
   async register(req, b) {
