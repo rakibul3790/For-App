@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ledgerly</string>
+    <string name="w_today">Ledgerly · Today</string>
+    <string name="w_voice_name">Ledgerly · Voice</string>
+    <string name="w_month">Ledgerly · This month</string>
+    <string name="w_balance">Ledgerly · Balance</string>
+    <string name="w_voice">Voice</string>
+    <string name="w_add">Add</string>
 </resources>

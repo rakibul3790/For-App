@@ -14,6 +14,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -89,7 +90,7 @@ object Reminders {
     fun runChecks(ctx: Context) {
         val today = LocalDate.now()
         Money.postDueBills(today)
-        if (Prefs.reminderOn && Store.expenses.none { it.date == today }) {
+        if (Prefs.reminderOn && Store.day(today).isEmpty()) {
             Notify.show(ctx, 1, S.reminderTitle, S.reminderText, "voice")
         }
         if (Prefs.billAlerts) {
@@ -113,32 +114,102 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 }
 
-/** Home-screen widget: today's and this month's spending, with a mic and a + button. */
+/** Home-screen widgets, four styles. All share the app's colour; the mic opens quick voice right on the home screen. */
 class LedgerlyWidget : AppWidgetProvider() {
-    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        Boot.ensure(ctx)
-        ids.forEach { mgr.updateAppWidget(it, Widget.views(ctx)) }
-    }
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.today(ctx)) } }
+}
+class VoiceWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.voice(ctx)) } }
+}
+class MonthWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.month(ctx)) } }
+}
+class BalanceWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.balance(ctx)) } }
 }
 
 object Widget {
-    fun views(ctx: Context): RemoteViews {
+    private fun hero(): Int = paletteFor(Prefs.palette, false).hero.toArgb()
+
+    /** Quick voice over the home screen (no app window). */
+    fun voicePi(ctx: Context, code: Int): PendingIntent {
+        val i = Intent(ctx, VoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        return PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun tint(v: RemoteViews) {
+        v.setInt(R.id.w_bg, "setColorFilter", hero())
+        try { v.setInt(R.id.w_mic_icon, "setColorFilter", hero()) } catch (_: Exception) { }
+    }
+
+    fun today(ctx: Context): RemoteViews {
         val today = LocalDate.now()
         val v = RemoteViews(ctx.packageName, R.layout.widget_today)
+        tint(v)
         v.setTextViewText(R.id.w_title, S.todaySpending)
-        v.setTextViewText(R.id.w_today, money(Store.expenses.filter { it.date == today }.total()))
-        v.setTextViewText(R.id.w_month, S.thisMonth + " · " + money(Store.expenses.filter { it.month == YearMonth.from(today) }.total()))
+        v.setTextViewText(R.id.w_today, money(Store.day(today).total()))
+        v.setTextViewText(R.id.w_month, S.thisMonth + " · " + money(Store.inMonth(YearMonth.from(today)).total()))
         v.setOnClickPendingIntent(R.id.w_root, Launch.pi(ctx, "open", 11))
-        v.setOnClickPendingIntent(R.id.w_mic, Launch.pi(ctx, "voice", 12))
+        v.setOnClickPendingIntent(R.id.w_mic, voicePi(ctx, 12))
         v.setOnClickPendingIntent(R.id.w_add, Launch.pi(ctx, "add", 13))
+        return v
+    }
+
+    fun voice(ctx: Context): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_voice)
+        v.setInt(R.id.w_bg, "setColorFilter", hero())
+        v.setOnClickPendingIntent(R.id.w_root, voicePi(ctx, 21))
+        return v
+    }
+
+    fun month(ctx: Context): RemoteViews {
+        val today = LocalDate.now()
+        val ym = YearMonth.from(today)
+        val spent = Store.inMonth(ym).total()
+        val v = RemoteViews(ctx.packageName, R.layout.widget_month)
+        tint(v)
+        v.setTextViewText(R.id.w_title, S.todaySpending)
+        v.setTextViewText(R.id.w_today, money(Store.day(today).total()))
+        v.setTextViewText(R.id.w_month, S.thisMonth + " · " + money(spent))
+        val limit = Money.budgets["all"]
+        if (limit != null && limit > 0) {
+            v.setProgressBar(R.id.w_progress, 100, ((spent / limit) * 100).toInt().coerceIn(0, 100), false)
+            v.setTextViewText(R.id.w_budget, if (spent > limit) S.overBy(money(spent - limit)) else S.leftAmount(money(limit - spent)))
+        } else {
+            val days = today.dayOfMonth
+            v.setProgressBar(R.id.w_progress, ym.lengthOfMonth(), days, false)
+            v.setTextViewText(R.id.w_budget, S.dailyAverage + " · " + money(spent / days))
+        }
+        v.setOnClickPendingIntent(R.id.w_root, Launch.pi(ctx, "open", 31))
+        v.setOnClickPendingIntent(R.id.w_mic, voicePi(ctx, 32))
+        v.setOnClickPendingIntent(R.id.w_add, Launch.pi(ctx, "add", 33))
+        return v
+    }
+
+    fun balance(ctx: Context): RemoteViews {
+        val ym = YearMonth.now()
+        val v = RemoteViews(ctx.packageName, R.layout.widget_balance)
+        tint(v)
+        v.setTextViewText(R.id.w_title, S.totalBalance)
+        v.setTextViewText(R.id.w_today, money(Money.totalBalance()))
+        v.setTextViewText(R.id.w_in, "↑ " + money(Money.incomeIn(ym)))
+        v.setTextViewText(R.id.w_out, "↓ " + money(Money.spentIn(ym)))
+        v.setOnClickPendingIntent(R.id.w_root, Launch.pi(ctx, "money", 41))
+        v.setOnClickPendingIntent(R.id.w_mic, voicePi(ctx, 42))
         return v
     }
 
     fun refresh(ctx: Context) {
         try {
             val mgr = AppWidgetManager.getInstance(ctx)
-            val ids = mgr.getAppWidgetIds(ComponentName(ctx, LedgerlyWidget::class.java))
-            if (ids.isNotEmpty()) ids.forEach { mgr.updateAppWidget(it, views(ctx)) }
+            fun upd(cls: Class<*>, make: () -> RemoteViews) {
+                val ids = mgr.getAppWidgetIds(ComponentName(ctx, cls))
+                if (ids.isNotEmpty()) { val rv = make(); ids.forEach { mgr.updateAppWidget(it, rv) } }
+            }
+            upd(LedgerlyWidget::class.java) { today(ctx) }
+            upd(VoiceWidget::class.java) { voice(ctx) }
+            upd(MonthWidget::class.java) { month(ctx) }
+            upd(BalanceWidget::class.java) { balance(ctx) }
         } catch (_: Exception) { }
     }
 }

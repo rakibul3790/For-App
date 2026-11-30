@@ -246,7 +246,12 @@ object Store {
         save(notify = false)
     }
 
-    fun onDay(d: LocalDate): List<Expense> = expenses.filter { it.date == d }.sortedByDescending { it.time }
+    /** Day and month indexes, rebuilt only when the list changes (keeps big histories fast). */
+    val byDate: Map<LocalDate, List<Expense>> by androidx.compose.runtime.derivedStateOf { expenses.groupBy { it.date } }
+    val byMonth: Map<java.time.YearMonth, List<Expense>> by androidx.compose.runtime.derivedStateOf { expenses.groupBy { it.month } }
+    fun day(d: LocalDate): List<Expense> = byDate[d] ?: emptyList()
+    fun inMonth(ym: java.time.YearMonth): List<Expense> = byMonth[ym] ?: emptyList()
+    fun onDay(d: LocalDate): List<Expense> = day(d).sortedByDescending { it.time }
 
     /* ---- CSV backup ---- */
 
@@ -450,6 +455,7 @@ object Prefs {
     var smartVoice by mutableStateOf(false)
     var assistantAvatar by mutableStateOf(false)
     var reminderOn by mutableStateOf(false)
+    var tourDone by mutableStateOf(true)
     var reminderTime by mutableStateOf("21:00")
     var budgetAlerts by mutableStateOf(true)
     var billAlerts by mutableStateOf(true)
@@ -502,6 +508,7 @@ object Prefs {
         smartVoice = sp.getBoolean("smartVoice", false)
         assistantAvatar = sp.getBoolean("assistantAvatar", false)
         reminderOn = sp.getBoolean("reminderOn", false)
+        tourDone = sp.getBoolean("tourDone2", false)
         reminderTime = sp.getString("reminderTime", "21:00") ?: "21:00"
         budgetAlerts = sp.getBoolean("budgetAlerts", true)
         billAlerts = sp.getBoolean("billAlerts", true)
@@ -537,6 +544,7 @@ object Prefs {
     fun updateReminder(on: Boolean, time: String = reminderTime) { reminderOn = on; reminderTime = time; sp.edit().putBoolean("reminderOn", on).putString("reminderTime", time).apply() }
     fun updateBudgetAlerts(v: Boolean) { budgetAlerts = v; sp.edit().putBoolean("budgetAlerts", v).apply() }
     fun updateBillAlerts(v: Boolean) { billAlerts = v; sp.edit().putBoolean("billAlerts", v).apply() }
+    fun updateTourDone() { tourDone = true; sp.edit().putBoolean("tourDone2", true).apply() }
     fun updateAssistantAvatar(v: Boolean) { assistantAvatar = v; sp.edit().putBoolean("assistantAvatar", v).apply() }
     fun updateSmartVoice(v: Boolean) { smartVoice = v; sp.edit().putBoolean("smartVoice", v).apply() }
     fun updateModel(v: String) { workingModel = v; sp.edit().putString("model", v).apply() }

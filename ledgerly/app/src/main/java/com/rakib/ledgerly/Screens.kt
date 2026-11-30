@@ -2,6 +2,14 @@
 
 package com.rakib.ledgerly
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CallSplit
+import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -460,7 +468,7 @@ private fun HomeHeader(today: LocalDate, a: Actions) {
 @Composable
 private fun HeroCard(today: LocalDate, list: List<Expense>, a: Actions) {
     val month = YearMonth.from(today)
-    val monthTotal = Store.expenses.filter { it.month == month }.total()
+    val monthTotal = Store.inMonth(month).total()
     val yesterday = Store.expenses.filter { it.date == today.minusDays(1) }.total()
     val todayTotal = list.total()
     val avg = monthTotal / today.dayOfMonth
@@ -726,11 +734,21 @@ fun TodayScreen(today: LocalDate, a: Actions) {
                 item(key = "actions") {
                     Box(Modifier.parallax(listState, "actions")) {
                         Reveal(2) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp)) {
-                                QuickAction(Icons.Filled.Add, S.add, Modifier.weight(1f), dropMode = VoiceMode.EXPENSE) { a.openEditor(EditorRequest(null, today)) }
-                                QuickAction(Icons.Filled.Mic, S.voice, Modifier.weight(1f)) { a.startVoice(today) }
-                                QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.weight(1f), dropMode = VoiceMode.NOTE) { a.openNotes() }
-                                QuickAction(Icons.Outlined.AccountBalanceWallet, S.moneyTile, Modifier.weight(1f)) { a.openMoney() }
+                            // four fit the screen; swipe sideways for the rest
+                            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 18.dp)) {
+                                val w = (maxWidth - 24.dp) / 4
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                                    QuickAction(Icons.Filled.Add, S.add, Modifier.width(w), dropMode = VoiceMode.EXPENSE) { a.openEditor(EditorRequest(null, today)) }
+                                    QuickAction(Icons.Filled.Mic, S.voice, Modifier.width(w)) { a.startVoice(today) }
+                                    QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.width(w), dropMode = VoiceMode.NOTE) { a.openNotes() }
+                                    QuickAction(Icons.Outlined.AccountBalanceWallet, S.moneyTile, Modifier.width(w)) { a.openMoney() }
+                                    QuickAction(Icons.Outlined.DocumentScanner, S.scanShort, Modifier.width(w)) { a.scanReceipt() }
+                                    QuickAction(Icons.Outlined.Handshake, S.debtsShort, Modifier.width(w)) { a.openDebts() }
+                                    QuickAction(Icons.Outlined.CallSplit, S.splitShort, Modifier.width(w)) { a.openSplit() }
+                                    QuickAction(Icons.Outlined.CalendarMonth, S.calendar, Modifier.width(w)) { a.openCalendar() }
+                                    QuickAction(Icons.Outlined.PieChart, S.charts, Modifier.width(w)) { a.openCharts() }
+                                    QuickAction(Icons.Outlined.LocalFireDepartment, S.challengesShort, Modifier.width(w)) { a.openChallenges() }
+                                }
                             }
                         }
                     }
@@ -869,7 +887,7 @@ fun TrendCard(today: LocalDate, a: Actions, title: String, height: androidx.comp
 
 @Composable
 fun DayScreen(date: LocalDate, today: LocalDate, a: Actions) {
-    val list = Store.expenses.filter { it.date == date }.sortedByDescending { it.time }
+    val list = Store.day(date).sortedByDescending { it.time }
     Column(Modifier.fillMaxSize()) {
         SubTopBar(dateLong(date), a.back)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp)) {
@@ -1014,6 +1032,13 @@ private fun SearchPanel(today: LocalDate, a: Actions) {
                 FilterPill(Money.walletName(w.id), wallet == w.id) { wallet = if (wallet == w.id) null else w.id }
             }
         }
+        val tagList = remember { allTags().map { it.first }.take(12) }
+        if (tagList.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(tagList.size) { i -> val tg = tagList[i]; FilterPill(tg, q.trim().lowercase() == tg) { q = if (q.trim().lowercase() == tg) "" else tg } }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(Category.entries.size) { i ->
@@ -1054,7 +1079,7 @@ private fun FilterPill(label: String, on: Boolean, tint: Color = P.accent, onCli
 
 @Composable
 fun MonthScreen(ym: YearMonth, today: LocalDate, a: Actions) {
-    val list = Store.expenses.filter { it.month == ym }
+    val list = Store.inMonth(ym)
     val total = list.total()
     val isCurrent = ym == YearMonth.from(today)
     val daysCounted = when {
@@ -1205,7 +1230,7 @@ private fun ChangeChip(now: Double, before: Double) {
 
 @Composable
 private fun MonthReport(ym: YearMonth, today: LocalDate, a: Actions) {
-    val list = Store.expenses.filter { it.month == ym }
+    val list = Store.inMonth(ym)
     val prev = Store.expenses.filter { it.month == ym.minusMonths(1) }.total()
     val total = list.total()
     val isCurrent = ym == YearMonth.from(today)

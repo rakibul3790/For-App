@@ -11,7 +11,7 @@ object MonthPdf {
     fun write(out: OutputStream, ym: YearMonth) {
         val doc = PdfDocument()
         val w = 595; val h = 842; val m = 40f
-        val list = Store.expenses.filter { it.month == ym }.sortedBy { it.time }
+        val list = Store.inMonth(ym).sortedBy { it.time }
         val spent = list.total()
         val income = Money.incomeIn(ym)
         val navy = 0xFF1F3A6E.toInt(); val gold = 0xFFD9A441.toInt(); val ink = 0xFF1C2140.toInt(); val muted = 0xFF6B7080.toInt(); val line = 0xFFE6E2D8.toInt()

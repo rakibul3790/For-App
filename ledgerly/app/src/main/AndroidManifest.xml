@@ -117,12 +117,39 @@
             </intent-filter>
         </receiver>
 
-        <receiver android:name=".LedgerlyWidget" android:exported="false" android:label="@string/app_name">
+        <receiver android:name=".LedgerlyWidget" android:exported="false" android:label="@string/w_today">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
+        <receiver android:name=".VoiceWidget" android:exported="false" android:label="@string/w_voice_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_voice_info" />
+        </receiver>
+        <receiver android:name=".MonthWidget" android:exported="false" android:label="@string/w_month">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_month_info" />
+        </receiver>
+        <receiver android:name=".BalanceWidget" android:exported="false" android:label="@string/w_balance">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_balance_info" />
+        </receiver>
+
+        <activity
+            android:name=".VoiceActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Ledgerly.Voice"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.rakib.ledgerly.quickvoice"
+            android:launchMode="singleTask"
+            android:screenOrientation="unspecified" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

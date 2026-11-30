@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="w_today">Ledgerly · আজ</string>
+    <string name="w_voice_name">Ledgerly · ভয়েস</string>
+    <string name="w_month">Ledgerly · এ মাস</string>
+    <string name="w_balance">Ledgerly · ব্যালেন্স</string>
+    <string name="w_voice">ভয়েস</string>
+    <string name="w_add">যোগ</string>
+</resources>

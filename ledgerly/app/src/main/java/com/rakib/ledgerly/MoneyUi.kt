@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CreditCard
@@ -93,7 +94,7 @@ fun walletIcon(kind: String): ImageVector = when (kind) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MoneyScreen(today: LocalDate, a: Actions) {
+fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
     val ym = YearMonth.from(today)
     var sheet by remember { mutableStateOf<String?>(null) }
     var editWallet by remember { mutableStateOf<Wallet?>(null) }
@@ -104,10 +105,13 @@ fun MoneyScreen(today: LocalDate, a: Actions) {
 
     val income = Money.incomeIn(ym)
     val spent = Money.spentIn(ym)
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val hasIncome = Money.incomes.any { YearMonth.from(it.date) == ym }
+    androidx.compose.runtime.LaunchedEffect(focus) { if (focus == "debts") { kotlinx.coroutines.delay(250); listState.animateScrollToItem(if (hasIncome) 6 else 5) } }
 
     Column(Modifier.fillMaxSize()) {
         SubTopBar(S.moneyTitle, a.back)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)) {
             // balance
             item {
                 Column(
@@ -163,7 +167,7 @@ fun MoneyScreen(today: LocalDate, a: Actions) {
                                 Text(dateShort(inc.date) + " · " + Money.walletName(inc.wallet), style = MaterialTheme.typography.labelMedium, color = P.muted)
                             }
                             Text("+" + money(Money.incomeShown(inc)), style = MaterialTheme.typography.bodyLarge, color = Color(0xFF1E9E61), fontWeight = FontWeight.SemiBold)
-                            Box(Modifier.padding(start = 6.dp).size(32.dp).clip(CircleShape).clickable { Money.deleteIncome(inc.id); a.toast(S.deleted) }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.padding(start = 6.dp).size(32.dp).clip(CircleShape).clickable { Money.deleteIncome(inc.id); a.toastUndo(S.deleted) { Money.addIncome(inc) } }, contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.DeleteOutline, null, tint = P.faint, modifier = Modifier.size(18.dp))
                             }
                         }
@@ -265,11 +269,11 @@ fun MoneyScreen(today: LocalDate, a: Actions) {
 
     when (sheet) {
         "income" -> IncomeSheet(today, onDone = { sheet = null; if (it) a.toast(S.incomeAdded) })
-        "wallet" -> WalletSheet(editWallet, onDone = { sheet = null })
+        "wallet" -> WalletSheet(editWallet, a.toastUndo, onDone = { sheet = null })
         "budget" -> BudgetSheet(budgetKey, onDone = { sheet = null })
-        "goal" -> GoalSheet(editGoal, onDone = { sheet = null })
-        "bill" -> BillSheet(editBill, onDone = { sheet = null })
-        "debt" -> DebtSheet(editDebt, onDone = { sheet = null })
+        "goal" -> GoalSheet(editGoal, a.toastUndo, onDone = { sheet = null })
+        "bill" -> BillSheet(editBill, a.toastUndo, onDone = { sheet = null })
+        "debt" -> DebtSheet(editDebt, a.toastUndo, onDone = { sheet = null })
     }
 }
 
@@ -420,14 +424,14 @@ private fun IncomeSheet(today: LocalDate, onDone: (Boolean) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WalletSheet(w: Wallet?, onDone: () -> Unit) {
+private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: () -> Unit) {
     var name by remember { mutableStateOf(if (w != null) Money.walletName(w.id) else "") }
     var kind by remember { mutableStateOf(w?.kind ?: "mobile") }
     var opening by remember { mutableStateOf(w?.opening?.takeIf { it != 0.0 }?.let { plainAmount(it) } ?: "") }
     val isCash = w?.id == Money.CASH
     FormSheet(
         if (w == null) S.addWallet else S.editWallet, onDismiss = onDone, canSave = name.isNotBlank() || isCash,
-        onDelete = if (w != null && !isCash) ({ Money.deleteWallet(w.id) }) else null,
+        onDelete = if (w != null && !isCash) ({ Money.deleteWallet(w.id); undo(S.deleted) { Money.upsertWallet(w) } }) else null,
         onSave = {
             val open = amountOf(opening) ?: opening.trim().toDoubleOrNull() ?: 0.0
             Money.upsertWallet(Wallet(w?.id ?: ("w" + Money.newId()), if (isCash && name == S.walletCash) "" else name.trim(), if (isCash) "cash" else kind, open))
@@ -493,7 +497,7 @@ private fun BudgetSheet(key0: String?, onDone: () -> Unit) {
 }
 
 @Composable
-private fun GoalSheet(g: Goal?, onDone: () -> Unit) {
+private fun GoalSheet(g: Goal?, undo: (String, () -> Unit) -> Unit, onDone: () -> Unit) {
     var name by remember { mutableStateOf(g?.name ?: "") }
     var target by remember { mutableStateOf(g?.target?.let { plainAmount(it) } ?: "") }
     var saved by remember { mutableStateOf(g?.saved?.takeIf { it > 0 }?.let { plainAmount(it) } ?: "") }
@@ -501,7 +505,7 @@ private fun GoalSheet(g: Goal?, onDone: () -> Unit) {
     var deadline by remember { mutableStateOf(g?.deadline ?: "") }
     FormSheet(
         if (g == null) S.newGoal else g.name, onDismiss = onDone, canSave = name.isNotBlank() && amountOf(target) != null,
-        onDelete = g?.let { { Money.deleteGoal(it.id) } },
+        onDelete = g?.let { { Money.deleteGoal(it.id); undo(S.deleted) { Money.upsertGoal(it) } } },
         onSave = {
             val base = amountOf(saved) ?: 0.0
             Money.upsertGoal(Goal(g?.id ?: Money.newId(), name.trim(), amountOf(target)!!, base + (amountOf(add) ?: 0.0), deadline.trim()))
@@ -511,12 +515,12 @@ private fun GoalSheet(g: Goal?, onDone: () -> Unit) {
         Field(target, { target = it }, S.targetAmount, number = true)
         Field(saved, { saved = it }, S.savedSoFar, number = true)
         if (g != null) Field(add, { add = it }, S.addToGoal, number = true)
-        Field(deadline, { deadline = it }, S.goalBy, placeholder = YearMonth.now().plusMonths(6).toString())
+        DateField(S.goalByLabel, deadline) { deadline = it }
     }
 }
 
 @Composable
-private fun BillSheet(b: Bill?, onDone: () -> Unit) {
+private fun BillSheet(b: Bill?, undo: (String, () -> Unit) -> Unit, onDone: () -> Unit) {
     var item by remember { mutableStateOf(b?.item ?: "") }
     var amount by remember { mutableStateOf(b?.amount?.let { plainAmount(it) } ?: "") }
     var day by remember { mutableStateOf((b?.day ?: LocalDate.now().dayOfMonth).toString()) }
@@ -527,7 +531,7 @@ private fun BillSheet(b: Bill?, onDone: () -> Unit) {
     val d = day.toIntOrNull()?.takeIf { it in 1..31 }
     FormSheet(
         if (b == null) S.newBill else b.item, onDismiss = onDone, canSave = item.isNotBlank() && amountOf(amount) != null && d != null,
-        onDelete = b?.let { { Money.deleteBill(it.id) } },
+        onDelete = b?.let { { Money.deleteBill(it.id); undo(S.deleted) { Money.upsertBill(it) } } },
         onSave = {
             // a new bill whose day has already passed this month starts from next month
             val today = LocalDate.now()
@@ -573,7 +577,7 @@ private fun CategoryPickRow(selected: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun DebtSheet(d: Debt?, onDone: () -> Unit) {
+private fun DebtSheet(d: Debt?, undo: (String, () -> Unit) -> Unit, onDone: () -> Unit) {
     var person by remember { mutableStateOf(d?.person ?: "") }
     var amount by remember { mutableStateOf(d?.amount?.let { plainAmount(it) } ?: "") }
     var theyOwe by remember { mutableStateOf(d?.theyOwe ?: true) }
@@ -581,14 +585,14 @@ private fun DebtSheet(d: Debt?, onDone: () -> Unit) {
     var due by remember { mutableStateOf(d?.due ?: "") }
     FormSheet(
         if (d == null) S.newDebt else d.person, onDismiss = onDone, canSave = person.isNotBlank() && amountOf(amount) != null,
-        onDelete = d?.let { { Money.deleteDebt(it.id) } },
+        onDelete = d?.let { { Money.deleteDebt(it.id); undo(S.deleted) { Money.upsertDebt(it) } } },
         onSave = { Money.upsertDebt(Debt(d?.id ?: Money.newId(), person.trim(), amountOf(amount)!!, theyOwe, note.trim(), due.trim(), d?.settled ?: false, d?.time ?: System.currentTimeMillis())) },
     ) {
         Segmented(listOf(S.theyOweMe, S.iOwe), if (theyOwe) 0 else 1) { theyOwe = it == 0 }
         Spacer(Modifier.height(12.dp))
         Field(person, { person = it }, S.person)
         Field(amount, { amount = it }, S.amount + " (" + Prefs.currency + ")", number = true)
-        Field(due, { due = it }, S.dueDate, placeholder = LocalDate.now().plusDays(7).toString())
+        DateField(S.dueDateLabel, due) { due = it }
         Field(note, { note = it }, S.note)
         if (d != null && !d.settled) {
             Row(
@@ -600,6 +604,32 @@ private fun DebtSheet(d: Debt?, onDone: () -> Unit) {
                 Spacer(Modifier.width(6.dp))
                 Text(S.markSettled, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1E9E61), fontWeight = FontWeight.SemiBold)
             }
+        }
+    }
+}
+
+
+/** Tap to pick a date from a calendar (stored as YYYY-MM-DD); "×" clears it. */
+@Composable
+private fun DateField(label: String, value: String, onChange: (String) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val d = runCatching { LocalDate.parse(value) }.getOrNull()
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, P.line, RoundedCornerShape(16.dp))
+            .clickable {
+                val base = d ?: LocalDate.now().plusDays(7)
+                android.app.DatePickerDialog(ctx, { _, y, m, day -> onChange(LocalDate.of(y, m + 1, day).toString()) }, base.year, base.monthValue - 1, base.dayOfMonth).show()
+            }.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(androidx.compose.material.icons.Icons.Outlined.EventRepeat, null, tint = P.accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = P.muted)
+            Text(if (d != null) dateMedium(d) else S.pickDate, style = MaterialTheme.typography.bodyLarge, color = if (d != null) P.text else P.faint)
+        }
+        if (d != null) Box(Modifier.size(32.dp).clip(CircleShape).clickable { onChange("") }, contentAlignment = Alignment.Center) {
+            Icon(androidx.compose.material.icons.Icons.Filled.Close, null, tint = P.faint, modifier = Modifier.size(16.dp))
         }
     }
 }

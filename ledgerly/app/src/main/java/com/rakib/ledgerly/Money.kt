@@ -38,6 +38,9 @@ data class Debt(
     val note: String = "", val due: String = "", val settled: Boolean = false, val time: Long = System.currentTimeMillis(),
 )
 
+/** A savings challenge. type: "limit" (spend ≤ target), "nospend" (target no-spend days), "category" (spend ≤ target in a category), "streak" (log every day). */
+data class Challenge(val id: Long, val type: String, val target: Double, val start: String, val days: Int, val category: String = "")
+
 /** Everything beyond plain expenses. Saved on the phone as one file and synced as one blob (newest wins). */
 object Money {
     const val CASH = "cash"
@@ -48,6 +51,9 @@ object Money {
     val debts = mutableStateListOf<Debt>()
     /** Monthly limits in the display currency: "all" or a category key. */
     val budgets = mutableStateMapOf<String, Double>()
+    val challenges = mutableStateListOf<Challenge>()
+    /** Days the user marked as "spent nothing" (keeps the streak alive). */
+    val noSpendDays = androidx.compose.runtime.mutableStateListOf<String>()
     private val alerted = HashSet<String>()
     var aiTips by mutableStateOf("")
     var aiTipsWeek by mutableStateOf("")
@@ -64,7 +70,9 @@ object Money {
     }
 
     private fun load(o: JSONObject) {
-        wallets.clear(); incomes.clear(); goals.clear(); bills.clear(); debts.clear(); budgets.clear(); alerted.clear()
+        wallets.clear(); incomes.clear(); goals.clear(); bills.clear(); debts.clear(); budgets.clear(); alerted.clear(); challenges.clear(); noSpendDays.clear()
+        o.optJSONArray("challenges")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { challenges += Challenge(it.getLong("id"), it.optString("type"), it.optDouble("target", 0.0), it.optString("start"), it.optInt("days", 7), it.optString("category")) } }
+        o.optJSONArray("noSpend")?.let { a -> for (i in 0 until a.length()) noSpendDays += a.getString(i) }
         o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { wallets += Wallet(it.getString("id"), it.optString("name"), it.optString("kind", "other"), it.optDouble("opening", 0.0)) } }
         if (wallets.none { it.id == CASH }) wallets.add(0, Wallet(CASH, "", "cash"))
         o.optJSONArray("incomes")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { incomes += Income(it.getLong("id"), it.optString("title"), it.optDouble("amount", 0.0), it.optString("currency", Prefs.currencyCode), it.optString("wallet", CASH), it.getLong("time"), it.optString("rateDate")) } }
@@ -86,6 +94,8 @@ object Money {
         o.put("debts", JSONArray().apply { debts.forEach { put(JSONObject().put("id", it.id).put("person", it.person).put("amount", it.amount).put("theyOwe", it.theyOwe).put("note", it.note).put("due", it.due).put("settled", it.settled).put("time", it.time)) } })
         o.put("budgets", JSONObject().apply { budgets.forEach { (k, v) -> put(k, v) } })
         o.put("alerted", JSONArray(alerted.toList()))
+        o.put("challenges", JSONArray().apply { challenges.forEach { put(JSONObject().put("id", it.id).put("type", it.type).put("target", it.target).put("start", it.start).put("days", it.days).put("category", it.category)) } })
+        o.put("noSpend", JSONArray(noSpendDays.toList()))
         o.put("aiTips", aiTips).put("aiTipsWeek", aiTipsWeek)
         o.put("updated", updated)
         return o
@@ -103,6 +113,9 @@ object Money {
         } catch (_: Exception) { }
         if (touch) onChange?.invoke()
     }
+
+    /** Restore from a full backup file (replaces the planner data). */
+    fun restoreFrom(data: JSONObject) { load(data); save() }
 
     /** Server copy is newer than ours: take it. */
     fun applyRemote(remoteUpdated: Long, data: String) {
@@ -193,7 +206,7 @@ object Money {
     }
 
     fun spentIn(ym: YearMonth, category: String? = null): Double =
-        Store.expenses.filter { it.month == ym && (category == null || it.category == category) }.sumOf { it.shown }
+        Store.inMonth(ym).filter { category == null || it.category == category }.sumOf { it.shown }
 
     /** New 80% / 100% crossings this month (each reported once). */
     fun budgetAlerts(today: LocalDate): List<String> {

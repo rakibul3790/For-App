@@ -171,6 +171,10 @@ sealed interface Route {
     data object FxHistory : Route
     data object Language : Route
     data object Money : Route
+    data object Debts : Route
+    data object Calendar : Route
+    data object Charts : Route
+    data object Challenges : Route
 }
 
 data class EditorRequest(val initial: Expense?, val date: LocalDate, val prefill: String = "")
@@ -192,6 +196,12 @@ class Actions(
     val openFxHistory: () -> Unit,
     val openLanguage: () -> Unit,
     val openMoney: () -> Unit,
+    val openDebts: () -> Unit,
+    val openCalendar: () -> Unit,
+    val openCharts: () -> Unit,
+    val openChallenges: () -> Unit,
+    val openSplit: () -> Unit,
+    val scanReceipt: () -> Unit,
     val back: () -> Unit,
     val toast: (String) -> Unit,
     val toastUndo: (String, () -> Unit) -> Unit,
@@ -220,6 +230,7 @@ fun App(showIntro: Boolean = false) {
     val stack = remember { mutableStateListOf<Route>() }
     var editor by remember { mutableStateOf<EditorRequest?>(null) }
     var scanChooser by remember { mutableStateOf(false) }
+    var splitOpen by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
 
     var intro by remember { mutableStateOf(showIntro) }
@@ -235,6 +246,12 @@ fun App(showIntro: Boolean = false) {
     var pending by remember { mutableStateOf<Pair<List<ParsedItem>, String>?>(null) }
 
     fun toast(msg: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(msg) } }
+    fun toastUndo(msg: String, undo: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar(msg, actionLabel = S.undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
+        }
+    }
     /** Voice feedback lives in the mic pill only (snackbar just when no entry bar is on screen). */
     fun voiceNotice(msg: String) { if (!VoiceToasts.show(msg, "", error = true)) toast(msg) }
     var voiceProblem by remember { mutableStateOf<String?>(null) }
@@ -252,6 +269,15 @@ fun App(showIntro: Boolean = false) {
         scope.launch { delay(2600); alerts.forEach { toast(it); delay(4200) } }
     }
 
+    /** "রহিমের কাছে ৫০০ পাই" / "I owe Rahim 500" → Lent & borrowed (never shown on the home screen). */
+    fun saveDebt(h: DebtParser.Hit, fromVoice: Boolean) {
+        val d = DebtParser.save(h, today)
+        val title = S.debtAdded
+        val sub = d.person + " · " + (if (d.theyOwe) S.theyOweMe else S.iOwe) + " " + money(d.amount)
+        if (fromVoice && VoiceToasts.show(title, sub) { Money.deleteDebt(d.id) }) return
+        toastUndo(title + "\n" + sub) { Money.deleteDebt(d.id) }
+    }
+
     fun saveIncome(items: List<ParsedItem>, date: LocalDate, wallet: String, fromVoice: Boolean) {
         val base = millisOf(date)
         val list = items.mapIndexed { i, p -> Income(Money.newId(), p.item, p.amount, resolveCurrency(p.currency), wallet.ifBlank { Money.CASH }, base + i, Fx.lockKey()) }
@@ -265,12 +291,16 @@ fun App(showIntro: Boolean = false) {
         }
     }
 
+    var pendingTag by remember { mutableStateOf<String?>(null) }
     fun saveParsed(items: List<ParsedItem>, date: LocalDate, fromVoice: Boolean = false, wallet: String = "", income: Boolean = false) {
         if (income) { saveIncome(items, date, wallet, fromVoice); return }
         val base = millisOf(date)
         val lock = Fx.lockKey()
+        val tag = pendingTag
+        pendingTag = null
         val list = items.mapIndexed { i, p ->
-            Expense(Store.newId(), p.item, p.amount, p.category.key, base + i, currency = resolveCurrency(p.currency), rateDate = lock, wallet = wallet)
+            val name = if (tag != null) p.item.replace(Regex("(?i)(ট্যাগ|tag)\\s+\\S+"), "").trim() else p.item
+            Expense(Store.newId(), name, p.amount, p.category.key, base + i, note = tag ?: "", currency = resolveCurrency(p.currency), rateDate = lock, wallet = wallet)
         }
         Store.addAll(list)
         afterSpend()
@@ -297,6 +327,7 @@ fun App(showIntro: Boolean = false) {
 
     fun commitVoice(items: List<ParsedItem>, note: String, raw: String = "") {
         val wallet = Money.detectWallet(raw.ifBlank { note }) ?: ""
+        pendingTag = spokenTag(raw.ifBlank { note })
         pendingWallet = wallet
         pendingIncome = false
         when (voiceMode) {
@@ -314,6 +345,7 @@ fun App(showIntro: Boolean = false) {
             }
             VoiceMode.AUTO -> {
                 if (items.isEmpty() && note.isBlank()) { voiceNotice(S.nothingHeard); return }
+                DebtParser.parse(raw.ifBlank { note })?.let { saveDebt(it, fromVoice = true); return }
                 // "বেতন পেলাম ২০০০০ টাকা" / "got paid 500 dollars" → income, not spending
                 if (items.isNotEmpty() && Money.isIncomeText(raw.ifBlank { note })) {
                     pendingIncome = true
@@ -329,6 +361,8 @@ fun App(showIntro: Boolean = false) {
     fun handleText(text: String, date: LocalDate) {
         val t = text.trim()
         if (t.isEmpty()) return
+        DebtParser.parse(t)?.let { saveDebt(it, fromVoice = false); return }
+        pendingTag = spokenTag(t)
         val items = ExpenseParser.parse(t)
         val wallet = Money.detectWallet(t) ?: ""
         val income = Money.isIncomeText(t)
@@ -534,15 +568,19 @@ fun App(showIntro: Boolean = false) {
         openFxHistory = { stack.add(Route.FxHistory) },
         openLanguage = { stack.add(Route.Language) },
         openMoney = { stack.add(Route.Money) },
+        openDebts = { stack.add(Route.Debts) },
+        openCalendar = { stack.add(Route.Calendar) },
+        openCharts = { stack.add(Route.Charts) },
+        openChallenges = { stack.add(Route.Challenges) },
+        openSplit = { splitOpen = true },
+        scanReceipt = { scanChooser = true },
         back = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) },
         toast = { toast(it) },
-        toastUndo = { msg, undo ->
-            scope.launch {
-                snackbar.currentSnackbarData?.dismiss()
-                if (snackbar.showSnackbar(msg, actionLabel = S.undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
-            }
-        },
+        toastUndo = { msg, undo -> toastUndo(msg, undo) },
     )
+
+    // widgets and app-icon shortcuts follow the app's language and colour
+    LaunchedEffect(Prefs.lang, Prefs.palette, Prefs.currencyCode) { Widget.refresh(ctx); Shortcuts.publish(ctx) }
 
     // opened from the widget or a notification
     LaunchedEffect(Launch.pending, intro, AppLock.locked) {
@@ -553,6 +591,7 @@ fun App(showIntro: Boolean = false) {
             "voice" -> { stack.clear(); tab = Tab.TODAY; delay(350); startVoice(today) }
             "add" -> editor = EditorRequest(null, today)
             "money" -> if (stack.lastOrNull() != Route.Money) stack.add(Route.Money)
+            "scan" -> scanChooser = true
         }
     }
 
@@ -617,6 +656,10 @@ fun App(showIntro: Boolean = false) {
                     Route.FxHistory -> ConversionHistoryScreen(actions)
                     Route.Language -> LanguageScreen(actions)
                     Route.Money -> MoneyScreen(today, actions)
+                    Route.Debts -> MoneyScreen(today, actions, focus = "debts")
+                    Route.Calendar -> CalendarScreen(today, actions)
+                    Route.Charts -> ChartsScreen(today, actions)
+                    Route.Challenges -> ChallengesScreen(today, actions)
                     Route.Assistant -> AssistantScreen(today, actions)
                     null -> when (sc.tab) {
                         Tab.TODAY -> TodayScreen(today, actions)
@@ -647,6 +690,9 @@ fun App(showIntro: Boolean = false) {
             onDismiss = { editor = null },
         )
     }
+
+    if (splitOpen) SplitBillSheet(today) { msg -> splitOpen = false; if (msg != null) toast(msg) }
+    if (!intro && !AppLock.locked && !Prefs.tourDone) TourOverlay { Prefs.updateTourDone() }
 
     if (scanChooser) {
         AppSheet(onDismiss = { scanChooser = false }) { ctl ->

@@ -437,8 +437,26 @@ fun ExpenseEditor(
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = note, onValueChange = { note = it }, label = { Text(S.note) }, singleLine = true,
+                placeholder = { Text(S.tagHint) },
                 colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
             )
+            // tags used before, one tap to add or remove (#trip, #eid …)
+            val known = remember { allTags().map { it.first }.take(10) }
+            if (known.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(known.size) { i ->
+                        val tg = known[i]
+                        val on = note.lowercase().contains(tg)
+                        Text(
+                            tg, style = MaterialTheme.typography.labelLarge, color = if (on) P.onAccent else P.accent,
+                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) P.accent else P.accentSoft)
+                                .clickable { note = if (on) note.replace(Regex("(?i)\\s*" + Regex.escape(tg)), "").trim() else (note.trim() + " " + tg).trim() }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {

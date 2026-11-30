@@ -162,6 +162,20 @@ fun SettingsScreen(a: Actions) {
             a.toast(S.imported(Store.importCsv(text)))
         } catch (_: Exception) { a.toast(S.failed) }
     }
+    val fullExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        AppLock.external = false
+        if (uri != null) try {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(FullBackup.export().toByteArray(Charsets.UTF_8)) }
+            a.toast(S.fullBackupSaved)
+        } catch (_: Exception) { a.toast(S.failed) }
+    }
+    val fullImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        AppLock.external = false
+        if (uri != null) try {
+            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            a.toast(S.fullRestored(FullBackup.import(text)))
+        } catch (_: Exception) { a.toast(S.fullRestoreFailed) }
+    }
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { AppLock.external = false }
     fun askNotify() {
         if (!Notify.allowed(ctx) && android.os.Build.VERSION.SDK_INT >= 33) { AppLock.external = true; notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
@@ -382,6 +396,10 @@ fun SettingsScreen(a: Actions) {
             SectionLabel(S.data)
             Panel(padding = 0.dp) {
                 SettingRow(S.totalEntries, digits(Store.expenses.size))
+                Divider(16.dp)
+                SettingRow(S.fullBackup, onClick = { AppLock.external = true; fullExport.launch("ledgerly-full-${LocalDate.now()}.json") })
+                Divider(16.dp)
+                SettingRow(S.fullRestore, onClick = { AppLock.external = true; fullImport.launch(arrayOf("application/json", "text/*", "application/octet-stream", "*/*")) })
                 Divider(16.dp)
                 SettingRow(S.exportCsv, onClick = { AppLock.external = true; exportLauncher.launch("ledgerly-backup-${LocalDate.now()}.csv") })
                 Divider(16.dp)
