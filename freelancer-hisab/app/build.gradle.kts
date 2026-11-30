@@ -74,5 +74,8 @@ dependencies {
     // On-device text reading for "upload screenshot" (bundled model, works offline).
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    // Reads bKash / Nagad statement PDFs (password protected) on the phone.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
     testImplementation("junit:junit:4.13.2")
 }

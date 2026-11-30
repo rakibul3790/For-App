@@ -9,11 +9,23 @@ object TxnType {
     const val PAYMENT = "payment"
     const val FREELANCE_INCOME = "freelance_income"
     const val FEE = "fee"
+    /** Balance corrections (set real balance / missing money). Not income or expense. */
+    const val ADJUST_IN = "adjust_in"
+    const val ADJUST_OUT = "adjust_out"
 
+    /** Types the user can pick in the form. */
     val all = listOf(SEND_MONEY, CASH_IN, CASH_OUT, CASH_RECEIVE, PAYMENT, FREELANCE_INCOME, FEE)
 
-    /** Money coming into the wallet. */
+    /** Money coming into the wallet (real income, not adjustments). */
     fun isIncome(type: String) = type == CASH_IN || type == CASH_RECEIVE || type == FREELANCE_INCOME
+
+    fun isAdjustment(type: String) = type == ADJUST_IN || type == ADJUST_OUT
+
+    /** Real spending (not adjustments). */
+    fun isExpense(type: String) = !isIncome(type) && !isAdjustment(type)
+
+    /** Money in for display purposes (income or upward adjustment). */
+    fun isInflow(type: String) = isIncome(type) || type == ADJUST_IN
 
     /**
      * How much this transaction changes the wallet balance.
@@ -21,6 +33,8 @@ object TxnType {
      */
     fun balanceDelta(type: String, amount: Double, fee: Double): Double = when {
         isIncome(type) -> amount - fee
+        type == ADJUST_IN -> amount
+        type == ADJUST_OUT -> -amount
         type == FEE -> -amount
         else -> -(amount + fee)
     }

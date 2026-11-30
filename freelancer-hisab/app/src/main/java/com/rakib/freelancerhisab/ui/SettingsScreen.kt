@@ -7,36 +7,47 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,14 +59,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.rakib.freelancerhisab.R
@@ -67,14 +79,22 @@ import com.rakib.freelancerhisab.security.LockType
 import com.rakib.freelancerhisab.security.SecurityManager
 import com.rakib.freelancerhisab.service.AutoDetectService
 import com.rakib.freelancerhisab.service.HisabNotificationListener
+import com.rakib.freelancerhisab.ui.components.AppIcons
 import com.rakib.freelancerhisab.ui.components.Chip
+import com.rakib.freelancerhisab.ui.components.CollapsingScreen
 import com.rakib.freelancerhisab.ui.components.Divider
 import com.rakib.freelancerhisab.ui.components.GlassCard
+import com.rakib.freelancerhisab.ui.components.ListRow
+import com.rakib.freelancerhisab.ui.components.Pill
 import com.rakib.freelancerhisab.ui.components.SecondaryButton
-import com.rakib.freelancerhisab.ui.components.SectionLabel
 import com.rakib.freelancerhisab.ui.components.Segmented
 import com.rakib.freelancerhisab.ui.components.WalletBadge
+import com.rakib.freelancerhisab.ui.components.entrance
+import com.rakib.freelancerhisab.ui.components.rememberEntrance
+import com.rakib.freelancerhisab.ui.components.tnum
 import com.rakib.freelancerhisab.ui.theme.Income
+import com.rakib.freelancerhisab.ui.theme.Warning
+import com.rakib.freelancerhisab.ui.theme.hc
 
 val languages = listOf("en" to "English", "bn" to "বাংলা", "hi" to "हिन्दी", "ur" to "اردو", "ar" to "العربية")
 
@@ -83,12 +103,14 @@ fun SettingsScreen(
     vm: MainViewModel,
     wallets: List<Wallet>,
     transactions: List<HisabTransaction>,
-    contentPadding: PaddingValues,
+    bottomPadding: Dp,
     openExternal: (Intent) -> Unit,
     onLanguage: (String) -> Unit,
     onAddWallet: () -> Unit,
+    onEditWallet: (Wallet) -> Unit,
     onMessage: (String) -> Unit
 ) {
+    val c = hc
     val context = LocalContext.current
     val prefs = remember { Prefs.get(context) }
     val sec = remember { SecurityManager.get(context) }
@@ -96,8 +118,8 @@ fun SettingsScreen(
     val version by prefs.version.collectAsState()
     var resumeTick by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) { resumeTick++; onPauseOrDispose { } }
+    val entrance = rememberEntrance()
 
-    // Re-read on every resume / settings change.
     val key = version + resumeTick
     val smsGranted = remember(key) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED &&
@@ -110,15 +132,12 @@ fun SettingsScreen(
     val listenerOn = remember(key) { HisabNotificationListener.isEnabled(context) }
     val installed = remember(key) { Catalog.sourceTypes.associateWith { Catalog.installedPackage(context, it) } }
     var lockType by remember { mutableStateOf(sec.lockType) }
-
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumeTick++ }
 
     var showLanguage by remember { mutableStateOf(false) }
-    var editWallet by remember { mutableStateOf<Wallet?>(null) }
     var deleteWallet by remember { mutableStateOf<Wallet?>(null) }
     var pendingLock by remember { mutableStateOf<LockType?>(null) }
     var verifyFor by remember { mutableStateOf<LockType?>(null) }
-
     val msgNoBio = stringResource(R.string.no_biometric)
     val msgLockSet = stringResource(R.string.lock_updated)
     fun applyLock(t: LockType) {
@@ -130,39 +149,42 @@ fun SettingsScreen(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Text(stringResource(R.string.tab_settings), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(start = 4.dp))
-        }
+    val anySource = Catalog.sourceTypes.any { (it in Catalog.smsTypes && prefs.smsTracked(it)) || prefs.notifTracked(it) }
+    val done = listOf(smsGranted && notifGranted, anySource && (smsGranted || listenerOn), wallets.isNotEmpty(), lockType != LockType.NONE)
+    val doneCount = done.count { it } + 1 // summary always counts
 
-        // Appearance: its own selector at the very top.
-        item {
-            GlassCard(Modifier.fillMaxWidth()) {
-                SectionLabel(stringResource(R.string.appearance))
+    CollapsingScreen(
+        title = stringResource(R.string.tab_settings),
+        bottomPadding = bottomPadding,
+        pinned = {
+            Pill(stringResource(R.string.setup_n_of_5, doneCount), if (doneCount == 5) Income else c.accent)
+            Spacer(Modifier.width(6.dp))
+        },
+        header = {
+            Spacer(Modifier.height(16.dp))
+            SetupProgress(doneCount)
+        }
+    ) {
+        item(key = "appearance") {
+            GlassCard(Modifier.fillMaxWidth().entrance(entrance, "ap", 0)) {
+                ListRow(AppIcons.Palette, stringResource(R.string.appearance), iconTint = c.accent)
+                Spacer(Modifier.height(4.dp))
                 Segmented(
                     listOf("light" to stringResource(R.string.light), "dark" to stringResource(R.string.dark), "system" to stringResource(R.string.system)),
                     theme, { prefs.themeMode = it }, Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier.fillMaxWidth().clickable { showLanguage = true }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.language), fontWeight = FontWeight.Medium)
-                        Text(
-                            languages.firstOrNull { it.first == prefs.language }?.second ?: "English",
-                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Icon(Icons.Default.KeyboardArrowRight, null)
-                }
+                Spacer(Modifier.height(10.dp))
+                Divider()
+                ListRow(
+                    AppIcons.Translate, stringResource(R.string.language),
+                    languages.firstOrNull { it.first == prefs.language }?.second ?: "English",
+                    onClick = { showLanguage = true }
+                ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.muted) }
             }
         }
 
-        // Step 1
-        item {
-            StepCard(1, stringResource(R.string.step1_title), stringResource(R.string.step1_desc)) {
+        item(key = "s1") {
+            StepCard(1, stringResource(R.string.step1_title), stringResource(R.string.step1_desc), done[0], Modifier.entrance(entrance, "s1", 1)) {
                 PermissionRow(stringResource(R.string.perm_sms), smsGranted) {
                     permLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
                 }
@@ -172,121 +194,111 @@ fun SettingsScreen(
                 PermissionRow(stringResource(R.string.perm_listener), listenerOn) {
                     openExternal(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 }
-                Spacer(Modifier.height(8.dp))
-                Divider()
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp)); Divider(); Spacer(Modifier.height(6.dp))
                 Catalog.sourceTypes.filter { Catalog.kind(it).packages.isNotEmpty() }.forEach { t ->
-                    val k = Catalog.kind(t)
+                    val ok = installed[t] != null
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         WalletBadge(t, 30.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(k.label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        val ok = installed[t] != null
-                        Text(
-                            stringResource(if (ok) R.string.installed else R.string.not_installed),
-                            fontSize = 13.sp, color = if (ok) Income else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(Catalog.kind(t).label, style = MaterialTheme.typography.titleSmall, color = c.ink, modifier = Modifier.weight(1f))
+                        Pill(stringResource(if (ok) R.string.installed else R.string.not_installed), if (ok) Income else c.faint)
                     }
                 }
             }
         }
 
-        // Step 2
-        item {
-            StepCard(2, stringResource(R.string.step2_title), stringResource(R.string.step2_desc)) {
+        item(key = "s2") {
+            StepCard(2, stringResource(R.string.step2_title), stringResource(R.string.step2_desc), done[1], Modifier.entrance(entrance, "s2", 2)) {
                 SwitchRow(stringResource(R.string.run_in_background), stringResource(R.string.run_in_background_desc), prefs.backgroundService) {
                     prefs.backgroundService = it; AutoDetectService.sync(context)
                 }
                 SwitchRow(stringResource(R.string.notify_on_save), null, prefs.notifyOnSave) { prefs.notifyOnSave = it }
-                Spacer(Modifier.height(6.dp))
-                Divider()
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(6.dp)); Divider(); Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.weight(1f))
-                    Text(stringResource(R.string.col_sms), Modifier.width(64.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.col_app), Modifier.width(64.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.col_sms), Modifier.width(60.dp), style = MaterialTheme.typography.labelSmall, color = c.muted)
+                    Text(stringResource(R.string.col_app), Modifier.width(60.dp), style = MaterialTheme.typography.labelSmall, color = c.muted)
                 }
                 Catalog.sourceTypes.forEach { t ->
                     val k = Catalog.kind(t)
                     val appInstalled = installed[t] != null
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         WalletBadge(t, 30.dp)
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(k.label, fontWeight = FontWeight.Medium)
-                            if (!appInstalled && k.packages.isNotEmpty()) Text(
-                                stringResource(R.string.app_not_installed_note), fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text(k.label, style = MaterialTheme.typography.titleSmall, color = c.ink)
+                            if (!appInstalled && k.packages.isNotEmpty()) Text(stringResource(R.string.app_not_installed_note), style = MaterialTheme.typography.labelSmall, color = c.faint)
                         }
-                        Box(Modifier.width(64.dp)) {
-                            if (t in Catalog.smsTypes) Switch(prefs.smsTracked(t), { prefs.setSmsTracked(t, it) })
+                        Box(Modifier.width(60.dp)) {
+                            if (t in Catalog.smsTypes) Switch(prefs.smsTracked(t), { prefs.setSmsTracked(t, it) }, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
                         }
-                        Box(Modifier.width(64.dp)) {
+                        Box(Modifier.width(60.dp)) {
                             if (k.packages.isNotEmpty()) Switch(
-                                appInstalled && prefs.notifTracked(t), { prefs.setNotifTracked(t, it) },
-                                enabled = appInstalled
+                                appInstalled && prefs.notifTracked(t), { prefs.setNotifTracked(t, it) }, enabled = appInstalled,
+                                colors = SwitchDefaults.colors(checkedTrackColor = c.accent)
                             )
                         }
                     }
                 }
-                if (!listenerOn) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(stringResource(R.string.listener_off_note), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.accentSoft).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Notifications, null, tint = c.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(if (listenerOn) R.string.app_tracking_tip else R.string.listener_off_note), style = MaterialTheme.typography.bodySmall, color = c.ink)
                 }
             }
         }
 
-        // Step 3
-        item {
-            StepCard(3, stringResource(R.string.step3_title), stringResource(R.string.step3_desc)) {
+        item(key = "s3") {
+            StepCard(3, stringResource(R.string.step3_title), stringResource(R.string.step3_desc), done[2], Modifier.entrance(entrance, "s3", 3)) {
                 wallets.forEach { w ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         WalletBadge(w.type, 34.dp, w.brandColor)
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(w.name, fontWeight = FontWeight.Medium)
-                            Text(formatMoney(w.balance), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(w.name, style = MaterialTheme.typography.titleSmall, color = c.ink)
+                            Text(formatMoney(w.balance), style = MaterialTheme.typography.bodySmall.tnum(), color = c.muted)
                         }
-                        IconButton(onClick = { editWallet = w }) { Icon(Icons.Default.Edit, stringResource(R.string.edit)) }
+                        IconButton(onClick = { onEditWallet(w) }) { Icon(Icons.Default.Edit, stringResource(R.string.edit), tint = c.muted) }
                         if (wallets.size > 1) IconButton(onClick = { deleteWallet = w }) {
                             Icon(Icons.Default.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                SecondaryButton("+ " + stringResource(R.string.add_wallet), Modifier.fillMaxWidth(), onAddWallet)
+                SecondaryButton("+ " + stringResource(R.string.add_wallet), Modifier.fillMaxWidth(), onClick = onAddWallet)
             }
         }
 
-        // Step 4
-        item {
-            StepCard(4, stringResource(R.string.step4_title), stringResource(R.string.step4_desc)) {
+        item(key = "s4") {
+            StepCard(4, stringResource(R.string.step4_title), stringResource(R.string.step4_desc), done[3], Modifier.entrance(entrance, "s4", 4), optional = true) {
                 listOf(
                     LockType.NONE to R.string.lock_none, LockType.PIN to R.string.lock_pin,
                     LockType.PASSWORD to R.string.lock_password, LockType.BIOMETRIC to R.string.lock_biometric,
                     LockType.FACE to R.string.lock_face
                 ).forEach { (t, label) ->
                     Row(
-                        Modifier.fillMaxWidth().clickable {
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
                             if (t == lockType) return@clickable
                             if (lockType != LockType.NONE) verifyFor = t else applyLock(t)
                         }.padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(lockType == t, onClick = null)
+                        RadioButton(lockType == t, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.accent))
                         Spacer(Modifier.width(10.dp))
-                        Text(stringResource(label))
+                        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = c.ink, modifier = Modifier.padding(vertical = 10.dp))
                     }
                 }
             }
         }
 
-        // Step 5
-        item {
+        item(key = "s5") {
             val enabledSms = Catalog.sourceTypes.count { it in Catalog.smsTypes && prefs.smsTracked(it) }
             val enabledApps = Catalog.sourceTypes.count { prefs.notifTracked(it) && installed[it] != null }
-            StepCard(5, stringResource(R.string.step5_title), stringResource(R.string.step5_desc)) {
+            StepCard(5, stringResource(R.string.step5_title), stringResource(R.string.step5_desc), true, Modifier.entrance(entrance, "s5", 5), startOpen = true) {
                 SummaryRow(stringResource(R.string.sum_wallets), wallets.size.toString())
                 SummaryRow(stringResource(R.string.sum_total), formatMoney(wallets.sumOf { it.balance }))
                 SummaryRow(stringResource(R.string.sum_transactions), transactions.size.toString())
@@ -298,18 +310,20 @@ fun SettingsScreen(
                 SummaryRow(
                     stringResource(R.string.sum_security), stringResource(
                         when (lockType) {
-                            LockType.NONE -> R.string.lock_none; LockType.PIN -> R.string.lock_pin
-                            LockType.PASSWORD -> R.string.lock_password; LockType.BIOMETRIC -> R.string.lock_biometric
+                            LockType.NONE -> R.string.lock_none
+                            LockType.PIN -> R.string.lock_pin
+                            LockType.PASSWORD -> R.string.lock_password
+                            LockType.BIOMETRIC -> R.string.lock_biometric
                             LockType.FACE -> R.string.lock_face
                         }
                     )
                 )
             }
         }
-        item {
+        item(key = "note") {
             Text(
-                stringResource(R.string.sideload_note), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 6.dp)
+                stringResource(R.string.sideload_note), style = MaterialTheme.typography.bodySmall, color = c.faint,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
     }
@@ -323,24 +337,18 @@ fun SettingsScreen(
                 Column {
                     languages.forEach { (code, name) ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { showLanguage = false; onLanguage(code) }.padding(vertical = 10.dp),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showLanguage = false; onLanguage(code) }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(prefs.language == code, onClick = null)
+                            RadioButton(prefs.language == code, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.accent))
                             Spacer(Modifier.width(12.dp))
-                            Text(name, fontSize = 16.sp)
+                            Text(name, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { showLanguage = false }) { Text(stringResource(R.string.cancel)) } }
         )
-    }
-
-    editWallet?.let { w ->
-        WalletEditDialog(w, onDismiss = { editWallet = null }) { name, bal ->
-            vm.updateWallet(w.copy(name = name, balance = bal)); editWallet = null
-        }
     }
 
     deleteWallet?.let { w ->
@@ -354,11 +362,7 @@ fun SettingsScreen(
     }
 
     verifyFor?.let { target ->
-        SecretDialog(
-            title = stringResource(R.string.verify_current),
-            digits = sec.usesDigits, confirm = false,
-            onDismiss = { verifyFor = null }
-        ) { input ->
+        SecretDialog(title = stringResource(R.string.verify_current), digits = sec.usesDigits, confirm = false, onDismiss = { verifyFor = null }) { input ->
             if (sec.verify(input)) { verifyFor = null; applyLock(target); true } else false
         }
     }
@@ -366,93 +370,112 @@ fun SettingsScreen(
     pendingLock?.let { target ->
         when (target) {
             LockType.NONE -> Unit
-            LockType.BIOMETRIC, LockType.FACE -> {
-                SecretDialog(
-                    title = stringResource(R.string.set_backup_pin), digits = true, confirm = true,
-                    onDismiss = { pendingLock = null }
-                ) { pin -> sec.setBiometric(target, pin); lockType = target; pendingLock = null; onMessage(msgLockSet); true }
-            }
+            LockType.BIOMETRIC, LockType.FACE -> SecretDialog(
+                title = stringResource(R.string.set_backup_pin), digits = true, confirm = true, onDismiss = { pendingLock = null }
+            ) { pin -> sec.setBiometric(target, pin); lockType = target; pendingLock = null; onMessage(msgLockSet); true }
             else -> SecretDialog(
                 title = stringResource(if (target == LockType.PIN) R.string.set_pin else R.string.set_password),
-                digits = target == LockType.PIN, confirm = true,
-                onDismiss = { pendingLock = null }
+                digits = target == LockType.PIN, confirm = true, onDismiss = { pendingLock = null }
             ) { s -> sec.setSecret(target, s); lockType = target; pendingLock = null; onMessage(msgLockSet); true }
         }
     }
 }
 
 @Composable
-private fun StepCard(n: Int, title: String, desc: String, content: @Composable () -> Unit) {
+private fun SetupProgress(done: Int) {
+    val c = hc
+    val p by animateFloatAsState(done / 5f, tween(900), label = "setup")
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.setup_progress), style = MaterialTheme.typography.titleMedium, color = c.ink)
+                Text(stringResource(R.string.setup_n_of_5, done), style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+            Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.headlineSmall.tnum(), color = c.accent)
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(c.cardAlt)) {
+            Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(RoundedCornerShape(50)).background(c.accent))
+        }
+    }
+}
+
+@Composable
+private fun StepCard(
+    n: Int, title: String, desc: String, complete: Boolean, modifier: Modifier,
+    optional: Boolean = false, startOpen: Boolean = false, content: @Composable () -> Unit
+) {
+    val c = hc
+    var open by remember { mutableStateOf(startOpen || !complete && !optional) }
+    val rot by animateFloatAsState(if (open) 180f else 0f, label = "rot")
+    GlassCard(modifier.fillMaxWidth(), padding = 0.dp) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(30.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                Modifier.size(34.dp).clip(CircleShape).background(if (complete) c.accent else c.cardAlt),
                 contentAlignment = Alignment.Center
-            ) { Text(n.toString(), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(stringResource(R.string.step_n, n), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(title, style = MaterialTheme.typography.titleMedium)
+            ) {
+                if (complete) Icon(Icons.Default.Check, null, tint = c.onAccent, modifier = Modifier.size(18.dp))
+                else Text(n.toString(), style = MaterialTheme.typography.titleSmall, color = c.ink)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.step_n, n), style = MaterialTheme.typography.labelSmall, color = c.faint)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink)
+            }
+            if (!complete) Pill(stringResource(if (optional) R.string.optional else R.string.needs_action), if (optional) c.muted else Warning)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.KeyboardArrowDown, null, tint = c.muted, modifier = Modifier.rotate(rot))
+        }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
+                Text(desc, style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Spacer(Modifier.height(10.dp))
+                content()
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(desc, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(10.dp))
-        content()
     }
 }
 
 @Composable
 private fun PermissionRow(label: String, granted: Boolean, onGrant: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        if (granted) Text("✓ " + stringResource(R.string.allowed), color = Income, fontSize = 14.sp)
-        else TextButton(onClick = onGrant) { Text(stringResource(R.string.allow)) }
+    val c = hc
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = c.ink)
+        if (granted) Pill("✓ " + stringResource(R.string.allowed), Income)
+        else TextButton(onClick = onGrant) { Text(stringResource(R.string.allow), color = c.accent) }
     }
 }
 
 @Composable
 private fun SwitchRow(title: String, desc: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = hc
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            if (desc != null) Text(desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = c.ink)
+            if (desc != null) Text(desc, style = MaterialTheme.typography.bodySmall, color = c.muted)
         }
-        Switch(checked, onChange)
+        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
     }
 }
 
 @Composable
 private fun SummaryRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.Medium)
+    val c = hc
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.muted)
+        Text(value, style = MaterialTheme.typography.titleSmall.tnum(), color = c.ink)
     }
 }
 
+/** Rename a wallet (the balance is changed with "Set real balance"). */
 @Composable
-fun WalletEditDialog(w: Wallet, onDismiss: () -> Unit, onSave: (String, Double) -> Unit) {
+fun WalletEditDialog(w: Wallet, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(w.name) }
-    var bal by remember { mutableStateOf(formatPlain(w.balance)) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_wallet)) },
-        text = {
-            Column {
-                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.wallet_name)) }, singleLine = true)
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    bal, { bal = it.filter { c -> c.isDigit() || c == '.' || c == '-' } },
-                    label = { Text(stringResource(R.string.current_balance)) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.balance_edit_note), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(name.trim().ifEmpty { w.name }, bal.toDoubleOrNull() ?: w.balance) }) { Text(stringResource(R.string.save)) }
-        },
+        text = { OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.wallet_name)) }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { onSave(name.trim().ifEmpty { w.name }) }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
@@ -479,15 +502,13 @@ fun AddWalletDialog(onDismiss: () -> Unit, onAdd: (String, String, Double) -> Un
                 OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.wallet_name)) }, singleLine = true)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
-                    opening, { opening = it.filter { c -> c.isDigit() || c == '.' } },
+                    opening, { opening = it.filter { ch -> ch.isDigit() || ch == '.' } },
                     label = { Text(stringResource(R.string.opening_balance)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onAdd(name, type, opening.toDoubleOrNull() ?: 0.0) }) { Text(stringResource(R.string.add)) }
-        },
+        confirmButton = { TextButton(onClick = { onAdd(name, type, opening.toDoubleOrNull() ?: 0.0) }) { Text(stringResource(R.string.add)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
@@ -525,7 +546,7 @@ fun SecretDialog(title: String, digits: Boolean, confirm: Boolean, onDismiss: ()
                         singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = kb
                     )
                 }
-                error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {

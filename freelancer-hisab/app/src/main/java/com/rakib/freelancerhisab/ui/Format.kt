@@ -8,16 +8,21 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private val moneyFmt = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US))
 
-fun formatMoney(v: Double): String = (if (v < 0) "−৳" else "৳") + moneyFmt.format(kotlin.math.abs(v))
+fun formatMoney(v: Double): String = (if (v < -0.004) "−৳" else "৳") + moneyFmt.format(abs(v))
+
+/** "+৳500.00" / "−৳500.00" */
+fun formatSigned(v: Double): String = (if (v >= 0) "+" else "−") + "৳" + moneyFmt.format(abs(v))
 
 fun formatPlain(v: Double): String =
     if (v == Math.floor(v)) v.toLong().toString() else DecimalFormat("0.##", DecimalFormatSymbols(Locale.US)).format(v)
 
 fun formatDateTime(t: Long): String = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.ENGLISH).format(Date(t))
-fun formatDay(t: Long): String = SimpleDateFormat("EEE, d MMM yyyy", Locale.ENGLISH).format(Date(t))
+fun formatDay(t: Long): String = SimpleDateFormat("EEEE, d MMM", Locale.ENGLISH).format(Date(t))
+fun formatShortDate(t: Long): String = SimpleDateFormat("d MMM, h:mm a", Locale.ENGLISH).format(Date(t))
 fun formatTime(t: Long): String = SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(t))
 
 fun startOfDay(t: Long): Long = Calendar.getInstance().apply {
@@ -36,6 +41,7 @@ fun typeLabelRes(type: String): Int = when (type) {
     TxnType.PAYMENT -> R.string.t_payment
     TxnType.FREELANCE_INCOME -> R.string.t_freelance_income
     TxnType.FEE -> R.string.t_fee
+    TxnType.ADJUST_IN, TxnType.ADJUST_OUT -> R.string.t_adjustment
     else -> R.string.t_payment
 }
 
@@ -45,5 +51,8 @@ fun sourceLabelRes(source: String): Int = when (source) {
     "inbox" -> R.string.src_inbox
     "paste" -> R.string.src_paste
     "screenshot" -> R.string.src_screenshot
+    "statement" -> R.string.src_statement
+    "adjust" -> R.string.src_adjust
+    "gap" -> R.string.src_gap
     else -> R.string.src_manual
 }

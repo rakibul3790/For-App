@@ -58,6 +58,23 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions")
     suspend fun count(): Int
 
+    @Query("SELECT * FROM transactions WHERE walletId = :walletId")
+    suspend fun forWallet(walletId: Int): List<HisabTransaction>
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun byId(id: Int): HisabTransaction?
+
+    /** Same money event seen twice (e.g. app notification without TrxID, then the SMS). */
+    @Query(
+        "SELECT COUNT(*) FROM transactions WHERE walletId = :walletId AND type = :type " +
+            "AND ABS(amount - :amount) < 0.01 AND timestamp BETWEEN :from AND :to " +
+            "AND (trxId IS NULL OR :trxId IS NULL)"
+    )
+    suspend fun countSimilar(walletId: Int, type: String, amount: Double, from: Long, to: Long, trxId: String?): Int
+
+    @Query("UPDATE transactions SET gapIgnored = 1 WHERE id = :id")
+    suspend fun ignoreGap(id: Int)
+
     @Insert
     suspend fun insert(txn: HisabTransaction): Long
 

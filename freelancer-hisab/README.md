@@ -49,6 +49,24 @@ bKash / Nagad / bank SMS, so it is meant for personal use, installed from the AP
   EncryptedSharedPreferences; biometric/face always has a backup PIN. Locks on launch and when you come back.
 - **Languages**: English, বাংলা, हिन्दी, اردو, العربية (Urdu/Arabic are right-to-left). Light / Dark / System.
 
+## Keeping the balance right when an SMS never arrives
+
+- **Wallet balance is always derived**: the newest balance from an SMS, a statement or "Set real balance",
+  plus everything recorded after it. Editing, deleting or importing older transactions can never double-count.
+- **Missing-transaction detection**: every bKash/Nagad SMS states the balance after the transaction. When two
+  balances don't chain, the wallet page marks the spot ("৳500 came in unrecorded") with *Add missing* / *Ignore*.
+- **Statement import**: bKash app → menu → Statements → download PDF, then Scanner → Import statement. The
+  password-protected PDF is opened on the phone (the password is not saved). Direction (in/out) is read from the
+  running balance, so received "Send Money" is not mistaken for sent money. Duplicates skipped by TrxID.
+- **Set real balance**: type (or screenshot) the balance shown in the bKash/Nagad app; the difference is
+  recorded as an Adjustment.
+- **App notifications**: Settings → Step 2 → App switch for bKash/Nagad, deduplicated against SMS.
+
+## Fonts
+
+Manrope (SIL Open Font License 1.1, https://github.com/googlefonts/manrope). Bengali, Hindi, Urdu and Arabic
+text uses the phone's system fonts.
+
 ## Project layout
 
 ```

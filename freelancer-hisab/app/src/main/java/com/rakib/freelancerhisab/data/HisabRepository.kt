@@ -2,6 +2,9 @@ package com.rakib.freelancerhisab.data
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.rakib.freelancerhisab.ledger.Gap
+import com.rakib.freelancerhisab.ledger.LedgerEntry
+import com.rakib.freelancerhisab.ledger.Reconcile
 import com.rakib.freelancerhisab.parser.ParsedTransaction
 import com.rakib.freelancerhisab.parser.SmsParser
 import com.rakib.freelancerhisab.parser.TxnType
@@ -9,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
+import kotlin.math.abs
 
 enum class SaveResult { NEW, DUPLICATE }
 
@@ -20,7 +24,7 @@ data class ScanReport(
     val rejectedFake: Int = 0
 )
 
-/** One message waiting to be saved by a scan. */
+/** One message (or statement row) waiting to be saved by a scan. */
 data class ScanItem(
     val senderId: String,
     val walletType: String,
@@ -33,8 +37,12 @@ data class ScanItem(
 /** Result of a background auto-detect attempt. */
 data class AutoSaved(val wallet: Wallet, val txn: HisabTransaction)
 
+fun HisabTransaction.toEntry() = LedgerEntry(id, type, amount, fee, balanceAfter, timestamp, gapIgnored)
+
 /**
- * All money logic lives here: balances, duplicate checks, trusted-sender checks.
+ * All money logic lives here: duplicate checks, trusted-sender checks and balances.
+ * A wallet's balance is never "added to" blindly: after every change it is recomputed
+ * from the newest known balance (SMS / statement / set by hand) plus later transactions.
  * Every write goes through [lock] so the SMS receiver, notification listener and UI never race.
  */
 class HisabRepository private constructor(context: Context) {
@@ -64,15 +72,54 @@ class HisabRepository private constructor(context: Context) {
         prefs.seeded = true
     }
 
+    /** Recalculates and stores a wallet's balance from its data. */
+    private suspend fun recompute(walletId: Int) {
+        val w = wallets.byId(walletId) ?: return
+        val b = Reconcile.computeBalance(w.baseBalance, w.baseTime, txns.forWallet(walletId).map { it.toEntry() })
+        if (abs(b - w.balance) > 0.001) wallets.setBalance(walletId, b)
+    }
+
     // ---------------- wallets ----------------
 
     suspend fun addWallet(name: String, type: String, opening: Double) = lock.withLock {
         val k = Catalog.kind(type)
         val order = (wallets.all().maxOfOrNull { it.sortOrder } ?: 0) + 1
-        wallets.insert(Wallet(name = name.trim().ifEmpty { k.label }, type = type, balance = opening, brandColor = k.color, sortOrder = order))
+        val now = System.currentTimeMillis()
+        wallets.insert(
+            Wallet(
+                name = name.trim().ifEmpty { k.label }, type = type, balance = opening, brandColor = k.color,
+                sortOrder = order, baseBalance = opening, baseTime = now
+            )
+        )
     }
 
-    suspend fun updateWallet(wallet: Wallet) = lock.withLock { wallets.update(wallet) }
+    suspend fun renameWallet(walletId: Int, name: String) = lock.withLock {
+        val w = wallets.byId(walletId) ?: return@withLock
+        wallets.update(w.copy(name = name))
+    }
+
+    /**
+     * "Set real balance": the user read the true balance in the bKash/Nagad app.
+     * Stores it as the new starting point and records the difference as an Adjustment,
+     * so the history shows exactly how much was off.
+     */
+    suspend fun setRealBalance(walletId: Int, real: Double, note: String?) = lock.withLock {
+        val w = wallets.byId(walletId) ?: return@withLock
+        val now = System.currentTimeMillis()
+        val diff = real - w.balance
+        db.withTransaction {
+            if (abs(diff) >= 0.01) {
+                txns.insert(
+                    HisabTransaction(
+                        walletId = walletId, type = if (diff > 0) TxnType.ADJUST_IN else TxnType.ADJUST_OUT,
+                        amount = abs(diff), source = "adjust", note = note?.takeIf { it.isNotBlank() }, timestamp = now
+                    )
+                )
+            }
+            wallets.update(w.copy(baseBalance = real, baseTime = now, balance = real))
+            recompute(walletId)
+        }
+    }
 
     suspend fun deleteWallet(wallet: Wallet) = lock.withLock {
         db.withTransaction {
@@ -91,27 +138,23 @@ class HisabRepository private constructor(context: Context) {
 
     // ---------------- transactions ----------------
 
-    suspend fun addManual(txn: HisabTransaction) = lock.withLock {
-        db.withTransaction {
-            txns.insert(txn)
-            wallets.addToBalance(txn.walletId, TxnType.balanceDelta(txn.type, txn.amount, txn.fee))
-        }
-    }
-
     suspend fun updateTransaction(old: HisabTransaction, new: HisabTransaction) = lock.withLock {
         db.withTransaction {
-            wallets.addToBalance(old.walletId, -TxnType.balanceDelta(old.type, old.amount, old.fee))
             txns.update(new)
-            wallets.addToBalance(new.walletId, TxnType.balanceDelta(new.type, new.amount, new.fee))
+            recompute(old.walletId)
+            if (new.walletId != old.walletId) recompute(new.walletId)
         }
     }
 
     suspend fun deleteTransaction(txn: HisabTransaction) = lock.withLock {
         db.withTransaction {
             txns.delete(txn)
-            wallets.addToBalance(txn.walletId, -TxnType.balanceDelta(txn.type, txn.amount, txn.fee))
+            recompute(txn.walletId)
         }
     }
+
+    suspend fun isDuplicate(parsed: ParsedTransaction): Boolean =
+        isDuplicate(parsed.trxId, parsed.rawText.takeIf { it.isNotBlank() }?.let { hash(it) })
 
     private suspend fun isDuplicate(trxId: String?, hash: String?): Boolean {
         if (!trxId.isNullOrBlank() && txns.countByTrxId(trxId.uppercase()) > 0) return true
@@ -119,13 +162,10 @@ class HisabRepository private constructor(context: Context) {
         return false
     }
 
-    suspend fun isDuplicate(parsed: ParsedTransaction): Boolean =
-        isDuplicate(parsed.trxId, parsed.rawText.takeIf { it.isNotBlank() }?.let { hash(it) })
-
     /**
-     * Saves a parsed SMS. Skips it when the TrxID (or exact same SMS text) is already saved.
-     * If the SMS states a balance and it is the newest transaction of that wallet,
-     * the wallet balance is set to the SMS balance (the SMS is the truth).
+     * Saves a parsed SMS / notification / statement row / manual entry.
+     * Skips it when the TrxID or the exact same text is already saved, and for automatic
+     * sources also when the same amount + type was saved within 5 minutes without a TrxID.
      */
     private suspend fun saveParsedLocked(
         walletId: Int, p: ParsedTransaction, source: String, senderId: String?, note: String?, fallbackTime: Long?
@@ -133,6 +173,12 @@ class HisabRepository private constructor(context: Context) {
         val h = p.rawText.takeIf { it.isNotBlank() }?.let { hash(it) }
         if (isDuplicate(p.trxId, h)) return SaveResult.DUPLICATE to null
         val time = p.timestamp ?: fallbackTime ?: System.currentTimeMillis()
+        if (source in AUTO_SOURCES) {
+            val window = 5 * 60 * 1000L
+            if (txns.countSimilar(walletId, p.type, p.amount, time - window, time + window, p.trxId) > 0) {
+                return SaveResult.DUPLICATE to null
+            }
+        }
         val txn = HisabTransaction(
             walletId = walletId, type = p.type, amount = p.amount, fee = p.fee,
             balanceAfter = p.balanceAfter, counterparty = p.counterparty,
@@ -143,12 +189,7 @@ class HisabRepository private constructor(context: Context) {
         db.withTransaction {
             val id = txns.insert(txn).toInt()
             saved = txn.copy(id = id)
-            wallets.addToBalance(walletId, TxnType.balanceDelta(p.type, p.amount, p.fee))
-            val bal = p.balanceAfter
-            if (bal != null) {
-                val latestOther = txns.latestTimestamp(walletId, id) ?: Long.MIN_VALUE
-                if (time >= latestOther) wallets.setBalance(walletId, bal)
-            }
+            recompute(walletId)
         }
         return SaveResult.NEW to saved
     }
@@ -156,6 +197,26 @@ class HisabRepository private constructor(context: Context) {
     suspend fun saveParsed(
         walletId: Int, p: ParsedTransaction, source: String, senderId: String?, note: String? = null, fallbackTime: Long? = null
     ): SaveResult = lock.withLock { saveParsedLocked(walletId, p, source, senderId, note, fallbackTime).first }
+
+    // ---------------- gaps ----------------
+
+    fun gapsFor(walletId: Int, all: List<HisabTransaction>): List<Gap> =
+        Reconcile.findGaps(walletId, all.filter { it.walletId == walletId }.map { it.toEntry() })
+
+    /** Records the missing transaction found by a gap. The SMS balance already counts it. */
+    suspend fun fillGap(gap: Gap, type: String, amount: Double, note: String?) = lock.withLock {
+        db.withTransaction {
+            txns.insert(
+                HisabTransaction(
+                    walletId = gap.walletId, type = type, amount = amount, source = "gap",
+                    note = note?.takeIf { it.isNotBlank() }, timestamp = gap.suggestedTime
+                )
+            )
+            recompute(gap.walletId)
+        }
+    }
+
+    suspend fun ignoreGap(gap: Gap) = lock.withLock { txns.ignoreGap(gap.afterId) }
 
     // ---------------- senders ----------------
 
@@ -202,15 +263,23 @@ class HisabRepository private constructor(context: Context) {
         return items to fake
     }
 
+    /** Statement rows are already parsed; just mark duplicates. */
+    suspend fun prepareRows(walletType: String, rows: List<ParsedTransaction>): List<ScanItem> {
+        val seen = HashSet<String>()
+        return rows.map { p ->
+            val key = p.trxId ?: hash(p.rawText)
+            ScanItem("statement", walletType, p.rawText, p.timestamp, p, isDuplicate(p) || !seen.add(key))
+        }
+    }
+
     /** Saves every new item of a scan and returns the report. */
     suspend fun commitScan(items: List<ScanItem>, fake: Int, source: String): ScanReport = lock.withLock {
         var new = 0; var dup = 0; var bad = 0
-        // Oldest first so the newest SMS sets the final balance.
         for (item in items.sortedBy { i -> i.parsed?.timestamp ?: i.smsTime ?: 0L }) {
             val p = item.parsed
             if (p == null) { bad++; continue }
             val w = walletForType(item.walletType)
-            val (r, _) = saveParsedLocked(w.id, p, source, item.senderId, null, item.smsTime)
+            val (r, _) = saveParsedLocked(w.id, p, source, item.senderId.takeIf { it != "statement" }, null, item.smsTime)
             if (r == SaveResult.NEW) new++ else dup++
         }
         ScanReport(scanned = items.size, newCount = new, duplicate = dup, unreadable = bad, rejectedFake = fake)
@@ -238,15 +307,15 @@ class HisabRepository private constructor(context: Context) {
         return lock.withLock {
             val w = walletForType(walletType)
             val (r, t) = saveParsedLocked(w.id, parsed, source, senderId, null, time)
-            if (r == SaveResult.NEW && t != null) AutoSaved(w, t) else null
+            if (r == SaveResult.NEW && t != null) AutoSaved(wallets.byId(w.id) ?: w, t) else null
         }
     }
 
     suspend fun walletIdForType(type: String): Int = lock.withLock { walletForType(type).id }
 
-    suspend fun counts(): Pair<Int, Int> = wallets.count() to txns.count()
-
     companion object {
+        private val AUTO_SOURCES = setOf("sms", "notification", "inbox", "statement", "paste", "screenshot")
+
         @Volatile private var instance: HisabRepository? = null
         fun get(context: Context): HisabRepository = instance ?: synchronized(this) {
             instance ?: HisabRepository(context).also { instance = it }

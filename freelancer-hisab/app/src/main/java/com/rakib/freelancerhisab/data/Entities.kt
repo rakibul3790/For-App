@@ -1,5 +1,6 @@
 package com.rakib.freelancerhisab.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -14,7 +15,10 @@ data class Wallet(
     val currency: String = "BDT",
     val brandColor: Long = 0xFF757575,
     val isDefault: Boolean = false,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    /** Balance the user set by hand (or the opening balance) and when. Newer SMS balances win. */
+    @ColumnInfo(defaultValue = "0") val baseBalance: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val baseTime: Long = 0L
 )
 
 @Entity(
@@ -36,7 +40,9 @@ data class HisabTransaction(
     val note: String? = null,
     /** Hash of the SMS text, used to skip duplicates when there is no TrxID. */
     val smsHash: String? = null,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    /** User said "this mismatch is fine", so the gap warning before this entry is hidden. */
+    @ColumnInfo(defaultValue = "0") val gapIgnored: Boolean = false
 )
 
 @Entity(tableName = "senders")
