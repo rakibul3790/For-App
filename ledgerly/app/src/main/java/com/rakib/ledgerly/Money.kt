@@ -284,7 +284,7 @@ object Boot {
         synchronized(this) {
             if (ready) return
             val app = ctx.applicationContext
-            Prefs.init(app); Store.init(app); Notes.init(app); Fx.init(app); Money.init(app)
+            Prefs.init(app); Store.init(app); Notes.init(app); Fx.init(app); Money.init(app); BackupPrefs.init(app)
             ready = true
         }
     }

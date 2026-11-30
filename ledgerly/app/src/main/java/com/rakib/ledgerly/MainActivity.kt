@@ -126,6 +126,7 @@ class MainActivity : FragmentActivity() {
         ChatState.init(applicationContext)
         Fx.init(applicationContext)
         Money.init(applicationContext)
+        BackupPrefs.init(applicationContext)
         Boot.ready = true
         if (!Prefs.demoSeeded) { seedDemoData(); Prefs.demoSeeded = true }
         Cloud.start()
@@ -133,6 +134,7 @@ class MainActivity : FragmentActivity() {
         val synced = Store.onChange
         Store.onChange = { synced?.invoke(); Widget.refresh(applicationContext) }
         Reminders.schedule(applicationContext)
+        Backup.schedule(applicationContext)
         Launch.take(intent)
         val coldStart = savedInstanceState == null
         if (coldStart) AppLock.onColdStart()
@@ -170,6 +172,7 @@ sealed interface Route {
     data object Assistant : Route
     data object FxHistory : Route
     data object Language : Route
+    data object Backup : Route
     data object Money : Route
     data object Debts : Route
     data object Calendar : Route
@@ -198,6 +201,7 @@ class Actions(
     val openReports: () -> Unit,
     val openFxHistory: () -> Unit,
     val openLanguage: () -> Unit,
+    val openBackup: () -> Unit,
     val openMoney: () -> Unit,
     val openDebts: () -> Unit,
     val openCalendar: () -> Unit,
@@ -606,6 +610,7 @@ fun App(showIntro: Boolean = false) {
         openReports = { stack.clear(); tab = Tab.REPORTS },
         openFxHistory = { stack.add(Route.FxHistory) },
         openLanguage = { stack.add(Route.Language) },
+        openBackup = { stack.add(Route.Backup) },
         openMoney = { stack.add(Route.Money) },
         openDebts = { stack.add(Route.Debts) },
         openCalendar = { stack.add(Route.Calendar) },
@@ -694,6 +699,7 @@ fun App(showIntro: Boolean = false) {
                     Route.Privacy -> PrivacyScreen(actions)
                     Route.FxHistory -> ConversionHistoryScreen(actions)
                     Route.Language -> LanguageScreen(actions)
+                    Route.Backup -> BackupScreen(actions)
                     Route.Money -> MoneyScreen(today, actions)
                     Route.Debts -> MoneyScreen(today, actions, focus = "debts")
                     Route.Calendar -> CalendarScreen(today, actions)
