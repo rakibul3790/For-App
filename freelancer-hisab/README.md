@@ -80,3 +80,4 @@ app/src/main/java/com/rakib/freelancerhisab/
   ui/        Home, History, Scanner, Settings, transaction sheet, theme, components
 app/src/test/  parser unit tests with sample bKash / Nagad / bank SMS
 ```
+
