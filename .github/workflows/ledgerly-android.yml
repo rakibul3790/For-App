@@ -6,6 +6,7 @@ on:
     paths:
       - 'ledgerly/**'
       - '!ledgerly/server/**'
+      - '!ledgerly/tools/**'
       - '.github/workflows/ledgerly-android.yml'
   workflow_dispatch:
 
