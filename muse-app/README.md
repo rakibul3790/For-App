@@ -1,21 +1,25 @@
-# Muse App — Animation Studio
+# Muse Agent — Autonomous Agent (Interface v1)
 
-A simple animation app, made by Muse for Rakib.
+Mobile-first autonomous agent app, in the style of Manus and OpenClaw:
+plan first, show steps and tools, act only after approval, then report back.
 
-Pick a shape, pick a motion, press Play. That is the whole app — easy to run, no account, no internet needed.
+## V1 — interface only
+- Chat: Bengali / English commands, voice input when the phone supports it
+- Plan card for every command, with Approve → adds steps to Tasks
+- Tasks, Memory (saved on the phone, updates when you connect a service)
+- Connect: one tap opens the official sign-in page for Drive, Gmail, Calendar, Docs, GitHub, Vercel, YouTube, Facebook, Instagram, Spotify — sign in there, come back and tap "I connected", status stays saved
+- Settings: Light / Dark / System, text size 85–130%, language
+- Works offline, no account needed inside the app, no password asked inside the app
 
-## What it does
-- 6 motions: Bounce, Spin, Pulse, Slide, Fade, Rainbow
-- 4 shapes: Circle, Square, Star, Heart
-- Speed and size sliders, colour picker, Play / Pause
-- 3 ready scenes: Sunrise, Bouncing Ball, Dancing Star
-- Works offline — the animation page lives inside the app
+Note: full OAuth token storage like Muse's own connectors needs a server with
+client IDs — V1 opens the official provider page and saves the connected
+status + memory on the phone. Real token-based work is the next step.
 
-## Build the APK
-Push to `main` and GitHub Actions builds a debug APK:
-`.github/workflows/muse-app-android.yml`
+## Build
+Android WebView wrapper (`com.rakib.museapp`, SDK 35, Java 17, Gradle 8.10.2)
+loading `app/src/main/assets/index.html`.
+GitHub Actions (`.github/workflows/muse-app-android.yml`) builds the debug APK
+on every push to `muse-app/**` and publishes release `muse-app-latest`.
 
-The APK is uploaded as an artifact named `muse-app-apk` and also published as release `muse-app-latest`.
-
-## Run on a phone without the APK
-Open `app/src/main/assets/index.html` in any browser — it is the same animation studio.
+## Next steps (after Perez tests this install)
+Real tools, real connections and real execution — one command at a time.

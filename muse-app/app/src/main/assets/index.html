@@ -2,87 +2,285 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Muse App — Animation Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Muse Agent — Autonomous Agent</title>
 <style>
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,Arial,sans-serif;background:#111827;color:#fff}
-  header{padding:18px 20px 6px} h1{margin:0;font-size:24px} p{margin:6px 0 0;color:#cbd5e1;font-size:14px}
-  #stage{margin:16px 20px;height:300px;border-radius:20px;background:linear-gradient(180deg,#1e293b,#0f172a);position:relative;overflow:hidden;border:1px solid #334155}
-  #shape{position:absolute;left:50%;top:50%;width:90px;height:90px;margin:-45px 0 0 -45px;background:#f5b301}
-  .circle{border-radius:50%} .square{border-radius:14px}
-  .controls{padding:0 20px 24px;display:grid;gap:12px}
-  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  button{border:0;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer;background:#334155;color:#fff}
-  button.on{background:#7c5cff} button.play{background:#f5b301;color:#111827;padding:12px 22px;font-size:16px}
-  label{font-size:14px;color:#cbd5e1} input[type=range]{flex:1;min-width:120px}
-  input[type=color]{width:48px;height:36px;border:0;background:none;padding:0}
-  .scenes button{background:#1e293b;border:1px solid #475569}
-  footer{padding:0 20px 24px;color:#94a3b8;font-size:13px}
-  @keyframes bounce{0%,100%{transform:translateY(-90px)}50%{transform:translateY(90px)}}
-  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
-  @keyframes pulse{0%,100%{transform:scale(.7)}50%{transform:scale(1.25)}}
-  @keyframes slide{0%,100%{transform:translateX(-110px)}50%{transform:translateX(110px)}}
-  @keyframes fade{0%,100%{opacity:.2}50%{opacity:1}}
-  @keyframes rainbow{0%{filter:hue-rotate(0)}100%{filter:hue-rotate(360deg)}}
+:root{--fs:100%;--bg:#f6f7fb;--card:#ffffff;--text:#111827;--muted:#6b7280;--border:#e5e7eb;--accent:#6d28d9;--accent2:#f59e0b;--green:#16a34a;--nav:#ffffff}
+[data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f1f5f9;--muted:#94a3b8;--border:#334155;--nav:#1e293b}
+*{box-sizing:border-box}
+html{font-size:var(--fs)}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);padding-bottom:86px}
+header{position:sticky;top:0;z-index:10;background:var(--card);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;flex-shrink:0}
+.h-title{flex:1;min-width:0}
+.h-title h1{margin:0;font-size:1.15rem;line-height:1.2}
+.h-title p{margin:2px 0 0;font-size:.8rem;color:var(--muted)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:4px}
+.iconbtn{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;width:40px;height:40px;font-size:1.1rem;cursor:pointer}
+main{max-width:640px;margin:0 auto;padding:16px 16px 8px}
+.tab{display:none}.tab.active{display:block}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:12px}
+.card h2{margin:0 0 6px;font-size:1.05rem}
+.card p{margin:6px 0;color:var(--muted);font-size:.9rem;line-height:1.5}
+.badge{display:inline-block;background:#ede9fe;color:#6d28d9;border-radius:999px;padding:3px 10px;font-size:.75rem;font-weight:700}
+[data-theme="dark"] .badge{background:#312e81;color:#c7d2fe}
+#messages{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.msg{max-width:88%;padding:11px 13px;border-radius:16px;font-size:.95rem;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:6px}
+.msg.agent{align-self:flex-start;background:var(--card);border:1px solid var(--border);border-bottom-left-radius:6px}
+.msg small{display:block;opacity:.75;font-size:.72rem;margin-top:6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.chip{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:8px 12px;font-size:.85rem;cursor:pointer}
+.plan{border:1px dashed var(--accent);border-radius:12px;padding:12px;margin-top:8px;background:transparent}
+.plan b{font-size:.9rem}
+.plan ol{margin:8px 0 8px 18px;padding:0;font-size:.9rem;line-height:1.6}
+.plan .tools{font-size:.82rem;color:var(--muted)}
+.btn{border:0;border-radius:999px;padding:11px 18px;font-size:.95rem;font-weight:700;cursor:pointer;background:var(--accent);color:#fff}
+.btn.secondary{background:var(--card);color:var(--text);border:1px solid var(--border)}
+.btn.small{padding:8px 14px;font-size:.85rem}
+.inputrow{position:sticky;bottom:76px;display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:6px 6px 6px 14px}
+.inputrow input{flex:1;border:0;outline:0;background:transparent;color:var(--text);font-size:1rem;min-width:0}
+.mic{border:0;background:#fef3c7;color:#92400e;width:40px;height:40px;border-radius:50%;font-size:1.15rem;cursor:pointer;flex-shrink:0}
+.mic.on{background:#f59e0b;color:#fff}
+.send{border:0;background:var(--accent);color:#fff;width:42px;height:42px;border-radius:50%;font-size:1.1rem;cursor:pointer;flex-shrink:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row input[type=text]{flex:1;min-width:140px;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:11px 12px;font-size:.95rem}
+.task{display:flex;gap:10px;align-items:flex-start;padding:11px 4px;border-bottom:1px solid var(--border)}
+.task:last-child{border-bottom:0}
+.task input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent)}
+.task.done span{text-decoration:line-through;opacity:.6}
+.task small{display:block;color:var(--muted);font-size:.78rem;margin-top:3px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.svc{border:1px solid var(--border);border-radius:14px;padding:13px;background:var(--card)}
+.svc b{font-size:.92rem}.svc p{margin:5px 0 9px;font-size:.8rem;color:var(--muted);line-height:1.4}
+.status{font-size:.75rem;font-weight:700;color:var(--muted)}
+.status.on{color:var(--green)}
+.seg{display:flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}
+.seg button{flex:1;border:0;background:var(--card);color:var(--text);padding:10px 6px;font-size:.88rem;cursor:pointer}
+.seg button.on{background:var(--accent);color:#fff}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select{width:100%;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:11px;font-size:.95rem}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top:1px solid var(--border);display:flex;max-width:640px;margin:0 auto;padding:6px 4px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;border:0;background:none;color:var(--muted);font-size:.72rem;padding:6px 2px;cursor:pointer;display:flex;flex-direction:column;gap:3px;align-items:center}
+nav button span{font-size:1.25rem;line-height:1}
+nav button.on{color:var(--accent);font-weight:700}
+footer{color:var(--muted);font-size:.78rem;text-align:center;padding:8px 16px 4px;line-height:1.5}
+.note{font-size:.82rem;color:var(--muted);line-height:1.5}
+@media(max-width:380px){.grid{grid-template-columns:1fr}}
 </style>
 </head>
-<body>
-<header><h1>✦ Muse Animation Studio</h1><p>Pick a shape, pick a motion, press Play. Simple and easy.</p></header>
-<div id="stage"><div id="shape" class="circle"></div></div>
-<div class="controls">
-  <div class="row" id="motions">
-    <button data-motion="bounce" class="on">Bounce</button>
-    <button data-motion="spin">Spin</button>
-    <button data-motion="pulse">Pulse</button>
-    <button data-motion="slide">Slide</button>
-    <button data-motion="fade">Fade</button>
-    <button data-motion="rainbow">Rainbow</button>
-  </div>
-  <div class="row" id="shapes">
-    <button data-shape="circle" class="on">● Circle</button>
-    <button data-shape="square">■ Square</button>
-    <button data-shape="star">★ Star</button>
-    <button data-shape="heart">♥ Heart</button>
-  </div>
-  <div class="row"><label>Speed</label><input id="speed" type="range" min="0.5" max="3" step="0.1" value="1"><span id="speedVal">1.0×</span></div>
-  <div class="row"><label>Size</label><input id="size" type="range" min="40" max="160" step="5" value="90"><span id="sizeVal">90</span></div>
-  <div class="row"><label>Colour</label><input id="color" type="color" value="#f5b301"><button class="play" id="playBtn">⏸ Pause</button></div>
-  <div class="row scenes"><label>Ready scenes:</label>
-    <button data-scene="sunrise">🌅 Sunrise</button>
-    <button data-scene="ball">⚽ Bouncing Ball</button>
-    <button data-scene="star">🌟 Dancing Star</button>
-  </div>
-</div>
-<footer>Muse App v1.0 • Works offline • No account needed</footer>
+<body data-theme="light">
+<header>
+  <div class="logo">M</div>
+  <div class="h-title"><h1>Muse Agent</h1><p><span class="dot"></span>Online &bull; Autonomous &bull; Interface v1</p></div>
+  <button class="iconbtn" id="themeBtn" aria-label="Theme">🌙</button>
+</header>
+
+<main>
+  <!-- CHAT -->
+  <section class="tab active" id="tab-chat">
+    <div class="card">
+      <span class="badge">Manus • OpenClaw style</span>
+      <h2 style="margin-top:10px">What should I do for you?</h2>
+      <p>Give a command in Bengali or English. I will make a plan first, show the steps and tools, and only run it after you approve. Like Manus and OpenClaw — plan, then act, then report.</p>
+      <p class="note">V1 is the interface only. Real work — Drive, Gmail, GitHub, web research — comes in the next steps, after you test this install.</p>
+    </div>
+    <div id="messages">
+      <div class="msg agent">Hello, I am Muse Agent. 👋<small>Autonomous agent • I remember, plan and work step by step</small></div>
+      <div class="msg agent">Try one: “IELTS plan বানাও”, “Research করো”, “একটা পোস্ট লেখো”, or “আমার ফাইলগুলো সাজাও”.<small>Tap a chip below, or type your own command</small></div>
+    </div>
+    <div class="chips" id="chips">
+      <button class="chip">📚 IELTS plan বানাও</button>
+      <button class="chip">🔍 Research করো</button>
+      <button class="chip">✍️ একটা পোস্ট লেখো</button>
+      <button class="chip">🗂️ ফাইল সাজাও</button>
+    </div>
+    <div class="inputrow">
+      <input id="cmd" type="text" placeholder="Command লেখো… / Type a command…" autocomplete="off">
+      <button class="mic" id="micBtn" title="Voice">🎙️</button>
+      <button class="send" id="sendBtn" title="Send">➤</button>
+    </div>
+    <p class="note" style="text-align:center;margin-top:10px">Voice uses your phone's speech recognition when available. Nothing leaves the phone in V1.</p>
+  </section>
+
+  <!-- TASKS -->
+  <section class="tab" id="tab-tasks">
+    <div class="card">
+      <h2>Tasks &amp; Plans</h2>
+      <p id="progressText">0 of 0 done</p>
+      <div class="row"><input id="taskInput" type="text" placeholder="Add a task…"><button class="btn small" id="addTaskBtn">Add</button></div>
+    </div>
+    <div class="card" id="taskList"><p>No tasks yet. Approve a plan in Chat and it will appear here.</p></div>
+    <div class="card"><h2>How I work</h2><p>1. Understand your command<br>2. Make a step-by-step plan<br>3. Show tools needed<br>4. Wait for your approval<br>5. Do the work, then report back</p></div>
+  </section>
+
+  <!-- MEMORY -->
+  <section class="tab" id="tab-memory">
+    <div class="card">
+      <h2>Memory</h2>
+      <p>I remember what you tell me, so you do not have to repeat it. Saved only on this phone in V1.</p>
+      <div class="row"><input id="memInput" type="text" placeholder="Remember: I prefer…"><button class="btn small" id="addMemBtn">Save</button></div>
+    </div>
+    <div class="card" id="memList"><p>No memories saved yet.</p></div>
+  </section>
+
+  <!-- CONNECT -->
+  <section class="tab" id="tab-connect">
+    <div class="card">
+      <h2>Connect</h2>
+      <p>Tap <b>Connect</b> — the official sign-in page opens in your browser, just like Muse's own connectors. Sign in there, come back here and tap <b>I connected</b>. The status stays saved, and Memory updates so I remember it next time.</p>
+    </div>
+    <div class="grid" id="connectGrid"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="tab" id="tab-settings">
+    <div class="card">
+      <h2>Appearance</h2>
+      <p>Theme</p>
+      <div class="seg" id="themeSeg"><button data-t="light">☀️ Light</button><button data-t="dark">🌙 Dark</button><button data-t="system">⚙️ System</button></div>
+      <p style="margin-top:14px">Text size: <b id="sizeVal">100%</b></p>
+      <input type="range" id="sizeRange" min="85" max="130" step="5" value="100">
+    </div>
+    <div class="card">
+      <h2>Language</h2>
+      <select id="langSel"><option value="en">English (app)</option><option value="bn">বাংলা (chat)</option><option value="both">English + বাংলা</option></select>
+      <p>Chat understands Bengali and English. App menus stay in English in V1.</p>
+    </div>
+    <div class="card">
+      <h2>About</h2>
+      <p>Muse Agent v1.0 — Autonomous Agent interface<br>Mobile-first • Works offline • No account needed<br>Next: real tools, real connections, real execution.</p>
+      <div class="row"><button class="btn secondary small" id="resetBtn">Reset all local data</button></div>
+    </div>
+  </section>
+</main>
+<footer>Muse Agent • Interface v1 — test this install, then tell me the next command.</footer>
+
+<nav>
+  <button data-tab="chat" class="on"><span>💬</span>Chat</button>
+  <button data-tab="tasks"><span>✅</span>Tasks</button>
+  <button data-tab="memory"><span>🧠</span>Memory</button>
+  <button data-tab="connect"><span>🔗</span>Connect</button>
+  <button data-tab="settings"><span>⚙️</span>Settings</button>
+</nav>
+
 <script>
-const shape=document.getElementById('shape');
-let motion='bounce', playing=true;
-function apply(){
-  shape.style.animation = playing ? motion+' '+(2/speed.value)+'s ease-in-out infinite' : 'none';
-  if(motion==='rainbow') shape.style.animation = playing ? 'rainbow 2s linear infinite, pulse 2s ease-in-out infinite' : 'none';
+const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
+const store={
+ get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
+ set(k,v){localStorage.setItem(k,JSON.stringify(v))}
+};
+let tasks=store.get('ma_tasks',[
+ {t:'Test this app on your phone',d:'Open every tab, try dark mode',done:false},
+ {t:'Tell Muse the next command',d:'After install, decide the first real job',done:false}
+]);
+let mems=store.get('ma_mems',['Prefers Bengali chat, English app menus','September 2027 study abroad — China 3+2 AI route']);
+let connected=store.get('ma_connected',{});
+const services=[
+ ['Google Drive','Files, docs and backups','https://drive.google.com/'],
+ ['Gmail','Read and draft email','https://mail.google.com/'],
+ ['Google Calendar','Meetings and reminders','https://calendar.google.com/'],
+ ['Google Docs','Notes and documents','https://docs.google.com/'],
+ ['GitHub','Code, repos and APK builds','https://github.com/login'],
+ ['Vercel','Web apps and hosting','https://vercel.com/login'],
+ ['YouTube','Videos and Shorts','https://www.youtube.com/'],
+ ['Facebook','Posts and pages','https://www.facebook.com/login'],
+ ['Instagram','Reels and posts','https://www.instagram.com/accounts/login/'],
+ ['Spotify','Music and podcasts','https://accounts.spotify.com/login']
+];
+function saveAll(){store.set('ma_tasks',tasks);store.set('ma_mems',mems);store.set('ma_connected',connected)}
+function renderTasks(){
+ const el=$('#taskList'); const done=tasks.filter(x=>x.done).length;
+ $('#progressText').textContent=done+' of '+tasks.length+' done';
+ if(!tasks.length){el.innerHTML='<p>No tasks yet.</p>';return}
+ el.innerHTML=tasks.map((x,i)=>'<div class="task"><input type="checkbox" data-i="'+i+'" '+(x.done?'checked':'')+'><div><span>'+esc(x.t)+'</span><small>'+esc(x.d||'')+'</small></div><button class="btn secondary small" data-del="'+i+'" style="margin-left:auto">✕</button></div>').join('');
+ el.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=()=>{tasks[+c.dataset.i].done=c.checked;saveAll();renderTasks()});
+ el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{tasks.splice(+b.dataset.del,1);saveAll();renderTasks()});
 }
-function setMotion(m){motion=m;document.querySelectorAll('#motions button').forEach(b=>b.classList.toggle('on',b.dataset.motion===m));apply();}
-function setShape(s){
-  document.querySelectorAll('#shapes button').forEach(b=>b.classList.toggle('on',b.dataset.shape===s));
-  shape.className=s; shape.style.clipPath='';
-  if(s==='star') shape.style.clipPath='polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)';
-  if(s==='heart') shape.style.clipPath='polygon(50% 90%,100% 60%,90% 20%,70% 5%,50% 20%,30% 5%,10% 20%,0% 60%)';
-  if(s==='circle') shape.style.borderRadius='50%'; else shape.style.borderRadius='14px';
-  apply();
+function renderMems(){
+ const el=$('#memList');
+ if(!mems.length){el.innerHTML='<p>No memories saved yet.</p>';return}
+ el.innerHTML=mems.map((m,i)=>'<div class="task"><div><span>'+esc(m)+'</span></div><button class="btn secondary small" data-del="'+i+'" style="margin-left:auto">✕</button></div>').join('');
+ el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{mems.splice(+b.dataset.del,1);saveAll();renderMems()});
 }
-document.querySelectorAll('#motions button').forEach(b=>b.onclick=()=>setMotion(b.dataset.motion));
-document.querySelectorAll('#shapes button').forEach(b=>b.onclick=()=>setShape(b.dataset.shape));
-document.getElementById('speed').oninput=e=>{document.getElementById('speedVal').textContent=parseFloat(e.target.value).toFixed(1)+'×';apply();};
-document.getElementById('size').oninput=e=>{const v=e.target.value;document.getElementById('sizeVal').textContent=v;shape.style.width=v+'px';shape.style.height=v+'px';shape.style.margin=(-v/2)+'px 0 0 '+(-v/2)+'px';};
-document.getElementById('color').oninput=e=>{shape.style.background=e.target.value;};
-document.getElementById('playBtn').onclick=e=>{playing=!playing;e.target.textContent=playing?'⏸ Pause':'▶ Play';apply();};
-document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=()=>{
-  const s=b.dataset.scene;
-  if(s==='sunrise'){setShape('circle');setMotion('slide');shape.style.background='#ff7a18';document.getElementById('stage').style.background='linear-gradient(180deg,#f97316,#7c2d12)';}
-  if(s==='ball'){setShape('circle');setMotion('bounce');shape.style.background='#22c55e';document.getElementById('stage').style.background='linear-gradient(180deg,#1e293b,#0f172a)';}
-  if(s==='star'){setShape('star');setMotion('spin');shape.style.background='#f5b301';document.getElementById('stage').style.background='linear-gradient(180deg,#312e81,#0f172a)';}
+function renderConnect(){
+ $('#connectGrid').innerHTML=services.map(s=>{
+  const on=!!connected[s[0]];
+  return '<div class="svc"><b>'+s[0]+'</b><p>'+s[1]+'</p><div class="row"><span class="status '+(on?'on':'')+'">'+(on?'● Connected':'○ Not connected')+'</span>'+(on?'<button class="btn secondary small" data-svc="'+s[0]+'" style="margin-left:auto">Disconnect</button>':'<button class="btn small" data-svc="'+s[0]+'" style="margin-left:auto">Connect</button>')+'</div><p style="margin:8px 0 0">'+(on?'Connected — saved on this phone, memory updated.':'Tap Connect — official sign-in page opens, no password typed in this app.')+'</p>'+(!on?'<div class="row" style="margin-top:8px"><button class="btn secondary small" data-done="'+s[0]+'">I connected ✓</button></div>':'')+'</div>'
+ }).join('');
+ $$('#connectGrid [data-svc]').forEach(b=>b.onclick=()=>{
+  const n=b.dataset.svc, s=services.find(x=>x[0]===n);
+  if(connected[n]){delete connected[n];mems=mems.filter(m=>!m.startsWith('Connected '+n));saveAll();renderConnect();renderMems();return}
+  window.open(s[2],'_blank');
+  addAgent('Opening the official '+n+' sign-in page in your browser. Sign in there, come back here and tap “I connected” — then I will remember it. I never ask for your password inside this app.');
+ });
+ $$('#connectGrid [data-done]').forEach(b=>b.onclick=()=>{
+  const n=b.dataset.done;
+  connected[n]=true;
+  const line='Connected '+n+' on '+new Date().toLocaleDateString();
+  if(!mems.includes(line))mems.push(line);
+  saveAll();renderConnect();renderMems();
+  addAgent('✓ '+n+' connected and saved. Memory updated — I will remember this next time.');
+ });
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function addUser(t){$('#messages').insertAdjacentHTML('beforeend','<div class="msg user">'+esc(t)+'</div>');scrollChat()}
+function addAgent(t){$('#messages').insertAdjacentHTML('beforeend','<div class="msg agent">'+t+'<small>Muse Agent • plan first, act after approval</small></div>');scrollChat()}
+function scrollChat(){window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}
+function planFor(q){
+ const l=q.toLowerCase();
+ let steps,tools;
+ if(l.includes('ielts')||l.includes('ইংরেজি')){steps=['Check your current level and target (Overall 6.5)','Make a 20-week plan: basics → modules → mocks','Set daily 3–4 hour routine with reminders','Track mock scores weekly'];tools='Calendar • Memory • Tasks'}
+ else if(l.includes('research')||l.includes('রিসার্চ')){steps=['Understand the exact question','Search trusted sources and collect links','Compare and summarise in Bengali','Save sources and next steps'];tools='Web search • Memory • Tasks'}
+ else if(l.includes('পোস্ট')||l.includes('post')||l.includes('লেখো')){steps=['Pick topic, audience and tone','Draft in Bengali / English','Check facts and shorten for Shorts/Reels','Save draft for your approval'];tools='Memory • Tasks'}
+ else if(l.includes('ফাইল')||l.includes('file')){steps=['List what you have (Drive / phone)','Group by topic and date','Rename clearly, remove duplicates','Report what changed'];tools='Google Drive • Tasks'}
+ else{steps=['Understand your command: “'+esc(q)+'”','Break it into small steps','List the tools and access needed','Ask your approval, then do it step by step'];tools='Chat • Tasks • Memory'}
+ return '<div class="plan"><b>🧭 My plan</b><ol>'+steps.map(s=>'<li>'+s+'</li>').join('')+'</ol><div class="tools">Tools: '+tools+' • Nothing runs until you approve.</div><div class="row" style="margin-top:10px"><button class="btn small" onclick="approvePlan(this)">✓ Approve &amp; add to Tasks</button><button class="btn secondary small" onclick="this.closest(\'.msg\').remove()">Change plan</button></div></div>';
+}
+window.approvePlan=function(btn){
+ const plan=btn.closest('.plan'); const items=[...plan.querySelectorAll('li')].map(li=>li.textContent);
+ items.forEach(s=>tasks.push({t:s,d:'From approved plan',done:false}));
+ saveAll();renderTasks();btn.textContent='✓ Added to Tasks';btn.disabled=true;
+ addAgent('Done — '+items.length+' steps added to Tasks. This is V1, so I show the plan and save it. Real execution comes next, after you test this install.');
+};
+function sendCmd(){
+ const v=$('#cmd').value.trim(); if(!v)return;
+ $('#cmd').value='';addUser(v);
+ addAgent('Got it. Here is how I would do it:<br>'+planFor(v));
+}
+$('#sendBtn').onclick=sendCmd;
+$('#cmd').addEventListener('keydown',e=>{if(e.key==='Enter')sendCmd()});
+$$('#chips .chip').forEach(c=>c.onclick=()=>{$('#cmd').value=c.textContent.replace(/^[📚🔍✍️🗂️]\s*/,'');sendCmd()});
+$('#addTaskBtn').onclick=()=>{const v=$('#taskInput').value.trim();if(!v)return;tasks.push({t:v,d:'Added manually',done:false});$('#taskInput').value='';saveAll();renderTasks()};
+$('#addMemBtn').onclick=()=>{const v=$('#memInput').value.trim();if(!v)return;mems.push(v);$('#memInput').value='';saveAll();renderMems()};
+$('#micBtn').onclick=function(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){alert('Voice is not available in this browser. Type your command instead.');return}
+ const r=new SR();r.lang='bn-BD';r.interimResults=false;this.classList.add('on');
+ r.onresult=e=>{$('#cmd').value=e.results[0][0].transcript;this.classList.remove('on');sendCmd()};
+ r.onerror=()=>this.classList.remove('on');r.onend=()=>this.classList.remove('on');r.start();
+};
+// Tabs
+$$('nav button').forEach(b=>b.onclick=()=>{
+ $$('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+ $$('.tab').forEach(t=>t.classList.remove('active'));$('#tab-'+b.dataset.tab).classList.add('active');window.scrollTo(0,0);
 });
-apply();
+// Theme + text size
+function applyTheme(m){
+ let t=m; if(m==='system')t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+ document.body.dataset.theme=t;$('#themeBtn').textContent=t==='dark'?'☀️':'🌙';
+ $$('#themeSeg button').forEach(x=>x.classList.toggle('on',x.dataset.t===m));
+ store.set('ma_theme',m);
+}
+let theme=store.get('ma_theme','light');applyTheme(theme);
+$('#themeBtn').onclick=()=>applyTheme(document.body.dataset.theme==='dark'?'light':'dark');
+$$('#themeSeg button').forEach(b=>b.onclick=()=>applyTheme(b.dataset.t));
+function applySize(v){document.documentElement.style.setProperty('--fs',v+'%');$('#sizeVal').textContent=v+'%';store.set('ma_size',v)}
+let sz=store.get('ma_size',100);$('#sizeRange').value=sz;applySize(sz);
+$('#sizeRange').oninput=e=>applySize(+e.target.value);
+$('#langSel').value=store.get('ma_lang','both');$('#langSel').onchange=e=>store.set('ma_lang',e.target.value);
+$('#resetBtn').onclick=()=>{if(confirm('Delete all tasks, memories and connections saved in this app?')){localStorage.clear();location.reload()}};
+renderTasks();renderMems();renderConnect();
 </script>
 </body>
 </html>
