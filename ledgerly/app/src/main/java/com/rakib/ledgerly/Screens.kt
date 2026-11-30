@@ -593,7 +593,7 @@ private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, tint = P.accent, modifier = Modifier.size(24.dp)) }
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = P.text, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = P.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
     }
 }
 

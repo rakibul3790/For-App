@@ -103,6 +103,9 @@ class VoiceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Boot.ensure(this)
+        // the orb rises from the bottom of the home screen, not from where the app's mic last was
+        VoiceUi.launchFrom = null
+        VoiceUi.micCenter = null
         setContent {
             val dark = when (Prefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             LedgerlyTheme(dark) { QuickVoiceScreen(onClose = { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }) }
