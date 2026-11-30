@@ -144,12 +144,11 @@
 
         <activity
             android:name=".VoiceActivity"
-            android:exported="false"
+            android:exported="true"
             android:theme="@style/Theme.Ledgerly.Voice"
             android:excludeFromRecents="true"
             android:taskAffinity="com.rakib.ledgerly.quickvoice"
-            android:launchMode="singleTask"
-            android:screenOrientation="unspecified" />
+            android:launchMode="singleTask" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

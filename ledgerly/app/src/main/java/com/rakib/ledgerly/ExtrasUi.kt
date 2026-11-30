@@ -101,11 +101,12 @@ fun SplitBillSheet(today: LocalDate, onDone: (String?) -> Unit) {
     val people = remember { mutableStateListOf<String>() }
     var payer by remember { mutableStateOf<String?>(null) }    // null = me
     var cat by remember { mutableStateOf("food") }
+    var saved by remember { mutableStateOf<String?>(null) }
     val amt = amountOf(total)
     val n = people.size + 1
     val share = if (amt != null && n > 0) amt / n else 0.0
     fun addName() { nameInput.split(",").map { it.trim() }.filter { it.isNotBlank() && it !in people }.forEach { people += it }; nameInput = "" }
-    AppSheet(onDismiss = { onDone(null) }) { ctl ->
+    AppSheet(onDismiss = { onDone(saved) }) { ctl ->
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(S.splitBill, style = MaterialTheme.typography.titleLarge, color = P.text, modifier = Modifier.weight(1f))
             val ok = amt != null && people.isNotEmpty()
@@ -120,7 +121,7 @@ fun SplitBillSheet(today: LocalDate, onDone: (String?) -> Unit) {
                             Store.add(Expense(Store.newId(), label, share, cat, millisOf(today), note = S.splitNote(n), currency = Prefs.currencyCode, rateDate = Fx.lockKey()))
                             Money.upsertDebt(Debt(Money.newId(), payer!!, share, theyOwe = false, note = label))
                         }
-                        onDone(S.splitSaved(money(share)))
+                        saved = S.splitSaved(money(share))
                         ctl.close()
                     }.padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center,
@@ -203,9 +204,7 @@ fun SplitBillSheet(today: LocalDate, onDone: (String?) -> Unit) {
 fun CalendarScreen(today: LocalDate, a: Actions) {
     var ym by remember { mutableStateOf(YearMonth.from(today)) }
     var sel by remember { mutableStateOf(today) }
-    val byDay = remember(ym, Store.expenses.size, Store.expenses.hashCode()) {
-        Store.inMonth(ym).groupBy { it.date }.mapValues { it.value.total() }
-    }
+    val byDay = Store.inMonth(ym).groupBy { it.date }.mapValues { it.value.total() }
     val max = (byDay.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     fun billsOn(d: LocalDate) = Money.bills.filter { it.active && d.dayOfMonth == it.day.coerceIn(1, YearMonth.from(d).lengthOfMonth()) && (it.lastPosted != YearMonth.from(d).toString() || d <= today) }
     fun debtsOn(d: LocalDate) = Money.debts.filter { !it.settled && it.due == d.toString() }

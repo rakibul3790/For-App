@@ -387,6 +387,7 @@ fun App(showIntro: Boolean = false) {
 
     fun readReceipt(file: java.io.File) {
         if (!Prefs.hasKey) { toast(S.scanNeedsKey); return }
+        pendingTag = null
         scanning = true
         scope.launch {
             try {
