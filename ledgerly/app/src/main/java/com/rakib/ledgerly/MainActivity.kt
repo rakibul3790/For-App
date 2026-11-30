@@ -150,7 +150,7 @@ class MainActivity : FragmentActivity() {
                 if (Prefs.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-            LedgerlyTheme(dark) { App(showIntro = coldStart) }
+            LedgerlyTheme(dark) { App(showIntro = coldStart && Launch.pending == null) }
         }
     }
 
@@ -641,7 +641,7 @@ fun App(showIntro: Boolean = false) {
     val imeOpen = WindowInsets.isImeVisible
 
     if (intro) {
-        IntroScreen(onDone = { intro = false })
+        SplashChart(onDone = { intro = false })
         return
     }
     if (AppLock.locked) {
@@ -850,47 +850,6 @@ private fun FloatingNav(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit)
         }
     }
 }
-
-/** Opening animation: the logo's bars grow in, the name rises, then it fades into the app. */
-@Composable
-private fun IntroScreen(onDone: () -> Unit) {
-    val prog = remember { androidx.compose.animation.core.Animatable(0f) }
-    val scale = remember { androidx.compose.animation.core.Animatable(0.7f) }
-    val word = remember { androidx.compose.animation.core.Animatable(0f) }
-    val out = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(Unit) {
-        launch { scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 260f)) }
-        prog.animateTo(1f, tween(750, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        word.animateTo(1f, tween(420))
-        delay(380)
-        out.animateTo(0f, tween(300))
-        onDone()
-    }
-    Box(
-        Modifier.fillMaxSize().background(P.bg).graphicsLayer { alpha = out.value },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-                    .shadow(18.dp, RoundedCornerShape(30.dp), ambientColor = P.accent, spotColor = P.accent).clip(RoundedCornerShape(30.dp)),
-            ) { LogoMark(108.dp, progress = prog.value) }
-            Spacer(Modifier.height(22.dp))
-            Text(
-                "Ledgerly", style = MaterialTheme.typography.headlineLarge, color = P.text,
-                modifier = Modifier.graphicsLayer { alpha = word.value; translationY = (1f - word.value) * 24f },
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                S.tagline,
-                style = MaterialTheme.typography.bodyMedium, color = P.muted,
-                modifier = Modifier.graphicsLayer { alpha = word.value * 0.9f; translationY = (1f - word.value) * 30f },
-            )
-        }
-    }
-}
-
-
 
 private suspend fun <T> withContextIO(block: () -> T): T = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { block() }
 
