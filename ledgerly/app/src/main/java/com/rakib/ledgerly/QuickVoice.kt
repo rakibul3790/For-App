@@ -166,7 +166,9 @@ private fun QuickVoiceScreen(startDelay: Long = 0L, onClose: () -> Unit) {
                     Widget.refresh(ctx)
                     if (r != null) result = r else message = S.nothingHeard
                 } else if (Prefs.hasKey && isOnline(ctx)) {
-                    // sounds like a debt but the direction is unclear: Gemini first, then ask
+                    // sounds like a debt but the direction is unclear: Gemini first, then ask (the orb keeps "thinking" meanwhile)
+                    phase = VoicePhase.PROCESSING
+                    open = true
                     scope.launch {
                         val c = try { kotlinx.coroutines.withTimeout(9000) { Gemini.debtCheck(text) } } catch (_: Exception) { null }
                         val who = c?.person?.takeIf { it.isNotBlank() && it.length <= 40 } ?: g.person
@@ -175,6 +177,7 @@ private fun QuickVoiceScreen(startDelay: Long = 0L, onClose: () -> Unit) {
                             c?.kind == "expense" || c?.kind == "income" -> result = QuickSave.commit(text, today) ?: run { message = S.nothingHeard; null }
                             else -> ask = g.copy(person = who)
                         }
+                        open = false
                         Widget.refresh(ctx)
                     }
                 } else ask = g
