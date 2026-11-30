@@ -1,0 +1,25 @@
+name: Ledgerly v5 backup APK
+
+# Keeps a copy of the Ledgerly build from before the smart widget and Money redesign update (branch backup/ledgerly-v5).
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ledgerly-v5-backup.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy the current APK into its own release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download ledgerly-latest -p ledgerly.apk
+          mv ledgerly.apk ledgerly-v5-backup.apk
+          gh release delete ledgerly-v5-backup --yes --cleanup-tag || true
+          gh release create ledgerly-v5-backup ledgerly-v5-backup.apk --target backup/ledgerly-v5 --title "Ledgerly v5 (backup)" --notes "Ledgerly as it was on 30 Nov 2026 (evening), before the smart widget, Money page redesign, debt voice fixes and Google/Bixby voice launch update. Install ledgerly-v5-backup.apk to go back to it. Source: branch backup/ledgerly-v5."
