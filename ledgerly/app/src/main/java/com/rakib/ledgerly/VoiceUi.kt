@@ -76,6 +76,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -573,7 +576,7 @@ fun VoiceDragLayer() {
                     fluid.time += dt
                     val active = VoiceDrag.active
                     val finger = VoiceDrag.pos
-                    val range = 300f * density
+                    val range = 340f * density
                     // nearest target to the finger
                     var bestKey: String? = null
                     var best = Float.MAX_VALUE
@@ -637,6 +640,8 @@ fun VoiceDragLayer() {
     val iconAdd = rememberVectorPainter(Icons.Filled.Add)
     val iconNote = rememberVectorPainter(Icons.AutoMirrored.Filled.StickyNote2)
     val goo = remember { gooEffect(12f * density) }
+    val softShadow = remember { if (android.os.Build.VERSION.SDK_INT >= 31) android.graphics.RenderEffect.createBlurEffect(7f * density, 7f * density, android.graphics.Shader.TileMode.DECAL).asComposeRenderEffect() else null }
+    val tileColor = P.card
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { layerPos = it.positionInRoot() }) {
         val sv0 = show.value
@@ -658,67 +663,89 @@ fun VoiceDragLayer() {
             drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.2f + 0.16f * fluid.near), Color.Transparent), center = c, radius = r * 2.3f), radius = r * 2.3f, center = c)
         }
 
-        // 2) the liquid
-        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sv0.coerceIn(0f, 1f); renderEffect = goo }) {
-            if (VoiceDrag.frame < 0L) return@Canvas
+        // All liquid shapes, drawn twice: once as a soft shadow (so white liquid stays visible on a light
+        // background) and once for real through the goo effect.
+        fun DrawScope.liquid(shadow: Boolean) {
             val (c, r, lift) = geo()
             val over = hoverAnim.value
             val near = fluid.near
-            val brush = Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(r * 1.6f, r * 1.6f), end = c + Offset(r * 1.6f, r * 1.6f))
+            val shade = Color.Black.copy(alpha = 0.10f)
+            fun col(mix: Float): Color = if (shadow) shade else lerp(hero, tileColor, mix.coerceIn(0f, 1f))
+            val orbBrush: Brush = if (shadow) SolidColor(shade) else Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(r * 1.6f, r * 1.6f), end = c + Offset(r * 1.6f, r * 1.6f))
             // tail
             fluid.trail.forEachIndexed { i, p ->
                 if (i == 0) return@forEachIndexed
                 val rr = r * (0.88f - i * 0.058f)
-                if (rr > 2f) drawCircle(brush, radius = rr, center = p - layerPos - Offset(0f, lift))
+                if (rr > 2f) drawCircle(orbBrush, radius = rr, center = p - layerPos - Offset(0f, lift))
             }
-            drawCircle(brush, radius = r, center = c)
+            drawCircle(orbBrush, radius = r, center = c)
             val key = fluid.targetKey
-            val t = key?.let { VoiceDrag.visual[it] }?.translate(-layerPos)
-            if (t != null && near > 0.01f) {
-                val tc = t.center
-                val half = minOf(t.width, t.height) / 2f
-                val toT = tc - c
-                val dist = toT.getDistance().coerceAtLeast(1f)
-                val dir = toT / dist
-                val perp = Offset(-dir.y, dir.x)
-                val gap = (dist - r - half).coerceAtLeast(0f)
-                val tipR = r * 0.16f
-                if (goo != null) {
-                    // neck from the drop
-                    val reachA = gap * 0.58f * smooth(near * 1.15f) * (1f - over)
-                    val n = 12
-                    for (j in 1..n) {
-                        val q = j / n.toFloat()
-                        val wave = sin(fluid.time * 5f - j * 0.7f) * 2.4f * density * near * (1f - q * 0.5f)
-                        val p = c + dir * (r * 0.6f + reachA * q) + perp * wave
-                        val rr = (r * 0.62f) + (tipR - r * 0.62f) * q
-                        drawCircle(brush, radius = rr * (0.55f + 0.45f * near), center = p)
-                    }
-                    // neck from the button's edge, reaching back
-                    val reachB = gap * 0.58f * smooth(near * 1.15f) * (1f - over)
-                    val root = tc - dir * (half * 0.85f)
-                    for (j in 0..n) {
-                        val q = j / n.toFloat()
-                        val wave = sin(fluid.time * 5f + j * 0.7f) * 2f * density * near * q
-                        val p = root - dir * (reachB * q) + perp * wave
-                        val rr = (half * 0.42f) + (tipR - half * 0.42f) * q
-                        drawCircle(brush, radius = rr * smooth(near * 1.3f), center = p)
-                    }
-                    // travelling waves on the side of the drop that faces the magnet
-                    val base = kotlin.math.atan2(dir.y, dir.x)
-                    for (i in -3..3) {
-                        val a = base + i * 0.36f
-                        val fall = cos(i * 0.36f).coerceAtLeast(0f)
-                        val crest = 0.5f + 0.5f * sin(fluid.time * 6.5f - i * 1.1f)
-                        val rise = r * (0.9f + 0.34f * near * fall * (0.55f + 0.45f * crest)) * (1f - over)
-                        drawCircle(brush, radius = r * 0.24f * (0.4f + 0.6f * near) * fall, center = c + Offset(cos(a), sin(a)) * rise)
-                    }
-                    // flowing over the button when hovering
-                    if (over > 0.01f) drawCircle(brush, radius = half * 0.72f * over, center = tc)
-                } else {
+            val t = key?.let { VoiceDrag.visual[it] }?.translate(-layerPos) ?: return
+            if (near <= 0.01f) return
+            val tc = t.center
+            val half = minOf(t.width, t.height) / 2f
+            val toT = tc - c
+            val dist = toT.getDistance().coerceAtLeast(1f)
+            val dir = toT / dist
+            val perp = Offset(-dir.y, dir.x)
+            val gap = (dist - r - half).coerceAtLeast(0f)
+            val tipR = r * 0.24f
+            val grow = smooth(near * 1.15f) * (1f - over)
+            val n = 14
+            // neck from the drop: its own blue, turning lighter toward the middle
+            val reachA = gap * 0.64f * grow
+            for (j in 1..n) {
+                val q = j / n.toFloat()
+                val wave = sin(fluid.time * 5f - j * 0.65f) * 4f * density * near * (1f - q * 0.4f)
+                val p = c + dir * (r * 0.55f + reachA * q) + perp * wave
+                val rr = (r * 0.78f + (tipR - r * 0.78f) * q) * (0.55f + 0.45f * near)
+                drawCircle(col(0.5f * q), radius = rr, center = p)
+            }
+            // neck from the button: white like the button, turning blue toward the middle — the two
+            // meet half-way in the same colour, so the bridge is one smooth gradient
+            val reachB = gap * 0.64f * grow
+            val root = tc - dir * (half * 0.82f)
+            for (j in 0..n) {
+                val q = j / n.toFloat()
+                val wave = sin(fluid.time * 5f + j * 0.65f) * 3.4f * density * near * q
+                val p = root - dir * (reachB * q) + perp * wave
+                val rr = (half * 0.62f + (tipR - half * 0.62f) * q) * smooth(near * 1.3f)
+                drawCircle(col(1f - 0.5f * q), radius = rr, center = p)
+            }
+            // travelling waves on the side of the drop that faces the button
+            val base = kotlin.math.atan2(dir.y, dir.x)
+            for (i in -4..4) {
+                val a = base + i * 0.3f
+                val fall = cos(i * 0.3f).coerceAtLeast(0f)
+                val crest = 0.5f + 0.5f * sin(fluid.time * 6.5f - i * 1.05f)
+                val rise = r * (0.88f + 0.48f * near * fall * (0.5f + 0.5f * crest)) * (1f - over)
+                drawCircle(col(0.12f * fall * near), radius = r * 0.3f * (0.4f + 0.6f * near) * fall, center = c + Offset(cos(a), sin(a)) * rise)
+            }
+            // flowing over the button when hovering
+            if (over > 0.01f) drawCircle(col(0.25f), radius = half * 0.75f * over, center = tc)
+        }
+
+        // 2a) shadow of the liquid
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sv0.coerceIn(0f, 1f); renderEffect = softShadow; translationY = 3f * density }) {
+            if (VoiceDrag.frame < 0L || goo == null) return@Canvas
+            liquid(shadow = true)
+        }
+        // 2b) the liquid
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = sv0.coerceIn(0f, 1f); renderEffect = goo }) {
+            if (VoiceDrag.frame < 0L) return@Canvas
+            if (goo != null) liquid(shadow = false) else {
+                // older phones: metaball neck without the blur effect
+                val (c, r, _) = geo()
+                val over = hoverAnim.value
+                val brush = Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(r, r), end = c + Offset(r, r))
+                drawCircle(brush, radius = r, center = c)
+                val t = fluid.targetKey?.let { VoiceDrag.visual[it] }?.translate(-layerPos)
+                if (t != null && fluid.near > 0.15f) {
+                    val half = minOf(t.width, t.height) / 2f
+                    val dir = (t.center - c) / (t.center - c).getDistance().coerceAtLeast(1f)
                     val r2 = half * (0.3f + 0.45f * over)
-                    if (near > 0.15f) gooBridge(c, r, tc - dir * (half * (1f - over)), r2, 0.45f)?.let { drawPath(it, brush, alpha = near) }
-                    if (over > 0.01f) drawCircle(brush, radius = r2, center = tc)
+                    gooBridge(c, r, t.center - dir * (half * (1f - over)), r2, 0.45f)?.let { drawPath(it, brush, alpha = fluid.near) }
+                    if (over > 0.01f) drawCircle(brush, radius = r2, center = t.center)
                 }
             }
         }
