@@ -665,6 +665,15 @@ class Strings private constructor(private val lang: String) {
     fun splitTheyOwe(n: Int, amount: String) = f("{0} জন আমাকে প্রত্যেকে {1} দেবে", "{0} people owe you {1} each", n, amount)
     fun streakDays(n: Int) = f("টানা {0} দিন", "{0}-day streak", n)
 
+    // ---- v6: debt chooser ----
+    val debtWhich = t("এটা কোনটা?", "Which one is it?")
+    val debtNeedsName = t("কার সাথে, নামটা লিখুন", "Add the person's name")
+    val debtAsExpense = t("এটা খরচ", "It's spending")
+    val debtAsExpenseSub = t("সাধারণ খরচ হিসেবে রাখো", "Save it as a normal expense")
+    val debtChecking = t("বুঝে নিচ্ছি…", "Working it out…")
+    fun debtTheyPay(name: String) = f("{0} আমাকে টাকাটা দেবে", "{0} will pay me", name)
+    fun debtIPay(name: String) = f("আমি {0}-কে টাকাটা দেব", "I'll pay {0}", name)
+
     fun categoryName(c: Category): String = when (c) {
         Category.GROCERY -> t("বাজার-সদাই", "Groceries")
         Category.FOOD -> t("খাবার ও নাস্তা", "Food & snacks")

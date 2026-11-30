@@ -201,6 +201,22 @@ object Gemini {
         return generate(JSONArray().put(userText(q + budget)), system = assistantSystem(today))
     }
 
+    /** "lent" (they owe me), "borrowed" (I owe them), "expense", "income" or "unclear" — plus the person's name. */
+    data class DebtCheck(val kind: String, val person: String)
+
+    /** Second opinion for a sentence that sounds like a debt but the offline parser couldn't settle. */
+    suspend fun debtCheck(text: String): DebtCheck {
+        val rules = "You classify one personal-finance sentence (Bangla, English, Hindi or mixed). Reply only JSON " +
+            "{\"kind\":\"lent|borrowed|expense|income|unclear\",\"person\":\"name\"}. " +
+            "lent = the other person owes ME money (I lent it, or they will pay/give me, or I will get it from them). " +
+            "borrowed = I owe THEM money (I borrowed, or I will/must pay or give them, or they will get it from me). " +
+            "expense = money I already spent or paid for something. income = money I received as earnings. " +
+            "person = the other person's name exactly as written, without grammatical endings like -কে, -এর, -ের, -র; empty if none."
+        val raw = generate(JSONArray().put(userText("Sentence: $text")), system = rules, json = true)
+        val o = JSONObject(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
+        return DebtCheck(o.optString("kind", "unclear").lowercase(), o.optString("person", "").trim())
+    }
+
     /** Used when the offline parser can't find an amount in typed or heard text. */
     suspend fun expensesFromText(text: String): VoiceResult {
         val contents = JSONArray().put(userText("Text: $text"))

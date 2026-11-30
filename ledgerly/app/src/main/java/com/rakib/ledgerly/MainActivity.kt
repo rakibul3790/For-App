@@ -179,6 +179,9 @@ sealed interface Route {
 
 data class EditorRequest(val initial: Expense?, val date: LocalDate, val prefill: String = "")
 
+/** A sentence that sounds like a debt but the direction isn't clear: the user picks (or it's spending after all). */
+class DebtAsk(val guess: DebtParser.Guess, val heard: String, val fromVoice: Boolean, val asSpending: () -> Unit)
+
 enum class VoicePhase { IDLE, LISTENING, RECORDING, PROCESSING }
 
 /** Shared actions the screens call. */
@@ -278,6 +281,29 @@ fun App(showIntro: Boolean = false) {
         toastUndo(title + "\n" + sub) { Money.deleteDebt(d.id) }
     }
 
+    var debtAsk by remember { mutableStateOf<DebtAsk?>(null) }
+
+    /**
+     * Sounds like a debt but who owes whom isn't clear: Gemini decides when it can, otherwise the user picks.
+     * Returns false when the sentence doesn't sound like a debt at all.
+     */
+    fun askDebt(text: String, fromVoice: Boolean, asSpending: () -> Unit): Boolean {
+        val g = DebtParser.suspect(text) ?: return false
+        if (!(Prefs.hasKey && isOnline(ctx))) { debtAsk = DebtAsk(g, text, fromVoice, asSpending); return true }
+        if (fromVoice) VoiceToasts.show(S.debtChecking, "")
+        scope.launch {
+            val c = try { kotlinx.coroutines.withTimeout(9000) { Gemini.debtCheck(text) } } catch (_: Exception) { null }
+            val who = c?.person?.takeIf { it.isNotBlank() && it.length <= 40 } ?: g.person
+            when {
+                (c?.kind == "lent" || c?.kind == "borrowed") && who.isNotBlank() ->
+                    saveDebt(DebtParser.Hit(who, g.amount, g.currency, theyOwe = c.kind == "lent"), fromVoice)
+                c?.kind == "expense" || c?.kind == "income" -> asSpending()
+                else -> debtAsk = DebtAsk(g.copy(person = who), text, fromVoice, asSpending)
+            }
+        }
+        return true
+    }
+
     fun saveIncome(items: List<ParsedItem>, date: LocalDate, wallet: String, fromVoice: Boolean) {
         val base = millisOf(date)
         val list = items.mapIndexed { i, p -> Income(Money.newId(), p.item, p.amount, resolveCurrency(p.currency), wallet.ifBlank { Money.CASH }, base + i, Fx.lockKey()) }
@@ -345,23 +371,26 @@ fun App(showIntro: Boolean = false) {
             }
             VoiceMode.AUTO -> {
                 if (items.isEmpty() && note.isBlank()) { voiceNotice(S.nothingHeard); return }
-                DebtParser.parse(raw.ifBlank { note })?.let { saveDebt(it, fromVoice = true); return }
-                // "বেতন পেলাম ২০০০০ টাকা" / "got paid 500 dollars" → income, not spending
-                if (items.isNotEmpty() && Money.isIncomeText(raw.ifBlank { note })) {
-                    pendingIncome = true
-                    if (Prefs.autoConfirm) saveVoice(items, "", voiceDate, wallet, income = true) else pending = items to ""
-                    return
+                val said = raw.ifBlank { note }
+                DebtParser.parse(said)?.let { saveDebt(it, fromVoice = true); return }
+                val tag = pendingTag
+                fun asSpending() {
+                    pendingTag = tag
+                    // "বেতন পেলাম ২০০০০ টাকা" / "got paid 500 dollars" → income, not spending
+                    if (items.isNotEmpty() && Money.isIncomeText(said)) {
+                        pendingIncome = true
+                        if (Prefs.autoConfirm) saveVoice(items, "", voiceDate, wallet, income = true) else pending = items to ""
+                        return
+                    }
+                    if (Prefs.autoConfirm) saveVoice(items, note, voiceDate, wallet) else pending = items to note
                 }
-                if (Prefs.autoConfirm) saveVoice(items, note, voiceDate, wallet) else pending = items to note
+                if (askDebt(said, fromVoice = true) { asSpending() }) return
+                asSpending()
             }
         }
     }
 
-    /** Text from typing: parse offline first, Gemini only as a backup. */
-    fun handleText(text: String, date: LocalDate) {
-        val t = text.trim()
-        if (t.isEmpty()) return
-        DebtParser.parse(t)?.let { saveDebt(it, fromVoice = false); return }
+    fun handleSpendingText(t: String, date: LocalDate) {
         pendingTag = spokenTag(t)
         val items = ExpenseParser.parse(t)
         val wallet = Money.detectWallet(t) ?: ""
@@ -381,6 +410,15 @@ fun App(showIntro: Boolean = false) {
             toast(S.couldNotUnderstand)
             editor = EditorRequest(null, date, t)
         }
+    }
+
+    /** Text from typing: parse offline first, Gemini only as a backup. */
+    fun handleText(text: String, date: LocalDate) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        DebtParser.parse(t)?.let { saveDebt(it, fromVoice = false); return }
+        if (askDebt(t, fromVoice = false) { handleSpendingText(t, date) }) return
+        handleSpendingText(t, date)
     }
 
     /* ---- receipt scan ---- */
@@ -693,6 +731,17 @@ fun App(showIntro: Boolean = false) {
     }
 
     if (splitOpen) SplitBillSheet(today) { msg -> splitOpen = false; if (msg != null) toast(msg) }
+    debtAsk?.let { ask ->
+        AppSheet(onDismiss = { debtAsk = null }) { ctl ->
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
+                DebtChoice(ask.guess, ask.heard) { person, theyOwe ->
+                    if (theyOwe == null) ask.asSpending()
+                    else saveDebt(DebtParser.Hit(person, ask.guess.amount, ask.guess.currency, theyOwe), ask.fromVoice)
+                    ctl.close()
+                }
+            }
+        }
+    }
     if (!intro && !AppLock.locked && !Prefs.tourDone) TourOverlay { Prefs.updateTourDone() }
 
     if (scanChooser) {
