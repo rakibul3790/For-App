@@ -39,6 +39,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
@@ -689,8 +692,8 @@ fun DebtChoice(g: DebtParser.Guess, heard: String, onPick: (person: String, they
             }
         }
         fun pick(theyOwe: Boolean) { if (name.isBlank()) needName = true else onPick(name.trim(), theyOwe) }
-        Option(androidx.compose.material.icons.Icons.Filled.ArrowDownward, Green, S.theyOweMe, S.debtTheyPay(who)) { pick(true) }
-        Option(androidx.compose.material.icons.Icons.Filled.ArrowUpward, Color(0xFFE0782A), S.iOwe, S.debtIPay(who)) { pick(false) }
-        Option(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ReceiptLong, P.accent, S.debtAsExpense, S.debtAsExpenseSub) { onPick(name.trim(), null) }
+        Option(Icons.Filled.ArrowDownward, Green, S.theyOweMe, S.debtTheyPay(who)) { pick(true) }
+        Option(Icons.Filled.ArrowUpward, Color(0xFFE0782A), S.iOwe, S.debtIPay(who)) { pick(false) }
+        Option(Icons.AutoMirrored.Outlined.ReceiptLong, P.accent, S.debtAsExpense, S.debtAsExpenseSub) { onPick(name.trim(), null) }
     }
 }

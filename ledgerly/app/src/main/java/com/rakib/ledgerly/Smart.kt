@@ -49,7 +49,7 @@ object DebtParser {
     private val honor = nset("ভাই", "ভাইয়া", "ভাইজান", "আপা", "আপু", "ভাবি", "ভাবী", "মামা", "মামি", "চাচা", "চাচি", "কাকা", "কাকি", "খালা", "খালু", "ফুপু", "ফুফু", "দাদা", "দাদি", "দিদি", "বৌদি", "সাহেব", "স্যার", "ম্যাডাম", "বস", "মিয়া", "দা", "দি")
 
     /** One spelling for nukta letters and no stray marks, so "পায়" from any keyboard/recogniser matches. */
-    private fun norm(s: String) = s.replace("য়", "য়").replace("ড়", "ড়").replace("ঢ়", "ঢ়").replace("‌", "").replace("‍", "")
+    private fun norm(s: String) = s.replace("\u09AF\u09BC", "\u09DF").replace("\u09A1\u09BC", "\u09DC").replace("\u09A2\u09BC", "\u09DD").replace("\u200C", "").replace("\u200D", "")
 
     private fun words(s: String) = norm(s).split(Regex("[\\s,.;:!?।\"'()]+")).filter { it.isNotBlank() }
 
