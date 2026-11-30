@@ -577,6 +577,19 @@ class Strings private constructor(private val lang: String) {
     fun perMonth(x: String) = f("মাসে {0} রাখতে হবে", "save {0} a month", x)
     fun resultsCount(n: Int) = f("{0}টি পাওয়া গেছে", "{0} found", n)
 
+    // ---------- v4.1: offline voice ----------
+    val offlineChecking = t("দেখছি অফলাইন ভয়েস আগে থেকে আছে কিনা…", "Checking whether offline voice is already installed…")
+    val offlineInstalled = t("অফলাইন ভয়েস আগে থেকেই আছে", "Offline voice is already installed")
+    val offlineDownloading = t("ডাউনলোড হচ্ছে", "Downloading")
+    val offlineScheduled = t("ডাউনলোডের লাইনে আছে", "Download queued")
+    val offlineScheduledDesc = t("ফোন Wi-Fi-তে থাকলে বা ফাঁকা থাকলে নামবে — অগ্রগতি নোটিফিকেশনে দেখা যাবে", "It downloads when the phone is on Wi-Fi or idle — progress shows in notifications")
+    val offlineDone = t("ডাউনলোড শেষ", "Download complete")
+    val offlineReadyDesc = t("এখন ইন্টারনেট ছাড়াও ভয়েসে খরচ বলা যাবে", "You can now speak expenses without internet")
+    val offlineUnsupported = t("এই ফোনের ভয়েস সার্ভিস এখান থেকে অফলাইন ভাষা নামাতে দেয় না", "This phone's voice service can't download offline languages from here")
+    val offlineFailed = t("ডাউনলোড হয়নি", "Download failed")
+    val openVoiceSettings = t("ভয়েস সেটিংস খুলুন", "Open voice settings")
+    fun offlineFor(name: String) = f("ভাষা: {0}", "Language: {0}", name)
+
     fun categoryName(c: Category): String = when (c) {
         Category.GROCERY -> t("বাজার-সদাই", "Groceries")
         Category.FOOD -> t("খাবার ও নাস্তা", "Food & snacks")

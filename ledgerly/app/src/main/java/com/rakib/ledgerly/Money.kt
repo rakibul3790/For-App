@@ -151,7 +151,7 @@ object Money {
         "mobile" to listOf("bkash", "বিকাশ", "nagad", "নগদ", "rocket", "রকেট", "upay", "উপায়"),
         "bank" to listOf("bank", "ব্যাংক", "ব্যাঙ্ক"),
         "card" to listOf("card", "কার্ড"),
-        "cash" to listOf("cash", "ক্যাশ", "হাতে"),
+        "cash" to listOf("cash", "ক্যাশ"),
     )
 
     /** Which wallet a sentence names ("বিকাশ থেকে…", "paid by card"), or null. */
@@ -171,8 +171,15 @@ object Money {
 
     /* ---- income ---- */
 
-    private val incomeWords = Regex("(বেতন|স্যালারি|আয়|আয়|পেলাম|পেয়েছি|পেয়েছি|পাইছি|পাইলাম|ইনকাম|income|salary|received|got paid|earned|bonus|বোনাস)", RegexOption.IGNORE_CASE)
-    fun isIncomeText(text: String) = incomeWords.containsMatchIn(text)
+    // whole words only — "আয়না" (mirror) or "salaryman" must not count as income
+    private val incomeWords = setOf("আয়", "আয়", "ইনকাম", "পেলাম", "পেয়েছি", "পেয়েছি", "পাইছি", "পাইলাম", "বোনাস", "income", "salary", "earned", "received", "bonus", "paycheck")
+    private val incomePrefixes = listOf("বেতন", "স্যালারি", "salary")
+    fun isIncomeText(text: String): Boolean {
+        val low = text.lowercase()
+        if ("got paid" in low) return true
+        val words = low.split(Regex("[^\\p{L}\\p{M}]+")).filter { it.isNotBlank() }
+        return words.any { w -> w in incomeWords || incomePrefixes.any { w.startsWith(it) } }
+    }
 
     fun addIncome(i: Income) { incomes += i; save() }
     fun deleteIncome(id: Long) { incomes.removeAll { it.id == id }; save() }

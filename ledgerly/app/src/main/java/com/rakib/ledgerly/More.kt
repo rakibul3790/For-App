@@ -99,6 +99,7 @@ private val voiceLanguages = listOf(
     "ms-MY" to "Bahasa Melayu", "zh-CN" to "中文", "ja-JP" to "日本語", "ko-KR" to "한국어",
 )
 
+fun voiceLangName() = voiceLabel(Prefs.voiceLang)
 private fun voiceLabel(code: String) = if (code == "auto") S.voiceAuto else voiceLanguages.firstOrNull { it.first == code }?.second ?: code
 
 
@@ -143,6 +144,7 @@ fun SettingsScreen(a: Actions) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var showVoiceLang by remember { mutableStateOf(false) }
+    var showOffline by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var confirmRemoveKey by remember { mutableStateOf(false) }
@@ -257,7 +259,7 @@ fun SettingsScreen(a: Actions) {
                 Divider(16.dp)
                 Row(
                     Modifier.fillMaxWidth().clickable {
-                        if (SpeechSession.downloadOfflineModel(ctx)) a.toast(S.offlineVoiceStarted) else a.toast(S.offlineVoiceManual)
+                        showOffline = true
                     }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -485,6 +487,7 @@ fun SettingsScreen(a: Actions) {
 
     if (showCurrency) CurrencyPickerSheet(onDismiss = { showCurrency = false })
 
+    if (showOffline) OfflineVoiceSheet(onDismiss = { showOffline = false })
     if (confirmRemoveKey) {
         ConfirmDialog(S.removeKey, S.smartVoiceNeedsKey, S.removeKey, onConfirm = { Prefs.updateKey(""); ChatState.clearAll() }, onDismiss = { confirmRemoveKey = false })
     }

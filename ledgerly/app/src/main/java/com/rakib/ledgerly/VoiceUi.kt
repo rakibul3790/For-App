@@ -582,7 +582,7 @@ fun VoiceDragLayer() {
                     var best = Float.MAX_VALUE
                     VoiceDrag.targets.forEach { (k, v) -> val d = (v.second.center - finger).getDistance(); if (d < best) { best = d; bestKey = k } }
                     val k = if (active && bestKey != null) smooth(1f - best / range) else 0f
-                    fluid.near += (k - fluid.near) * (1f - kotlin.math.exp(-dt * 7f))
+                    fluid.near += (k - fluid.near) * (1f - kotlin.math.exp(-dt * 5.5f))
                     fluid.targetKey = bestKey
                     val hovering = active && VoiceDrag.hover != null
                     // the drop: under the finger, leaning toward the magnet, or settled on it
@@ -592,12 +592,12 @@ fun VoiceDragLayer() {
                         tc != null -> finger + (tc - finger) * (0.42f * fluid.near * fluid.near)
                         else -> finger
                     }
-                    val kS = 360f
-                    val cS = 2f * kotlin.math.sqrt(kS) * 0.9f
+                    val kS = 320f
+                    val cS = 2f * kotlin.math.sqrt(kS) * 0.97f
                     fluid.vel += ((want - fluid.pos) * kS - fluid.vel * cS) * dt
                     fluid.pos += fluid.vel * dt
                     fluid.trail.addFirst(fluid.pos)
-                    while (fluid.trail.size > 11) fluid.trail.removeLast()
+                    while (fluid.trail.size > 12) fluid.trail.removeLast()
                     // every tile: pulled toward the drop and swelling — a soft, slightly elastic spring
                     VoiceDrag.targets.forEach { (key, v) ->
                         val f = VoiceDrag.fx.getOrPut(key) { TileFx() }
@@ -614,10 +614,10 @@ fun VoiceDragLayer() {
                             }
                         }
                         val k2 = 190f
-                        val c2 = 2f * kotlin.math.sqrt(k2) * 0.72f
+                        val c2 = 2f * kotlin.math.sqrt(k2) * 0.86f
                         f.vx += ((gx - f.ox) * k2 - f.vx * c2) * dt; f.ox += f.vx * dt
                         f.vy += ((gy - f.oy) * k2 - f.vy * c2) * dt; f.oy += f.vy * dt
-                        f.vs += ((gs - f.s) * 240f - f.vs * (2f * kotlin.math.sqrt(240f) * 0.68f)) * dt; f.s += f.vs * dt
+                        f.vs += ((gs - f.s) * 240f - f.vs * (2f * kotlin.math.sqrt(240f) * 0.84f)) * dt; f.s += f.vs * dt
                     }
                     VoiceDrag.frame = now
                 }
@@ -672,11 +672,15 @@ fun VoiceDragLayer() {
             val shade = Color.Black.copy(alpha = 0.10f)
             fun col(mix: Float): Color = if (shadow) shade else lerp(hero, tileColor, mix.coerceIn(0f, 1f))
             val orbBrush: Brush = if (shadow) SolidColor(shade) else Brush.linearGradient(listOf(hero, heroEnd), start = c - Offset(r * 1.6f, r * 1.6f), end = c + Offset(r * 1.6f, r * 1.6f))
-            // tail
-            fluid.trail.forEachIndexed { i, p ->
-                if (i == 0) return@forEachIndexed
-                val rr = r * (0.88f - i * 0.058f)
-                if (rr > 2f) drawCircle(orbBrush, radius = rr, center = p - layerPos - Offset(0f, lift))
+            // tail (with in-between points, so a fast swipe stays one smooth stream)
+            val tr = fluid.trail.toList()
+            for (i in 1 until tr.size) {
+                for (h in 0..1) {
+                    val f = i - 0.5f * h
+                    val p = tr[i] + (tr[i - 1] - tr[i]) * (0.5f * h)
+                    val rr = r * (0.9f - f * 0.055f)
+                    if (rr > 2f) drawCircle(orbBrush, radius = rr, center = p - layerPos - Offset(0f, lift))
+                }
             }
             drawCircle(orbBrush, radius = r, center = c)
             val key = fluid.targetKey
@@ -691,7 +695,7 @@ fun VoiceDragLayer() {
             val gap = (dist - r - half).coerceAtLeast(0f)
             val tipR = r * 0.24f
             val grow = smooth(near * 1.15f) * (1f - over)
-            val n = 14
+            val n = 20
             // neck from the drop: its own blue, turning lighter toward the middle
             val reachA = gap * 0.64f * grow
             for (j in 1..n) {

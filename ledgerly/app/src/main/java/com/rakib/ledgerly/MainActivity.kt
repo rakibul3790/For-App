@@ -411,7 +411,7 @@ fun App(showIntro: Boolean = false) {
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
             val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!text.isNullOrBlank()) { val v = ExpenseParser.parseVoice(text); commitVoice(v.items, v.note) }
+            if (!text.isNullOrBlank()) { val v = ExpenseParser.parseVoice(text); commitVoice(v.items, v.note, text) }
         }
     }
 

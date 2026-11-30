@@ -293,7 +293,8 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                             }
                             result
                         }
-                        if (tapped) {
+                        // a long press where dragging isn't offered just acts like a tap
+                        if (tapped || (moved == null && !allowDrag)) {
                             if (sending) { sendAction.value(text); text = "" } else { VoiceUi.launchFrom = VoiceUi.micCenter; micAction.value() }
                         } else if (moved == null && !sending && allowDrag) {
                             // held long enough: the mic lifts off and follows the finger

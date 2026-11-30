@@ -529,7 +529,12 @@ private fun BillSheet(b: Bill?, onDone: () -> Unit) {
     FormSheet(
         if (b == null) S.newBill else b.item, onDismiss = onDone, canSave = item.isNotBlank() && amountOf(amount) != null && d != null,
         onDelete = b?.let { { Money.deleteBill(it.id) } },
-        onSave = { Money.upsertBill(Bill(b?.id ?: Money.newId(), item.trim(), amountOf(amount)!!, cat, wallet, d!!, income, b?.lastPosted ?: "", active)) },
+        onSave = {
+            // a new bill whose day has already passed this month starts from next month
+            val today = LocalDate.now()
+            val last = b?.lastPosted ?: if (d!! < today.dayOfMonth) YearMonth.from(today).toString() else ""
+            Money.upsertBill(Bill(b?.id ?: Money.newId(), item.trim(), amountOf(amount)!!, cat, wallet, d!!, income, last, active))
+        },
     ) {
         Segmented(listOf(S.billExpense, S.billIncome), if (income) 1 else 0) { income = it == 1 }
         Spacer(Modifier.height(12.dp))

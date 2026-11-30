@@ -321,7 +321,8 @@ FOLLOWUPS: <question 1> | <question 2> | <question 3>
 
     /** Recent turns for Gemini; files go along with the last few user messages. */
     private fun buildContents(all: List<ChatMsg>): JSONArray {
-        val msgs = all.filter { !it.error }.takeLast(16)
+        // Gemini wants the conversation to start with the user
+        val msgs = all.filter { !it.error }.takeLast(16).dropWhile { !it.fromUser }
         val out = JSONArray()
         var lastRole = ""
         var parts = JSONArray()
