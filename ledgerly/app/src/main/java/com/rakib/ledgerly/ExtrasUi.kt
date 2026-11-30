@@ -39,6 +39,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
@@ -643,5 +646,54 @@ fun TourOverlay(onDone: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/* ---------------------------------------------------------------- "who owes whom?" */
+
+/**
+ * Shown when a sentence sounds like a debt but the direction isn't clear.
+ * [onPick]: theyOwe = true (they'll pay me), false (I'll pay them), null (it's just spending).
+ */
+@Composable
+fun DebtChoice(g: DebtParser.Guess, heard: String, onPick: (person: String, theyOwe: Boolean?) -> Unit) {
+    var name by remember { mutableStateOf(g.person) }
+    var needName by remember { mutableStateOf(false) }
+    val amount = moneyIn(g.amount, resolveCurrency(g.currency))
+    val who = name.trim().ifBlank { "…" }
+    Column(Modifier.fillMaxWidth()) {
+        Text(S.debtWhich, style = MaterialTheme.typography.titleLarge, color = P.text, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text("“" + heard.trim().take(120) + "”", style = MaterialTheme.typography.bodyMedium, color = P.muted)
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(
+            value = name, onValueChange = { name = it; needName = false }, singleLine = true,
+            label = { Text(S.person) }, isError = needName,
+            supportingText = if (needName) { { Text(S.debtNeedsName) } } else null,
+            trailingIcon = { Text(amount, style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 14.dp)) },
+            shape = RoundedCornerShape(16.dp), colors = fieldColors(), modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        @Composable
+        fun Option(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, sub: String, onClick: () -> Unit) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(tint.copy(alpha = 0.09f))
+                    .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, color = P.text, fontWeight = FontWeight.SemiBold)
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = P.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }
+        fun pick(theyOwe: Boolean) { if (name.isBlank()) needName = true else onPick(name.trim(), theyOwe) }
+        Option(Icons.Filled.ArrowDownward, Green, S.theyOweMe, S.debtTheyPay(who)) { pick(true) }
+        Option(Icons.Filled.ArrowUpward, Color(0xFFE0782A), S.iOwe, S.debtIPay(who)) { pick(false) }
+        Option(Icons.AutoMirrored.Outlined.ReceiptLong, P.accent, S.debtAsExpense, S.debtAsExpenseSub) { onPick(name.trim(), null) }
     }
 }

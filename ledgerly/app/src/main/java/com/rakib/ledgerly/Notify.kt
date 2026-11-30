@@ -115,21 +115,32 @@ class ReminderReceiver : BroadcastReceiver() {
 }
 
 /** Home-screen widgets, four styles. All share the app's colour; the mic opens quick voice right on the home screen. */
+/** The one Ledgerly widget: its look changes with its size (see [Widget.Size]). */
 class LedgerlyWidget : AppWidgetProvider() {
-    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.today(ctx)) } }
-}
-class VoiceWidget : AppWidgetProvider() {
-    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.voice(ctx)) } }
-}
-class MonthWidget : AppWidgetProvider() {
-    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.month(ctx)) } }
-}
-class BalanceWidget : AppWidgetProvider() {
-    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { mgr.updateAppWidget(it, Widget.balance(ctx)) } }
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) { Boot.ensure(ctx); ids.forEach { Widget.update(ctx, mgr, it) } }
+    override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, options: android.os.Bundle) { Boot.ensure(ctx); Widget.update(ctx, mgr, id) }
 }
 
 object Widget {
-    private fun hero(): Int = paletteFor(Prefs.palette, false).hero.toArgb()
+    /** 1×1 mic · 2×1 today · 4×1 today + buttons · 2×2 today + month · 4×2 month & budget · 4×3 everything. */
+    enum class Size(val layout: Int, val minW: Float, val minH: Float) {
+        MIC(R.layout.widget_a_mic, 40f, 40f),
+        SMALL(R.layout.widget_a_small, 130f, 40f),
+        WIDE(R.layout.widget_a_wide, 235f, 40f),
+        SQUARE(R.layout.widget_a_square, 130f, 160f),
+        LARGE(R.layout.widget_a_large, 235f, 160f),
+        XL(R.layout.widget_a_xl, 235f, 300f),
+    }
+
+    private fun palette() = paletteFor(Prefs.palette, false)
+    private fun hero(): Int = palette().hero.toArgb()
+    private fun background(): Int = when (Prefs.palette) {
+        "emerald" -> R.drawable.widget_bg_emerald
+        "indigo" -> R.drawable.widget_bg_indigo
+        "coral" -> R.drawable.widget_bg_coral
+        "plum" -> R.drawable.widget_bg_plum
+        else -> R.drawable.widget_bg_gold
+    }
 
     /** Quick voice over the home screen (no app window). */
     fun voicePi(ctx: Context, code: Int): PendingIntent {
@@ -137,79 +148,78 @@ object Widget {
         return PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun tint(v: RemoteViews) {
-        v.setInt(R.id.w_bg, "setColorFilter", hero())
-        try { v.setInt(R.id.w_mic_icon, "setColorFilter", hero()) } catch (_: Exception) { }
+    /** Pre-Android 12: pick the look from the size the launcher reports. */
+    fun sizeFor(wDp: Int, hDp: Int): Size = when {
+        wDp <= 0 || hDp <= 0 -> Size.WIDE
+        wDp < 130 -> Size.MIC
+        hDp < 160 -> if (wDp < 235) Size.SMALL else Size.WIDE
+        hDp < 300 -> if (wDp < 235) Size.SQUARE else Size.LARGE
+        else -> if (wDp < 235) Size.SQUARE else Size.XL
     }
 
-    fun today(ctx: Context): RemoteViews {
-        val today = LocalDate.now()
-        val v = RemoteViews(ctx.packageName, R.layout.widget_today)
-        tint(v)
-        v.setTextViewText(R.id.w_title, S.todaySpending)
-        v.setTextViewText(R.id.w_today, money(Store.day(today).total()))
-        v.setTextViewText(R.id.w_month, S.thisMonth + " · " + money(Store.inMonth(YearMonth.from(today)).total()))
-        v.setOnClickPendingIntent(R.id.w_root, Launch.pi(ctx, "open", 11))
-        v.setOnClickPendingIntent(R.id.w_mic, voicePi(ctx, 12))
-        v.setOnClickPendingIntent(R.id.w_add, Launch.pi(ctx, "add", 13))
-        return v
-    }
-
-    fun voice(ctx: Context): RemoteViews {
-        val v = RemoteViews(ctx.packageName, R.layout.widget_voice)
-        v.setInt(R.id.w_bg, "setColorFilter", hero())
-        v.setOnClickPendingIntent(R.id.w_root, voicePi(ctx, 21))
-        return v
-    }
-
-    fun month(ctx: Context): RemoteViews {
+    fun build(ctx: Context, size: Size): RemoteViews {
         val today = LocalDate.now()
         val ym = YearMonth.from(today)
         val spent = Store.inMonth(ym).total()
-        val v = RemoteViews(ctx.packageName, R.layout.widget_month)
-        tint(v)
+        val v = RemoteViews(ctx.packageName, size.layout)
+        v.setImageViewResource(R.id.w_bg, background())
+        v.setInt(R.id.w_mic_icon, "setColorFilter", hero())
+        v.setOnClickPendingIntent(R.id.w_mic, voicePi(ctx, 12))
+        if (size == Size.MIC) { v.setOnClickPendingIntent(R.id.w_root, voicePi(ctx, 11)); return v }
+        v.setOnClickPendingIntent(R.id.w_root, Launch.pi(ctx, "open", 11))
         v.setTextViewText(R.id.w_title, S.todaySpending)
         v.setTextViewText(R.id.w_today, money(Store.day(today).total()))
+        if (size == Size.SMALL) return v
+        v.setOnClickPendingIntent(R.id.w_add, Launch.pi(ctx, "add", 13))
         v.setTextViewText(R.id.w_month, S.thisMonth + " · " + money(spent))
+        if (size == Size.WIDE) return v
+
         val limit = Money.budgets["all"]
         if (limit != null && limit > 0) {
             v.setProgressBar(R.id.w_progress, 100, ((spent / limit) * 100).toInt().coerceIn(0, 100), false)
-            v.setTextViewText(R.id.w_budget, if (spent > limit) S.overBy(money(spent - limit)) else S.leftAmount(money(limit - spent)))
+            if (size != Size.SQUARE) v.setTextViewText(R.id.w_budget, if (spent > limit) S.overBy(money(spent - limit)) else S.leftAmount(money(limit - spent)))
         } else {
-            val days = today.dayOfMonth
-            v.setProgressBar(R.id.w_progress, ym.lengthOfMonth(), days, false)
-            v.setTextViewText(R.id.w_budget, S.dailyAverage + " · " + money(spent / days))
+            v.setProgressBar(R.id.w_progress, ym.lengthOfMonth(), today.dayOfMonth, false)
+            if (size != Size.SQUARE) v.setTextViewText(R.id.w_budget, S.dailyAverage + " · " + money(spent / today.dayOfMonth))
         }
-        v.setOnClickPendingIntent(R.id.w_root, Launch.pi(ctx, "open", 31))
-        v.setOnClickPendingIntent(R.id.w_mic, voicePi(ctx, 32))
-        v.setOnClickPendingIntent(R.id.w_add, Launch.pi(ctx, "add", 33))
+        if (size == Size.SQUARE) return v
+        v.setTextViewText(R.id.w_in, "↑ " + money(Money.incomeIn(ym)))
+        v.setTextViewText(R.id.w_out, "↓ " + money(Money.spentIn(ym)))
+        if (size == Size.LARGE) return v
+
+        v.setTextViewText(R.id.w_bal, S.totalBalance + " · " + money(Money.totalBalance()))
+        v.setOnClickPendingIntent(R.id.w_bal, Launch.pi(ctx, "money", 41))
+        val recent = Store.expenses.sortedByDescending { it.time }.take(3)
+        v.setTextViewText(R.id.w_recent, if (recent.isEmpty()) S.widgetNothingYet else S.widgetRecent)
+        listOf(Triple(R.id.w_r1, R.id.w_r1n, R.id.w_r1a), Triple(R.id.w_r2, R.id.w_r2n, R.id.w_r2a), Triple(R.id.w_r3, R.id.w_r3n, R.id.w_r3a)).forEachIndexed { i, (row, n, a) ->
+            val e = recent.getOrNull(i)
+            if (e == null) v.setViewVisibility(row, android.view.View.GONE)
+            else {
+                v.setViewVisibility(row, android.view.View.VISIBLE)
+                v.setTextViewText(n, e.item.ifBlank { S.categoryName(Category.of(e.category)) })
+                v.setTextViewText(a, money(e.shown))
+            }
+        }
         return v
     }
 
-    fun balance(ctx: Context): RemoteViews {
-        val ym = YearMonth.now()
-        val v = RemoteViews(ctx.packageName, R.layout.widget_balance)
-        tint(v)
-        v.setTextViewText(R.id.w_title, S.totalBalance)
-        v.setTextViewText(R.id.w_today, money(Money.totalBalance()))
-        v.setTextViewText(R.id.w_in, "↑ " + money(Money.incomeIn(ym)))
-        v.setTextViewText(R.id.w_out, "↓ " + money(Money.spentIn(ym)))
-        v.setOnClickPendingIntent(R.id.w_root, Launch.pi(ctx, "money", 41))
-        v.setOnClickPendingIntent(R.id.w_mic, voicePi(ctx, 42))
-        return v
+    /** Android 12+: hand the launcher every look and let it switch as the widget is resized. */
+    fun adaptive(ctx: Context, mgr: AppWidgetManager, id: Int): RemoteViews =
+        if (Build.VERSION.SDK_INT >= 31) {
+            RemoteViews(Size.entries.associate { android.util.SizeF(it.minW, it.minH) to build(ctx, it) })
+        } else {
+            val o = mgr.getAppWidgetOptions(id)
+            build(ctx, sizeFor(o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)))
+        }
+
+    fun update(ctx: Context, mgr: AppWidgetManager, id: Int) {
+        try { mgr.updateAppWidget(id, adaptive(ctx, mgr, id)) } catch (_: Exception) { }
     }
 
     fun refresh(ctx: Context) {
         try {
             val mgr = AppWidgetManager.getInstance(ctx)
-            fun upd(cls: Class<*>, make: () -> RemoteViews) {
-                val ids = mgr.getAppWidgetIds(ComponentName(ctx, cls))
-                if (ids.isNotEmpty()) { val rv = make(); ids.forEach { mgr.updateAppWidget(it, rv) } }
-            }
-            upd(LedgerlyWidget::class.java) { today(ctx) }
-            upd(VoiceWidget::class.java) { voice(ctx) }
-            upd(MonthWidget::class.java) { month(ctx) }
-            upd(BalanceWidget::class.java) { balance(ctx) }
+            mgr.getAppWidgetIds(ComponentName(ctx, LedgerlyWidget::class.java)).forEach { update(ctx, mgr, it) }
         } catch (_: Exception) { }
     }
 }

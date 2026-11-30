@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:src="@drawable/widget_bg_gold" android:contentDescription="@null" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:padding="10dp">
+        <FrameLayout android:id="@+id/w_mic" android:layout_width="56dp" android:layout_height="56dp" android:layout_gravity="center">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_circle" android:contentDescription="@null" />
+            <ImageView android:id="@+id/w_mic_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="15dp"
+                android:src="@drawable/ic_w_mic" android:contentDescription="@string/w_voice" />
+        </FrameLayout>
+    </FrameLayout>
+</FrameLayout>

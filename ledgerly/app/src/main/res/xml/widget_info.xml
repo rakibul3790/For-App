@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One widget that changes with its size: 1×1 mic · 2×1 today · 4×1 today + buttons · 2×2 · 4×2 month & budget · 4×3 everything. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:initialLayout="@layout/widget_today"
-    android:minWidth="250dp"
-    android:minHeight="80dp"
+    android:initialLayout="@layout/widget_a_wide"
+    android:previewLayout="@layout/widget_a_preview"
+    android:description="@string/w_desc"
+    android:minWidth="40dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
     android:targetCellWidth="4"
-    android:targetCellHeight="1"
-    android:resizeMode="horizontal"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen"
-    android:previewLayout="@layout/widget_today" />
+    android:widgetCategory="home_screen" />

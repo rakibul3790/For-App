@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:src="@drawable/widget_bg_gold" android:contentDescription="@null" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:baselineAligned="false" android:paddingStart="16dp" android:paddingEnd="10dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/w_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textColor="#CCFFFFFF" android:textSize="12sp" />
+            <TextView android:id="@+id/w_today" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textColor="#FFFFFFFF" android:textSize="22sp" android:textStyle="bold" android:fontFamily="sans-serif-medium" android:layout_marginTop="4dp"/>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/w_mic" android:layout_width="42dp" android:layout_height="42dp" >
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_circle" android:contentDescription="@null" />
+            <ImageView android:id="@+id/w_mic_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="11dp"
+                android:src="@drawable/ic_w_mic" android:contentDescription="@string/w_voice" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

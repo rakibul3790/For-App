@@ -35,6 +35,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AccountBalance
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Savings
@@ -61,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,6 +97,24 @@ fun walletIcon(kind: String): ImageVector = when (kind) {
  * goals, monthly bills and money lent/borrowed. The home screen stays as it was.
  */
 @OptIn(ExperimentalLayoutApi::class)
+private val Green = Color(0xFF1E9E61)
+private val Orange = Color(0xFFE0782A)
+
+/** Soft colour per wallet type, used for the wallet cards. */
+private fun walletColor(kind: String): Color = when (kind) {
+    "cash" -> Color(0xFF1E9E61)
+    "mobile" -> Color(0xFFD6336C)
+    "bank" -> Color(0xFF2F6FDE)
+    "card" -> Color(0xFF7C3AED)
+    else -> Color(0xFF6B7A90)
+}
+
+/** Steady colour per name for the little letter avatars. */
+private fun personColor(name: String): Color {
+    val colors = listOf(0xFF2F6FDE, 0xFFD6336C, 0xFF1E9E61, 0xFFE0782A, 0xFF7C3AED, 0xFF0E9AA7, 0xFFB7791F, 0xFF5B6BBF)
+    return Color(colors[(name.trim().lowercase().hashCode() and 0x7fffffff) % colors.size])
+}
+
 @Composable
 fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
     val ym = YearMonth.from(today)
@@ -106,160 +128,110 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
     val income = Money.incomeIn(ym)
     val spent = Money.spentIn(ym)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val hasIncome = Money.incomes.any { YearMonth.from(it.date) == ym }
-    androidx.compose.runtime.LaunchedEffect(focus) { if (focus == "debts") { kotlinx.coroutines.delay(250); listState.animateScrollToItem(if (hasIncome) 6 else 5) } }
+    androidx.compose.runtime.LaunchedEffect(focus) { if (focus == "debts") { kotlinx.coroutines.delay(250); listState.animateScrollToItem(1) } }
 
     Column(Modifier.fillMaxSize()) {
         SubTopBar(S.moneyTitle, a.back)
-        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)) {
-            // balance
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp)) {
+            // 0 · balance
             item {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(P.hero, P.heroEnd))).padding(20.dp),
-                ) {
-                    Text(S.totalBalance, style = MaterialTheme.typography.labelLarge, color = P.heroMuted)
-                    Spacer(Modifier.height(2.dp))
-                    AnimatedMoney(Money.totalBalance(), MaterialTheme.typography.headlineLarge, P.heroText)
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        HeroFigure(S.incomeThisMonth, money(income), Modifier.weight(1f))
-                        HeroFigure(S.spentThisMonth, money(spent), Modifier.weight(1f))
-                        HeroFigure(S.savedThisMonth, money(income - spent), Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HeroButton(S.addIncome) { sheet = "income" }
-                        HeroButton(S.addWallet) { editWallet = null; sheet = "wallet" }
+                BalanceCard(income, spent, onIncome = { sheet = "income" }, onWallet = { editWallet = null; sheet = "wallet" })
+                // a wallet below zero almost always means its starting balance was never set
+                val negative = Money.wallets.firstOrNull { Money.balance(it.id) < -0.005 && it.opening == 0.0 }
+                if (negative != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Orange.copy(alpha = 0.10f))
+                            .clickable { editWallet = negative; sheet = "wallet" }.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Info, null, tint = Orange, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(S.openingHint(Money.walletName(negative.id)), style = MaterialTheme.typography.bodySmall, color = P.text, modifier = Modifier.weight(1f))
+                        Text(S.setIt, style = MaterialTheme.typography.labelLarge, color = Orange, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-            // wallets
+            // 1 · lent & borrowed, right under the balance
             item {
-                Spacer(Modifier.height(20.dp))
-                SectionLabel(S.wallets)
+                MoneySection(S.debts, S.add) { editDebt = null; sheet = "debt" }
+                DebtsCard(today, onOpen = { editDebt = it; sheet = "debt" }, onAdd = { editDebt = null; sheet = "debt" })
+            }
+            // 2 · wallets
+            item {
+                MoneySection(S.wallets, S.add) { editWallet = null; sheet = "wallet" }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(Money.wallets.toList(), key = { it.id }) { w ->
-                        Column(
-                            Modifier.widthIn(min = 132.dp).clip(RoundedCornerShape(20.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(20.dp))
-                                .clickable { editWallet = w; sheet = "wallet" }.padding(14.dp),
-                        ) {
-                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
-                                Icon(walletIcon(w.kind), null, tint = P.accent, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(Money.walletName(w.id), style = MaterialTheme.typography.labelLarge, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(money(Money.balance(w.id)), style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
+                    items(Money.wallets.toList(), key = { it.id }) { w -> WalletCard(w) { editWallet = w; sheet = "wallet" } }
                 }
             }
-            // income this month
+            // 3 · budget
+            item {
+                MoneySection(S.monthlyBudget, if (Money.budgets.isEmpty()) S.add else S.edit) { budgetKey = "all"; sheet = "budget" }
+                BudgetCard(today, spent, onEdit = { budgetKey = it; sheet = "budget" })
+            }
+            // 4 · income this month
             val monthIncome = Money.incomes.filter { YearMonth.from(it.date) == ym }.sortedByDescending { it.time }
-            if (monthIncome.isNotEmpty()) item {
-                Spacer(Modifier.height(20.dp))
-                SectionLabel(S.incomeThisMonth)
-                Panel(padding = 0.dp) {
+            item {
+                MoneySection(S.incomeThisMonth, S.add) { sheet = "income" }
+                Card {
+                    if (monthIncome.isEmpty()) EmptyLine(Icons.Outlined.Payments, S.incomeEmpty) { sheet = "income" }
                     monthIncome.forEachIndexed { i, inc ->
-                        if (i > 0) Divider(16.dp)
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (i > 0) Divider(64.dp)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconTile(Icons.Outlined.Payments, Green)
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(inc.title.ifBlank { S.income }, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1)
+                                Text(inc.title.ifBlank { S.income }, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(dateShort(inc.date) + " · " + Money.walletName(inc.wallet), style = MaterialTheme.typography.labelMedium, color = P.muted)
                             }
-                            Text("+" + money(Money.incomeShown(inc)), style = MaterialTheme.typography.bodyLarge, color = Color(0xFF1E9E61), fontWeight = FontWeight.SemiBold)
-                            Box(Modifier.padding(start = 6.dp).size(32.dp).clip(CircleShape).clickable { Money.deleteIncome(inc.id); a.toastUndo(S.deleted) { Money.addIncome(inc) } }, contentAlignment = Alignment.Center) {
+                            Text("+" + money(Money.incomeShown(inc)), style = MaterialTheme.typography.bodyLarge, color = Green, fontWeight = FontWeight.SemiBold)
+                            Box(Modifier.padding(start = 4.dp).size(32.dp).clip(CircleShape).clickable { Money.deleteIncome(inc.id); a.toastUndo(S.deleted) { Money.addIncome(inc) } }, contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.DeleteOutline, null, tint = P.faint, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 }
             }
-            // budget
+            // 5 · goals
             item {
-                Spacer(Modifier.height(20.dp))
-                SectionHeader(S.monthlyBudget, S.edit) { budgetKey = "all"; sheet = "budget" }
-                Panel {
-                    val all = Money.budgets["all"]
-                    if (all == null && Money.budgets.isEmpty()) {
-                        EmptyRow(Icons.Outlined.Savings, S.budgetEmpty) { budgetKey = "all"; sheet = "budget" }
-                    } else {
-                        if (all != null) BudgetBar(S.allSpending, spent, all) { budgetKey = "all"; sheet = "budget" }
-                        Money.budgets.filterKeys { it != "all" }.forEach { (k, limit) ->
-                            Spacer(Modifier.height(12.dp))
-                            BudgetBar(S.categoryName(Category.of(k)), Money.spentIn(ym, k), limit) { budgetKey = k; sheet = "budget" }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text(S.addCategoryBudget, style = MaterialTheme.typography.labelLarge, color = P.accent, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { budgetKey = null; sheet = "budget" }.padding(vertical = 6.dp))
-                    }
-                }
-            }
-            // goals
-            item {
-                Spacer(Modifier.height(20.dp))
-                SectionHeader(S.goals, S.add) { editGoal = null; sheet = "goal" }
-                Panel(padding = if (Money.goals.isEmpty()) 16.dp else 0.dp) {
-                    if (Money.goals.isEmpty()) EmptyRow(Icons.Outlined.Flag, S.goalsEmpty) { editGoal = null; sheet = "goal" }
+                MoneySection(S.goals, S.add) { editGoal = null; sheet = "goal" }
+                Card {
+                    if (Money.goals.isEmpty()) EmptyLine(Icons.Outlined.Flag, S.goalsEmpty) { editGoal = null; sheet = "goal" }
                     Money.goals.forEachIndexed { i, g ->
-                        if (i > 0) Divider(16.dp)
+                        if (i > 0) Divider(14.dp)
                         val k = if (g.target > 0) (g.saved / g.target).toFloat().coerceIn(0f, 1f) else 0f
                         val anim by animateFloatAsState(k, tween(700), label = "goal")
-                        Column(Modifier.fillMaxWidth().clickable { editGoal = g; sheet = "goal" }.padding(16.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable { editGoal = g; sheet = "goal" }.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(g.name, style = MaterialTheme.typography.bodyLarge, color = P.text, modifier = Modifier.weight(1f), maxLines = 1)
-                                Text(digits((k * 100).toInt()) + "%", style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold)
+                                IconTile(Icons.Outlined.Flag, P.accent)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(g.name, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(money(g.saved) + " / " + money(g.target) + (goalHint(g, today)?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(digits((k * 100).toInt()) + "%", style = MaterialTheme.typography.titleSmall, color = P.accent, fontWeight = FontWeight.SemiBold)
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Progress(anim, P.accent)
-                            Spacer(Modifier.height(6.dp))
-                            Text(money(g.saved) + " / " + money(g.target) + (goalHint(g, today)?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = P.muted)
                         }
                     }
                 }
             }
-            // bills
+            // 6 · monthly bills & salary
             item {
-                Spacer(Modifier.height(20.dp))
-                SectionHeader(S.bills, S.add) { editBill = null; sheet = "bill" }
-                Panel(padding = if (Money.bills.isEmpty()) 16.dp else 0.dp) {
-                    if (Money.bills.isEmpty()) EmptyRow(Icons.Outlined.EventRepeat, S.billsEmpty) { editBill = null; sheet = "bill" }
+                MoneySection(S.bills, S.add) { editBill = null; sheet = "bill" }
+                Card {
+                    if (Money.bills.isEmpty()) EmptyLine(Icons.Outlined.EventRepeat, S.billsEmpty) { editBill = null; sheet = "bill" }
                     Money.bills.sortedBy { Money.nextDate(it, today) }.forEachIndexed { i, b ->
-                        if (i > 0) Divider(66.dp)
-                        Row(Modifier.fillMaxWidth().clickable { editBill = b; sheet = "bill" }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (b.income) Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1E9E61).copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Payments, null, tint = Color(0xFF1E9E61), modifier = Modifier.size(20.dp))
-                            } else CategoryBadge(Category.of(b.category))
+                        if (i > 0) Divider(64.dp)
+                        Row(Modifier.fillMaxWidth().clickable { editBill = b; sheet = "bill" }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (b.income) IconTile(Icons.Outlined.Payments, Green) else CategoryBadge(Category.of(b.category))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(b.item, style = MaterialTheme.typography.bodyLarge, color = if (b.active) P.text else P.faint, maxLines = 1)
-                                Text(S.everyMonthOn(b.day) + " · " + S.next + " " + dateShort(Money.nextDate(b, today)), style = MaterialTheme.typography.labelMedium, color = P.muted)
+                                Text(b.item, style = MaterialTheme.typography.bodyLarge, color = if (b.active) P.text else P.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(S.everyMonthOn(b.day) + " · " + S.next + " " + dateShort(Money.nextDate(b, today)), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1)
                             }
-                            Text((if (b.income) "+" else "") + money(b.amount), style = MaterialTheme.typography.bodyLarge, color = if (b.income) Color(0xFF1E9E61) else P.text, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-            // debts
-            item {
-                Spacer(Modifier.height(20.dp))
-                SectionHeader(S.debts, S.add) { editDebt = null; sheet = "debt" }
-                Panel(padding = 0.dp) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp)) {
-                        StatBlock(S.theyOweMe, money(Money.owedToMe()), Modifier.weight(1f), valueColor = Color(0xFF1E9E61))
-                        StatBlock(S.iOwe, money(Money.iOwe()), Modifier.weight(1f), valueColor = P.danger)
-                    }
-                    val open = Money.debts.filter { !it.settled }.sortedBy { it.due.ifBlank { "9999" } }
-                    if (open.isEmpty()) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) { EmptyRow(Icons.Outlined.Handshake, S.debtsEmpty) { editDebt = null; sheet = "debt" } }
-                    open.forEach { d ->
-                        Divider(16.dp)
-                        Row(Modifier.fillMaxWidth().clickable { editDebt = d; sheet = "debt" }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(d.person, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1)
-                                Text(
-                                    (if (d.theyOwe) S.theyOweMe else S.iOwe) + (if (d.due.isNotBlank()) " · " + S.dueOn + " " + runCatching { dateShort(LocalDate.parse(d.due)) }.getOrDefault(d.due) else ""),
-                                    style = MaterialTheme.typography.labelMedium, color = P.muted,
-                                )
-                            }
-                            Text(money(d.amount), style = MaterialTheme.typography.bodyLarge, color = if (d.theyOwe) Color(0xFF1E9E61) else P.danger, fontWeight = FontWeight.SemiBold)
+                            Text((if (b.income) "+" else "") + money(b.amount), style = MaterialTheme.typography.bodyLarge, color = if (b.income) Green else P.text, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -274,6 +246,222 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
         "goal" -> GoalSheet(editGoal, a.toastUndo, onDone = { sheet = null })
         "bill" -> BillSheet(editBill, a.toastUndo, onDone = { sheet = null })
         "debt" -> DebtSheet(editDebt, a.toastUndo, onDone = { sheet = null })
+    }
+}
+
+@Composable
+private fun BalanceCard(income: Double, spent: Double, onIncome: () -> Unit, onWallet: () -> Unit) {
+    val total = Money.totalBalance()
+    Column(
+        Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(28.dp), spotColor = P.hero.copy(alpha = 0.45f)).clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(P.hero, P.heroEnd))).padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(S.totalBalance, style = MaterialTheme.typography.labelLarge, color = P.heroMuted, modifier = Modifier.weight(1f))
+            Text(S.walletCount(Money.wallets.size), style = MaterialTheme.typography.labelMedium, color = P.heroText,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        AnimatedMoney(total, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), P.heroText)
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeroFigure(S.incomeThisMonth, money(income), Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = 0.18f)))
+            HeroFigure(S.spentThisMonth, money(spent), Modifier.weight(1f).padding(start = 10.dp))
+            Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = 0.18f)))
+            HeroFigure(S.savedThisMonth, money(income - spent), Modifier.weight(1f).padding(start = 10.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeroButton(S.addIncome, onIncome)
+            HeroButton(S.addWallet, onWallet)
+        }
+    }
+}
+
+/** Lent & borrowed: two totals side by side, then the people (soonest due first). */
+@Composable
+private fun DebtsCard(today: LocalDate, onOpen: (Debt) -> Unit, onAdd: () -> Unit) {
+    val open = Money.debts.filter { !it.settled }.sortedWith(compareBy({ it.due.ifBlank { "9999" } }, { -it.amount }))
+    var all by remember { mutableStateOf(false) }
+    Card {
+        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DebtTotal(S.theyOweMe, Money.owedToMe(), open.count { it.theyOwe }, Green, Icons.Filled.ArrowDownward, Modifier.weight(1f))
+            DebtTotal(S.iOwe, Money.iOwe(), open.count { !it.theyOwe }, Orange, Icons.Filled.ArrowUpward, Modifier.weight(1f))
+        }
+        if (open.isEmpty()) {
+            Box(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)) { EmptyLine(Icons.Outlined.Handshake, S.debtsEmpty, onAdd) }
+            return@Card
+        }
+        val shown = if (all) open else open.take(4)
+        Column(Modifier.animateContentSize()) {
+            shown.forEach { d ->
+                Divider(64.dp)
+                Row(Modifier.fillMaxWidth().clickable { onOpen(d) }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(personColor(d.person).copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                        Text(d.person.trim().take(1).uppercase(), style = MaterialTheme.typography.titleSmall, color = personColor(d.person), fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(d.person, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (d.theyOwe) S.theyOweMe else S.iOwe, style = MaterialTheme.typography.labelMedium, color = P.muted)
+                            dueLabel(d, today)?.let { (txt, late) ->
+                                Spacer(Modifier.width(6.dp))
+                                Text(txt, style = MaterialTheme.typography.labelSmall, color = if (late) P.danger else P.muted,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background((if (late) P.danger else P.line).copy(alpha = if (late) 0.12f else 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp))
+                            }
+                        }
+                    }
+                    Text(money(d.amount), style = MaterialTheme.typography.titleSmall, color = if (d.theyOwe) Green else Orange, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (open.size > 4) {
+                Divider(0.dp)
+                Text(
+                    if (all) S.showLess else S.showAll(open.size), style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clickable { all = !all }.padding(vertical = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+/** "3 days left" / "today" / "2 days late" for a debt with a due date. */
+private fun dueLabel(d: Debt, today: LocalDate): Pair<String, Boolean>? {
+    val due = runCatching { LocalDate.parse(d.due) }.getOrNull() ?: return null
+    val days = (due.toEpochDay() - today.toEpochDay()).toInt()
+    return when {
+        days < 0 -> S.daysLate(-days) to true
+        days == 0 -> S.dueToday to true
+        days <= 30 -> S.daysLeft(days) to false
+        else -> dateShort(due) to false
+    }
+}
+
+@Composable
+private fun DebtTotal(label: String, amount: Double, people: Int, color: Color, icon: ImageVector, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(color.copy(alpha = 0.09f)).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(24.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = color, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(8.dp))
+        FitText(money(amount), MaterialTheme.typography.titleLarge, P.text, fontWeight = FontWeight.Bold)
+        Text(S.peopleCount(people), style = MaterialTheme.typography.labelMedium, color = P.muted)
+    }
+}
+
+@Composable
+private fun WalletCard(w: Wallet, onClick: () -> Unit) {
+    val c = walletColor(w.kind)
+    val bal = Money.balance(w.id)
+    Column(
+        Modifier.width(150.dp).clip(RoundedCornerShape(22.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Brush.horizontalGradient(listOf(c, c.copy(alpha = 0.35f)))))
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp)) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                Icon(walletIcon(w.kind), null, tint = c, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(Money.walletName(w.id), style = MaterialTheme.typography.labelLarge, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            FitText(money(bal), MaterialTheme.typography.titleMedium, if (bal < -0.005) P.danger else P.text, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Overall budget as a ring with what's left per day; category budgets as slim bars under it. */
+@Composable
+private fun BudgetCard(today: LocalDate, spent: Double, onEdit: (String?) -> Unit) {
+    val ym = YearMonth.from(today)
+    val all = Money.budgets["all"]
+    Card {
+        if (all == null && Money.budgets.isEmpty()) { EmptyLine(Icons.Outlined.Savings, S.budgetEmpty) { onEdit("all") }; return@Card }
+        if (all != null) {
+            val k = if (all > 0) (spent / all).toFloat() else 0f
+            val anim by animateFloatAsState(k.coerceIn(0f, 1f), tween(800), label = "ring")
+            val color = when { k >= 1f -> P.danger; k >= 0.8f -> Color(0xFFE0A100); else -> P.accent }
+            val track = P.line
+            val daysLeft = ym.lengthOfMonth() - today.dayOfMonth + 1
+            Row(Modifier.fillMaxWidth().clickable { onEdit("all") }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.Canvas(Modifier.size(84.dp)) {
+                        val sw = 9.dp.toPx()
+                        val st = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        val inset = sw / 2
+                        val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                        val tl = androidx.compose.ui.geometry.Offset(inset, inset)
+                        drawArc(track, -90f, 360f, false, tl, sz, style = st)
+                        if (anim > 0f) drawArc(color, -90f, 360f * anim, false, tl, sz, style = st)
+                    }
+                    Text(digits((k * 100).toInt().coerceAtMost(999)) + "%", style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(S.allSpending, style = MaterialTheme.typography.labelLarge, color = P.muted)
+                    FitText(if (k >= 1f) S.overBy(money(spent - all)) else S.leftAmount(money(all - spent)), MaterialTheme.typography.titleLarge, if (k >= 1f) P.danger else P.text, fontWeight = FontWeight.Bold)
+                    Text(money(spent) + " / " + money(all), style = MaterialTheme.typography.labelMedium, color = P.muted)
+                    if (k < 1f && daysLeft > 0) Text(S.perDayLeft(money((all - spent) / daysLeft)), style = MaterialTheme.typography.labelMedium, color = P.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+        }
+        val cats = Money.budgets.filterKeys { it != "all" }
+        cats.entries.forEachIndexed { i, (key, limit) ->
+            if (i > 0 || all != null) Divider(14.dp)
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { BudgetBar(S.categoryName(Category.of(key)), Money.spentIn(ym, key), limit) { onEdit(key) } }
+        }
+        Divider(14.dp)
+        Text(S.addCategoryBudget, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().clickable { onEdit(null) }.padding(horizontal = 14.dp, vertical = 12.dp))
+    }
+}
+
+/** White rounded card used by every section on this page. */
+@Composable
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(22.dp)), content = content)
+}
+
+@Composable
+private fun IconTile(icon: ImageVector, color: Color) {
+    Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun MoneySection(title: String, action: String, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(12.dp)).background(P.accentSoft).clickable(onClick = onAction).padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (action == S.add) { Icon(Icons.Filled.Add, null, tint = P.accent, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)) }
+            Text(action, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** A one-line empty state: small icon, hint, tap to add. */
+@Composable
+private fun EmptyLine(icon: ImageVector, text: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = P.accent, modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = P.muted, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -302,26 +490,6 @@ private fun HeroButton(label: String, onClick: () -> Unit) {
         Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White)
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, action: String, onAction: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { SectionLabel(title) }
-        Text(action, style = MaterialTheme.typography.labelLarge, color = P.accent, modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onAction).padding(horizontal = 8.dp, vertical = 4.dp))
-    }
-}
-
-@Composable
-private fun EmptyRow(icon: ImageVector, text: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(P.accentSoft), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = P.accent, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = P.muted, modifier = Modifier.weight(1f))
-        Icon(Icons.Filled.Add, null, tint = P.accent, modifier = Modifier.size(20.dp))
     }
 }
 

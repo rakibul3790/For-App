@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Ledgerly</string>
-    <string name="w_today">Ledgerly · Today</string>
-    <string name="w_voice_name">Ledgerly · Voice</string>
-    <string name="w_month">Ledgerly · This month</string>
-    <string name="w_balance">Ledgerly · Balance</string>
     <string name="w_voice">Voice</string>
     <string name="w_add">Add</string>
+    <string name="w_desc">Resize it: mic → today → month and budget → everything</string>
+    <string name="w_prev_title">Spent today</string>
+    <string name="w_prev_today">$12.40</string>
+    <string name="w_prev_in">↑ $2,400</string>
+    <string name="w_prev_out">↓ $1,385</string>
+    <string name="w_prev_month">This month · $1,385</string>
+    <string name="w_prev_budget">$615 left in the budget</string>
+    <string name="voice_alias" translatable="false">Ledgerly Voice</string>
 </resources>

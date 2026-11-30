@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="w_today">Ledgerly · আজ</string>
-    <string name="w_voice_name">Ledgerly · ভয়েস</string>
-    <string name="w_month">Ledgerly · এ মাস</string>
-    <string name="w_balance">Ledgerly · ব্যালেন্স</string>
     <string name="w_voice">ভয়েস</string>
     <string name="w_add">যোগ</string>
+    <string name="w_desc">বড়-ছোট করুন: মাইক → আজ → মাস ও বাজেট → সবকিছু</string>
+    <string name="w_prev_title">আজকের খরচ</string>
+    <string name="w_prev_today">৳ ৬৪০</string>
+    <string name="w_prev_in">↑ ৳ ৩৫,০০০</string>
+    <string name="w_prev_out">↓ ৳ ১৮,৪৫০</string>
+    <string name="w_prev_month">এ মাস · ৳ ১৮,৪৫০</string>
+    <string name="w_prev_budget">বাজেটে আরও ৳ ৬,৫৫০ বাকি</string>
 </resources>

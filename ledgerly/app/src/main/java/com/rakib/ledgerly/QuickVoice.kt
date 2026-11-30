@@ -56,18 +56,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /** Saving a spoken sentence without the app's screen: debt → income → expenses (+ leftover note) → note. */
 object QuickSave {
     data class Result(val title: String, val sub: String, val undo: () -> Unit)
 
+    fun debt(h: DebtParser.Hit, today: LocalDate): Result {
+        val d = DebtParser.save(h, today)
+        return Result(S.debtAdded, d.person + " · " + (if (d.theyOwe) S.theyOweMe else S.iOwe) + " " + money(d.amount)) { Money.deleteDebt(d.id) }
+    }
+
     fun commit(text: String, today: LocalDate): Result? {
         if (text.isBlank()) return null
-        DebtParser.parse(text)?.let { h ->
-            val d = DebtParser.save(h, today)
-            return Result(S.debtAdded, d.person + " · " + (if (d.theyOwe) S.theyOweMe else S.iOwe) + " " + money(d.amount)) { Money.deleteDebt(d.id) }
-        }
+        DebtParser.parse(text)?.let { return debt(it, today) }
         val v = ExpenseParser.parseVoice(text)
         val wallet = Money.detectWallet(text) ?: ""
         val tag = spokenTag(text)
@@ -106,9 +109,11 @@ class VoiceActivity : ComponentActivity() {
         // the orb rises from the bottom of the home screen, not from where the app's mic last was
         VoiceUi.launchFrom = null
         VoiceUi.micCenter = null
+        // opened by Google Assistant / Bixby ("open Ledgerly Voice"): give the assistant a moment to finish talking and free the mic
+        val fromAssistant = intent?.component?.className?.endsWith("VoiceLauncher") == true
         setContent {
             val dark = when (Prefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-            LedgerlyTheme(dark) { QuickVoiceScreen(onClose = { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }) }
+            LedgerlyTheme(dark) { QuickVoiceScreen(startDelay = if (fromAssistant) 900L else 0L, onClose = { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }) }
         }
     }
 
@@ -119,7 +124,7 @@ class VoiceActivity : ComponentActivity() {
 }
 
 @Composable
-private fun QuickVoiceScreen(onClose: () -> Unit) {
+private fun QuickVoiceScreen(startDelay: Long = 0L, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val today = remember { LocalDate.now() }
     var phase by remember { mutableStateOf(VoicePhase.LISTENING) }
@@ -131,9 +136,15 @@ private fun QuickVoiceScreen(onClose: () -> Unit) {
     var result by remember { mutableStateOf<QuickSave.Result?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<SpeechSession?>(null) }
+    var ask by remember { mutableStateOf<DebtParser.Guess?>(null) }
+    var said by remember { mutableStateOf("") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
+    var started by remember { mutableStateOf(0L) }
+    var retried by remember { mutableStateOf(false) }
     fun begin() {
         if (!SpeechSession.available(ctx)) { message = S.voiceUnavailable; return }
+        started = System.currentTimeMillis()
         val s = SpeechSession(ctx, object : SpeechSession.Listener {
             override fun onText(full: String, partial0: String) { heard = full; partial = partial0 }
             override fun onLevel(l: Float) { level = l }
@@ -141,10 +152,32 @@ private fun QuickVoiceScreen(onClose: () -> Unit) {
             override fun onProblem(code: Int) {}
             override fun onFinished(text: String) {
                 session = null
+                // the mic was still busy (an assistant just spoke): try once more instead of failing
+                if (text.isBlank() && !retried && System.currentTimeMillis() - started < 2500) {
+                    retried = true
+                    scope.launch { delay(700); begin() }
+                    return
+                }
                 open = false
-                val r = QuickSave.commit(text, today)
-                Widget.refresh(ctx)
-                if (r != null) result = r else message = S.nothingHeard
+                said = text
+                val g = if (DebtParser.parse(text) == null) DebtParser.suspect(text) else null
+                if (g == null) {
+                    val r = QuickSave.commit(text, today)
+                    Widget.refresh(ctx)
+                    if (r != null) result = r else message = S.nothingHeard
+                } else if (Prefs.hasKey && isOnline(ctx)) {
+                    // sounds like a debt but the direction is unclear: Gemini first, then ask
+                    scope.launch {
+                        val c = try { kotlinx.coroutines.withTimeout(9000) { Gemini.debtCheck(text) } } catch (_: Exception) { null }
+                        val who = c?.person?.takeIf { it.isNotBlank() && it.length <= 40 } ?: g.person
+                        when {
+                            (c?.kind == "lent" || c?.kind == "borrowed") && who.isNotBlank() -> result = QuickSave.debt(DebtParser.Hit(who, g.amount, g.currency, c.kind == "lent"), today)
+                            c?.kind == "expense" || c?.kind == "income" -> result = QuickSave.commit(text, today) ?: run { message = S.nothingHeard; null }
+                            else -> ask = g.copy(person = who)
+                        }
+                        Widget.refresh(ctx)
+                    }
+                } else ask = g
             }
         })
         session = s
@@ -155,6 +188,7 @@ private fun QuickVoiceScreen(onClose: () -> Unit) {
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) begin() else { message = S.micNeeded } }
     LaunchedEffect(Unit) {
+        if (startDelay > 0) { open = true; delay(startDelay) }
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
@@ -172,6 +206,21 @@ private fun QuickVoiceScreen(onClose: () -> Unit) {
             onDone = { session?.stop() },
             onCancel = { session?.cancel(); onClose() },
         )
+        AnimatedVisibility(
+            ask != null && result == null, modifier = Modifier.align(Alignment.Center),
+            enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 320f), initialScale = 0.8f) + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+        ) {
+            val g = ask
+            if (g != null) Column(Modifier.padding(20.dp).fillMaxWidth().shadow(24.dp, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).background(P.card).padding(20.dp)) {
+                DebtChoice(g, said) { person, theyOwe ->
+                    result = if (theyOwe == null) QuickSave.commit(said, today) else QuickSave.debt(DebtParser.Hit(person, g.amount, g.currency, theyOwe), today)
+                    if (result == null) message = S.nothingHeard
+                    ask = null
+                    Widget.refresh(ctx)
+                }
+            }
+        }
         AnimatedVisibility(
             result != null || message != null, modifier = Modifier.align(Alignment.Center),
             enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 320f), initialScale = 0.6f) + fadeIn(),

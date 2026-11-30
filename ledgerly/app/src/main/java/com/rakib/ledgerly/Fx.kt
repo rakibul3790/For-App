@@ -177,5 +177,5 @@ object Fx {
 /** Formats an amount in a specific currency (its own symbol), e.g. an entry's original amount. */
 fun moneyIn(a: Double, code: String): String {
     val sym = Currencies.byCode(code)?.symbol ?: "$code "
-    return digits(sym + amountText(a))
+    return if (a < -0.005) "−" + digits(sym + amountText(-a)) else digits(sym + amountText(kotlin.math.abs(a)))
 }
