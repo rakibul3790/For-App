@@ -697,7 +697,6 @@ class Strings private constructor(private val lang: String) {
     val autoDeleteDesc = t("শুধু ব্যাকআপ ফাইল মুছবে", "Only backup files are deleted")
     val keepLast = t("শেষ কত দিনের রাখবে", "Keep the last")
     fun keepExample(n: Int) = f("{0}তম দিনে সবচেয়ে পুরনোটা মুছবে", "On day {0} the oldest one is deleted", n + 1)
-    fun daysCount(n: Int) = count(n, "{0} দিন", "1 day", "{0} days")
     val backupSafeNote = t("অ্যাপের ভেতরের হিসাবে কখনো হাত দেবে না। শুধু ব্যাকআপ ফাইল তৈরি আর মোছা হবে।", "Your records inside the app are never touched — only backup files are made and deleted.")
     val lastBackup = t("শেষ ব্যাকআপ", "Last backup")
     val neverBackedUp = t("এখনো কোনো ব্যাকআপ হয়নি", "No backup yet")
