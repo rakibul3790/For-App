@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse App — Animation Studio</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,Arial,sans-serif;background:#111827;color:#fff}
+  header{padding:18px 20px 6px} h1{margin:0;font-size:24px} p{margin:6px 0 0;color:#cbd5e1;font-size:14px}
+  #stage{margin:16px 20px;height:300px;border-radius:20px;background:linear-gradient(180deg,#1e293b,#0f172a);position:relative;overflow:hidden;border:1px solid #334155}
+  #shape{position:absolute;left:50%;top:50%;width:90px;height:90px;margin:-45px 0 0 -45px;background:#f5b301}
+  .circle{border-radius:50%} .square{border-radius:14px}
+  .controls{padding:0 20px 24px;display:grid;gap:12px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  button{border:0;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer;background:#334155;color:#fff}
+  button.on{background:#7c5cff} button.play{background:#f5b301;color:#111827;padding:12px 22px;font-size:16px}
+  label{font-size:14px;color:#cbd5e1} input[type=range]{flex:1;min-width:120px}
+  input[type=color]{width:48px;height:36px;border:0;background:none;padding:0}
+  .scenes button{background:#1e293b;border:1px solid #475569}
+  footer{padding:0 20px 24px;color:#94a3b8;font-size:13px}
+  @keyframes bounce{0%,100%{transform:translateY(-90px)}50%{transform:translateY(90px)}}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  @keyframes pulse{0%,100%{transform:scale(.7)}50%{transform:scale(1.25)}}
+  @keyframes slide{0%,100%{transform:translateX(-110px)}50%{transform:translateX(110px)}}
+  @keyframes fade{0%,100%{opacity:.2}50%{opacity:1}}
+  @keyframes rainbow{0%{filter:hue-rotate(0)}100%{filter:hue-rotate(360deg)}}
+</style>
+</head>
+<body>
+<header><h1>✦ Muse Animation Studio</h1><p>Pick a shape, pick a motion, press Play. Simple and easy.</p></header>
+<div id="stage"><div id="shape" class="circle"></div></div>
+<div class="controls">
+  <div class="row" id="motions">
+    <button data-motion="bounce" class="on">Bounce</button>
+    <button data-motion="spin">Spin</button>
+    <button data-motion="pulse">Pulse</button>
+    <button data-motion="slide">Slide</button>
+    <button data-motion="fade">Fade</button>
+    <button data-motion="rainbow">Rainbow</button>
+  </div>
+  <div class="row" id="shapes">
+    <button data-shape="circle" class="on">● Circle</button>
+    <button data-shape="square">■ Square</button>
+    <button data-shape="star">★ Star</button>
+    <button data-shape="heart">♥ Heart</button>
+  </div>
+  <div class="row"><label>Speed</label><input id="speed" type="range" min="0.5" max="3" step="0.1" value="1"><span id="speedVal">1.0×</span></div>
+  <div class="row"><label>Size</label><input id="size" type="range" min="40" max="160" step="5" value="90"><span id="sizeVal">90</span></div>
+  <div class="row"><label>Colour</label><input id="color" type="color" value="#f5b301"><button class="play" id="playBtn">⏸ Pause</button></div>
+  <div class="row scenes"><label>Ready scenes:</label>
+    <button data-scene="sunrise">🌅 Sunrise</button>
+    <button data-scene="ball">⚽ Bouncing Ball</button>
+    <button data-scene="star">🌟 Dancing Star</button>
+  </div>
+</div>
+<footer>Muse App v1.0 • Works offline • No account needed</footer>
+<script>
+const shape=document.getElementById('shape');
+let motion='bounce', playing=true;
+function apply(){
+  shape.style.animation = playing ? motion+' '+(2/speed.value)+'s ease-in-out infinite' : 'none';
+  if(motion==='rainbow') shape.style.animation = playing ? 'rainbow 2s linear infinite, pulse 2s ease-in-out infinite' : 'none';
+}
+function setMotion(m){motion=m;document.querySelectorAll('#motions button').forEach(b=>b.classList.toggle('on',b.dataset.motion===m));apply();}
+function setShape(s){
+  document.querySelectorAll('#shapes button').forEach(b=>b.classList.toggle('on',b.dataset.shape===s));
+  shape.className=s; shape.style.clipPath='';
+  if(s==='star') shape.style.clipPath='polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)';
+  if(s==='heart') shape.style.clipPath='polygon(50% 90%,100% 60%,90% 20%,70% 5%,50% 20%,30% 5%,10% 20%,0% 60%)';
+  if(s==='circle') shape.style.borderRadius='50%'; else shape.style.borderRadius='14px';
+  apply();
+}
+document.querySelectorAll('#motions button').forEach(b=>b.onclick=()=>setMotion(b.dataset.motion));
+document.querySelectorAll('#shapes button').forEach(b=>b.onclick=()=>setShape(b.dataset.shape));
+document.getElementById('speed').oninput=e=>{document.getElementById('speedVal').textContent=parseFloat(e.target.value).toFixed(1)+'×';apply();};
+document.getElementById('size').oninput=e=>{const v=e.target.value;document.getElementById('sizeVal').textContent=v;shape.style.width=v+'px';shape.style.height=v+'px';shape.style.margin=(-v/2)+'px 0 0 '+(-v/2)+'px';};
+document.getElementById('color').oninput=e=>{shape.style.background=e.target.value;};
+document.getElementById('playBtn').onclick=e=>{playing=!playing;e.target.textContent=playing?'⏸ Pause':'▶ Play';apply();};
+document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=()=>{
+  const s=b.dataset.scene;
+  if(s==='sunrise'){setShape('circle');setMotion('slide');shape.style.background='#ff7a18';document.getElementById('stage').style.background='linear-gradient(180deg,#f97316,#7c2d12)';}
+  if(s==='ball'){setShape('circle');setMotion('bounce');shape.style.background='#22c55e';document.getElementById('stage').style.background='linear-gradient(180deg,#1e293b,#0f172a)';}
+  if(s==='star'){setShape('star');setMotion('spin');shape.style.background='#f5b301';document.getElementById('stage').style.background='linear-gradient(180deg,#312e81,#0f172a)';}
+});
+apply();
+</script>
+</body>
+</html>
