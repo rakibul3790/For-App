@@ -1,0 +1,25 @@
+name: Ledgerly v4 backup APK
+
+# Keeps a copy of the Ledgerly build from before the widgets, charts, tags and challenges update (branch backup/ledgerly-v4).
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ledgerly-v4-backup.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy the current APK into its own release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download ledgerly-latest -p ledgerly.apk
+          mv ledgerly.apk ledgerly-v4-backup.apk
+          gh release delete ledgerly-v4-backup --yes --cleanup-tag || true
+          gh release create ledgerly-v4-backup ledgerly-v4-backup.apk --target backup/ledgerly-v4 --title "Ledgerly v4 (backup)" --notes "Ledgerly as it was on 30 Nov 2026 (afternoon), before the widgets, charts, tags, split-bill and challenges update. Install ledgerly-v4-backup.apk to go back to it. Source: branch backup/ledgerly-v4."
