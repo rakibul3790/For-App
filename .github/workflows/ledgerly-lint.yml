@@ -1,0 +1,30 @@
+name: Ledgerly - lint check
+
+# One-off code check (Android Lint): API-level problems, missing permissions, resource mistakes.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ledgerly-lint.yml']
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: ledgerly
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Lint
+        run: |
+          gradle lintRelease --no-daemon -Pandroid.lint.abortOnError=false || true
+          f=$(ls app/build/reports/lint.txt 2>/dev/null || true)
+          if [ -n "$f" ]; then grep -E "Error|Warning" "$f" | grep -vE "GradleDependency|NewerVersionAvailable|UnusedResources|IconMissingDensityFolder|ObsoleteSdkInt|MonochromeLauncherIcon|AndroidGradlePluginVersion|OldTargetApi" | head -150; grep -E "errors|warnings" "$f" | tail -3; else ls app/build/reports || true; fi
