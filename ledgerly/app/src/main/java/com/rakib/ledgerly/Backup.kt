@@ -113,13 +113,13 @@ object BackupPrefs {
     }
 
     private fun edit(block: SharedPreferences.Editor.() -> Unit) { sp?.edit()?.apply(block)?.apply() }
-    fun setOn(v: Boolean) { on = v; edit { putBoolean("on", v) } }
-    fun setEvery(v: Int) { every = v; edit { putInt("every", v) } }
+    fun updateOn(v: Boolean) { on = v; edit { putBoolean("on", v) } }
+    fun updateEvery(v: Int) { every = v; edit { putInt("every", v) } }
     fun setFolder(uri: String) { folderUri = uri; folderOn = uri.isNotBlank(); edit { putString("folderUri", uri); putBoolean("folderOn", folderOn) } }
-    fun setFolderOn(v: Boolean) { folderOn = v; edit { putBoolean("folderOn", v) } }
+    fun updateFolderOn(v: Boolean) { folderOn = v; edit { putBoolean("folderOn", v) } }
     fun setDrive(on: Boolean, email: String) { driveOn = on; driveEmail = email; edit { putBoolean("driveOn", on); putString("driveEmail", email) } }
-    fun setAutoDelete(v: Boolean) { autoDelete = v; edit { putBoolean("autoDelete", v) } }
-    fun setKeepDays(v: Int) { keepDays = v.coerceIn(1, 365); edit { putInt("keepDays", keepDays) } }
+    fun updateAutoDelete(v: Boolean) { autoDelete = v; edit { putBoolean("autoDelete", v) } }
+    fun updateKeepDays(v: Int) { keepDays = v.coerceIn(1, 365); edit { putInt("keepDays", keepDays) } }
     fun setResult(at: Long, phone: String, drive: String, kept: Int) {
         last = at; lastPhone = phone; lastDrive = drive; count = kept
         edit { putLong("last", at); putString("lastPhone", phone); putString("lastDrive", drive); putInt("count", kept) }
@@ -350,7 +350,7 @@ fun BackupScreen(a: Actions) {
         SubTopBar(S.autoBackup, a.back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
             Spacer(Modifier.height(8.dp))
-            BCard { BSwitchRow(S.autoBackup, S.autoBackupDesc, BackupPrefs.on) { BackupPrefs.setOn(it); reschedule() } }
+            BCard { BSwitchRow(S.autoBackup, S.autoBackupDesc, BackupPrefs.on) { BackupPrefs.updateOn(it); reschedule() } }
 
             BLabel(S.backupEvery)
             BCard {
@@ -359,7 +359,7 @@ fun BackupScreen(a: Actions) {
                         val sel = BackupPrefs.every == d
                         Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (sel) P.onAccent else P.muted,
                             modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) P.accent else P.line.copy(alpha = 0.6f))
-                                .clickable { BackupPrefs.setEvery(d); reschedule() }.padding(horizontal = 14.dp, vertical = 9.dp))
+                                .clickable { BackupPrefs.updateEvery(d); reschedule() }.padding(horizontal = 14.dp, vertical = 9.dp))
                     }
                 }
             }
@@ -374,7 +374,7 @@ fun BackupScreen(a: Actions) {
                     if (folderName.isBlank()) S.pickFolder else "$folderName / ${Backup.FOLDER} · ${S.change}",
                     checked = BackupPrefs.folderOn,
                     onClick = { AppLock.external = true; pickFolder.launch(null) },
-                    onToggle = { if (it && BackupPrefs.folderUri.isBlank()) { AppLock.external = true; pickFolder.launch(null) } else { BackupPrefs.setFolderOn(it); reschedule() } },
+                    onToggle = { if (it && BackupPrefs.folderUri.isBlank()) { AppLock.external = true; pickFolder.launch(null) } else { BackupPrefs.updateFolderOn(it); reschedule() } },
                 )
                 Divider(16.dp)
                 BDestRow(
@@ -393,14 +393,14 @@ fun BackupScreen(a: Actions) {
 
             BLabel(S.oldBackups)
             BCard {
-                BSwitchRow(S.autoDeleteOld, S.autoDeleteDesc, BackupPrefs.autoDelete) { BackupPrefs.setAutoDelete(it) }
+                BSwitchRow(S.autoDeleteOld, S.autoDeleteDesc, BackupPrefs.autoDelete) { BackupPrefs.updateAutoDelete(it) }
                 Divider(16.dp)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(S.keepLast, style = MaterialTheme.typography.bodyLarge, color = if (BackupPrefs.autoDelete) P.text else P.faint)
                         Text(S.keepExample(BackupPrefs.keepDays), style = MaterialTheme.typography.bodySmall, color = P.muted)
                     }
-                    Stepper(BackupPrefs.keepDays, enabled = BackupPrefs.autoDelete) { BackupPrefs.setKeepDays(it) }
+                    Stepper(BackupPrefs.keepDays, enabled = BackupPrefs.autoDelete) { BackupPrefs.updateKeepDays(it) }
                 }
             }
 
