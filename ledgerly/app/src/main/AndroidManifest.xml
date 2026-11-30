@@ -15,6 +15,10 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- To open Bixby / Google / Gemini from the voice-assistant guide. -->
+        <package android:name="com.samsung.android.bixby.agent" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.google.android.apps.bard" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
@@ -117,29 +121,11 @@
             </intent-filter>
         </receiver>
 
-        <receiver android:name=".LedgerlyWidget" android:exported="false" android:label="@string/w_today">
+        <receiver android:name=".LedgerlyWidget" android:exported="false" android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
-        </receiver>
-        <receiver android:name=".VoiceWidget" android:exported="false" android:label="@string/w_voice_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_voice_info" />
-        </receiver>
-        <receiver android:name=".MonthWidget" android:exported="false" android:label="@string/w_month">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_month_info" />
-        </receiver>
-        <receiver android:name=".BalanceWidget" android:exported="false" android:label="@string/w_balance">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_balance_info" />
         </receiver>
 
         <activity
@@ -149,6 +135,23 @@
             android:excludeFromRecents="true"
             android:taskAffinity="com.rakib.ledgerly.quickvoice"
             android:launchMode="singleTask" />
+        <!--
+          "Ledgerly Voice" in the app drawer opens quick voice directly, so a voice assistant can open it by name:
+          "Hey Google, open Ledgerly Voice" / "Hi Bixby, open Ledgerly Voice", or a Bixby quick command / Google routine.
+        -->
+        <activity-alias
+            android:name=".VoiceLauncher"
+            android:targetActivity=".VoiceActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_voice"
+            android:roundIcon="@mipmap/ic_voice"
+            android:label="@string/voice_alias">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

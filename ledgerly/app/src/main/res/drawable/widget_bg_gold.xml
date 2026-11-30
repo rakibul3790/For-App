@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget card for the "gold" theme: diagonal gradient plus a soft accent glow in the corner. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:startColor="#FF1F3A6E" android:endColor="#FF0F1F45" android:angle="315" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:gradientRadius="220dp" android:centerX="1.0" android:centerY="1.0"
+                android:startColor="#55D9A441" android:endColor="#00D9A441" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:gradientRadius="160dp" android:centerX="0.0" android:centerY="0.0"
+                android:startColor="#22FFFFFF" android:endColor="#00FFFFFF" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+</layer-list>

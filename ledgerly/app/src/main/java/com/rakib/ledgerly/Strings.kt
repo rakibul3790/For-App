@@ -29,7 +29,8 @@ fun amountText(a: Double): String =
     if (kotlin.math.abs(a) >= 10_000) DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(a)
     else moneyFormat.format(a)
 
-fun money(a: Double): String = digits(Prefs.currency + amountText(a))
+/** Negative amounts read "−৳500", not "৳-500". */
+fun money(a: Double): String = if (a < -0.005) "−" + digits(Prefs.currency + amountText(-a)) else digits(Prefs.currency + amountText(kotlin.math.abs(a)))
 
 /** Number for an input field (no grouping, no currency, always Latin digits). */
 fun plainAmount(a: Double): String = java.math.BigDecimal.valueOf(a).stripTrailingZeros().toPlainString()
@@ -565,7 +566,7 @@ class Strings private constructor(private val lang: String) {
     val walletMobile = t("মোবাইল ব্যাংকিং", "Mobile banking")
     val walletName = t("ওয়ালেটের নাম", "Wallet name")
     val wallets = t("ওয়ালেট", "Wallets")
-    val widgetTip = t("হোম স্ক্রিনে চেপে ধরে Widgets থেকে Ledgerly উইজেট যোগ করুন — অ্যাপ না খুলেই ভয়েসে খরচ যোগ করা যাবে", "Long-press your home screen → Widgets → Ledgerly to add expenses by voice without opening the app")
+    val widgetTip = t("হোম স্ক্রিনে চেপে ধরে Widgets → Ledgerly যোগ করুন। বড়-ছোট করলে উইজেট নিজে থেকেই বদলায় — ছোট হলে শুধু মাইক, বড় হলে মাস, বাজেট আর সাম্প্রতিক খরচ।", "Long-press your home screen → Widgets → Ledgerly. Resize it and it changes by itself: just a mic when small; month, budget and recent spending when big.")
     val budgetTitle = t("বাজেট সতর্কতা", "Budget alert")
     fun billsPosted(names: String) = f("মাসিক যোগ হয়েছে: {0}", "Added this month: {0}", names)
     fun budgetLeftOf(left: String, limit: String) = f("{0} বাকি, বাজেট {1}", "{0} left of {1}", left, limit)
@@ -648,7 +649,7 @@ class Strings private constructor(private val lang: String) {
     val tour4Title = t("টাকার পুরো হিসাব", "Your whole money picture")
     val tour4Text = t("কার্ডের নিচের বোতামগুলো পাশে টানলে আরও আছে — ওয়ালেট, দেনা-পাওনা, বিল ভাগ, ক্যালেন্ডার, চার্ট আর চ্যালেঞ্জ।", "Swipe the buttons under the card for more — wallets, lent & borrowed, split bill, calendar, charts and challenges.")
     val tour5Title = t("হোম স্ক্রিন থেকেই", "Right from your home screen")
-    val tour5Text = t("৪ রকম উইজেট আছে। উইজেটের মাইক চাপলে অ্যাপ না খুলেই খরচ বলা যায়। অ্যাপ আইকন চেপে ধরলেও শর্টকাট পাবেন।", "There are 4 widget styles. Tap a widget's mic to add by voice without opening the app. Long-press the app icon for shortcuts too.")
+    val tour5Text = t("Ledgerly উইজেট বড়-ছোট করলে নিজে থেকেই বদলায়। উইজেটের মাইক চাপলে অ্যাপ না খুলেই খরচ বলা যায়। অ্যাপ আইকন চেপে ধরলেও শর্টকাট পাবেন।", "The Ledgerly widget changes as you resize it. Tap its mic to add by voice without opening the app. Long-press the app icon for shortcuts too.")
     val whereMoneyWent = t("টাকা কোথায় গেল", "Where the money went")
     fun bestStreak(n: Int) = f("সেরা: {0} দিন", "Best: {0} days", n)
     fun chCategoryTitle(cat: String, amount: String, days: Int) = f("{0}-এ {2} দিনে {1}-এর কম", "{0} under {1} in {2} days", cat, amount, days)
@@ -671,6 +672,44 @@ class Strings private constructor(private val lang: String) {
     val debtAsExpense = t("এটা খরচ", "It's spending")
     val debtAsExpenseSub = t("সাধারণ খরচ হিসেবে রাখো", "Save it as a normal expense")
     val debtChecking = t("বুঝে নিচ্ছি…", "Working it out…")
+    val widgetRecent = t("সাম্প্রতিক", "Recent")
+    val widgetNothingYet = t("আজ এখনো কিছু লেখা হয়নি", "Nothing logged yet")
+    // ---- v6: Google Assistant & Bixby ----
+    val vaRow = t("Google ও Bixby দিয়ে ভয়েস", "Voice with Google & Bixby")
+    val vaRowDesc = t("“Hey Google” বা “Hi Bixby” বলে সরাসরি হিসাব যোগ করুন", "Say “Hey Google” or “Hi Bixby” to add straight away")
+    val vaTitle = t("Google ও Bixby দিয়ে খুলুন", "Open with Google or Bixby")
+    val vaIntro = t("অ্যাপ ড্রয়ারে “Ledgerly Voice” নামে একটা আইকন আছে। ফোনের ভয়েস অ্যাসিস্ট্যান্টকে এই নামে খুলতে বললে সরাসরি ভয়েস প্যানেল চালু হয় — তারপর শুধু হিসাবটা বলুন, যেমন “চা ২০ টাকা”।", "There's a “Ledgerly Voice” icon in your app drawer. Ask your phone's assistant to open it by name and the voice panel starts right away — then just say the entry, like “coffee 3 dollars”.")
+    val vaSay = t("বলুন", "Say")
+    val vaGoogleShorter = t("আরও ছোট কমান্ড চাইলে (Routine)", "Want a shorter command? (Routine)")
+    val vaGoogleSteps = listOf(
+        t("Google অ্যাপ → প্রোফাইল ছবি → Settings → Google Assistant → Routines → New", "Google app → profile picture → Settings → Google Assistant → Routines → New"),
+        t("“When I say”-তে লিখুন, যেমন “Add expense”", "Under “When I say”, type something like “Add expense”"),
+        t("Action-এ “Open Ledgerly Voice” লিখে সেভ করুন। এরপর বলুন “Hey Google, add expense”", "As the action, type “Open Ledgerly Voice” and save. Then say “Hey Google, add expense”"),
+    )
+    val vaBixbyShorter = t("আরও ছোট কমান্ড চাইলে (Quick command)", "Want a shorter command? (Quick command)")
+    val vaBixbySteps = listOf(
+        t("Bixby অ্যাপ খুলুন → মেনু (☰) → Quick commands → +", "Open the Bixby app → menu (☰) → Quick commands → +"),
+        t("কমান্ড লিখুন, যেমন “Hisab” — Bixby বাংলা বোঝে না, তাই ইংরেজি অক্ষরে লিখুন", "Type a command like “Hisab” — use a word Bixby's language understands"),
+        t("Add action → Apps → Open app → Ledgerly Voice → Save। এরপর বলুন “Hi Bixby, Hisab”", "Add action → Apps → Open app → Ledgerly Voice → Save. Then say “Hi Bixby, Hisab”"),
+    )
+    val vaOpenGoogle = t("Google খুলুন", "Open Google")
+    val vaOpenBixby = t("Bixby খুলুন", "Open Bixby")
+    val vaNotes = t("ফোন লক থাকলে Google বা Bixby আগে আনলক চাইতে পারে। প্রথমবার মাইকের অনুমতি দিতে হবে। খোলার পর এক মুহূর্ত অপেক্ষা করে তারপর বলুন।", "If the phone is locked, Google or Bixby may ask you to unlock first. Allow the mic the first time. After it opens, wait a moment, then speak.")
+    val vaShowIcon = t("অ্যাপ ড্রয়ারে “Ledgerly Voice” আইকন", "“Ledgerly Voice” icon in the app drawer")
+    val vaShowIconDesc = t("বন্ধ করলে Google/Bixby এই নামে খুলতে পারবে না", "Turn off and Google/Bixby can't open it by name")
+    val vaTry = t("এখন চালিয়ে দেখুন", "Try it now")
+
+    // ---- v6: Money page ----
+    val setIt = t("ঠিক করুন", "Set it")
+    val incomeEmpty = t("এ মাসে এখনো কোনো আয় লেখা হয়নি", "No income logged this month")
+    val dueToday = t("আজ দেওয়ার দিন", "Due today")
+    val showLess = t("কম দেখাও", "Show less")
+    fun openingHint(wallet: String) = f("{0} মাইনাসে — শুরুর ব্যালেন্স দেওয়া নেই বলে এমন দেখাচ্ছে", "{0} is below zero because its starting balance isn't set", wallet)
+    fun walletCount(n: Int) = count(n, "{0}টি ওয়ালেট", "1 wallet", "{0} wallets")
+    fun peopleCount(n: Int) = count(n, "{0} জন", "1 person", "{0} people")
+    fun daysLate(n: Int) = count(n, "{0} দিন পেরিয়েছে", "1 day late", "{0} days late")
+    fun showAll(n: Int) = f("সব দেখাও ({0})", "Show all ({0})", n)
+    fun perDayLeft(x: String) = f("দিনে প্রায় {0} খরচ করা যাবে", "About {0} a day to spend", x)
     fun debtTheyPay(name: String) = f("{0} আমাকে টাকাটা দেবে", "{0} will pay me", name)
     fun debtIPay(name: String) = f("আমি {0}-কে টাকাটা দেব", "I'll pay {0}", name)
 

@@ -145,6 +145,7 @@ fun SettingsScreen(a: Actions) {
     val scope = rememberCoroutineScope()
     var showVoiceLang by remember { mutableStateOf(false) }
     var showOffline by remember { mutableStateOf(false) }
+    var showAssistants by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var confirmRemoveKey by remember { mutableStateOf(false) }
@@ -282,6 +283,17 @@ fun SettingsScreen(a: Actions) {
                         Text(S.offlineVoiceDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
                     }
                     Icon(Icons.Outlined.Download, null, tint = P.accent, modifier = Modifier.padding(start = 8.dp).size(22.dp))
+                }
+                Divider(16.dp)
+                Row(
+                    Modifier.fillMaxWidth().clickable { showAssistants = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(S.vaRow, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                        Text(S.vaRowDesc, style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                    }
+                    Icon(Icons.Filled.Mic, null, tint = P.accent, modifier = Modifier.padding(start = 8.dp).size(22.dp))
                 }
                 Divider(16.dp)
                 SwitchRow(S.autoConfirm, S.autoConfirmDesc, Prefs.autoConfirm) { Prefs.updateAutoConfirm(it) }
@@ -506,6 +518,7 @@ fun SettingsScreen(a: Actions) {
     if (showCurrency) CurrencyPickerSheet(onDismiss = { showCurrency = false })
 
     if (showOffline) OfflineVoiceSheet(onDismiss = { showOffline = false })
+    if (showAssistants) VoiceAssistantsSheet(onDismiss = { showAssistants = false })
     if (confirmRemoveKey) {
         ConfirmDialog(S.removeKey, S.smartVoiceNeedsKey, S.removeKey, onConfirm = { Prefs.updateKey(""); ChatState.clearAll() }, onDismiss = { confirmRemoveKey = false })
     }

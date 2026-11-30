@@ -109,9 +109,11 @@ class VoiceActivity : ComponentActivity() {
         // the orb rises from the bottom of the home screen, not from where the app's mic last was
         VoiceUi.launchFrom = null
         VoiceUi.micCenter = null
+        // opened by Google Assistant / Bixby ("open Ledgerly Voice"): give the assistant a moment to finish talking and free the mic
+        val fromAssistant = intent?.component?.className?.endsWith("VoiceLauncher") == true
         setContent {
             val dark = when (Prefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-            LedgerlyTheme(dark) { QuickVoiceScreen(onClose = { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }) }
+            LedgerlyTheme(dark) { QuickVoiceScreen(startDelay = if (fromAssistant) 900L else 0L, onClose = { finish(); @Suppress("DEPRECATION") overridePendingTransition(0, 0) }) }
         }
     }
 
@@ -122,7 +124,7 @@ class VoiceActivity : ComponentActivity() {
 }
 
 @Composable
-private fun QuickVoiceScreen(onClose: () -> Unit) {
+private fun QuickVoiceScreen(startDelay: Long = 0L, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val today = remember { LocalDate.now() }
     var phase by remember { mutableStateOf(VoicePhase.LISTENING) }
@@ -138,8 +140,11 @@ private fun QuickVoiceScreen(onClose: () -> Unit) {
     var said by remember { mutableStateOf("") }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
+    var started by remember { mutableStateOf(0L) }
+    var retried by remember { mutableStateOf(false) }
     fun begin() {
         if (!SpeechSession.available(ctx)) { message = S.voiceUnavailable; return }
+        started = System.currentTimeMillis()
         val s = SpeechSession(ctx, object : SpeechSession.Listener {
             override fun onText(full: String, partial0: String) { heard = full; partial = partial0 }
             override fun onLevel(l: Float) { level = l }
@@ -147,6 +152,12 @@ private fun QuickVoiceScreen(onClose: () -> Unit) {
             override fun onProblem(code: Int) {}
             override fun onFinished(text: String) {
                 session = null
+                // the mic was still busy (an assistant just spoke): try once more instead of failing
+                if (text.isBlank() && !retried && System.currentTimeMillis() - started < 2500) {
+                    retried = true
+                    scope.launch { delay(700); begin() }
+                    return
+                }
                 open = false
                 said = text
                 val g = if (DebtParser.parse(text) == null) DebtParser.suspect(text) else null
@@ -177,6 +188,7 @@ private fun QuickVoiceScreen(onClose: () -> Unit) {
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) begin() else { message = S.micNeeded } }
     LaunchedEffect(Unit) {
+        if (startDelay > 0) { open = true; delay(startDelay) }
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
