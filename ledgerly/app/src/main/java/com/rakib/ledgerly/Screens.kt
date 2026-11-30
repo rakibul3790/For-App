@@ -303,7 +303,7 @@ fun EntryBar(onSend: (String) -> Unit, onMic: () -> Unit, onPlus: () -> Unit, co
                             VoiceDrag.hover = null
                             VoiceDrag.pos = center
                             VoiceDrag.active = true
-                            val slop = 10.dp.toPx()
+                            val slop = 18.dp.toPx()
                             var dropped = false
                             try {
                                 while (true) {
