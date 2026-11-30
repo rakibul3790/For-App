@@ -21,26 +21,6 @@ object DebtParser {
     data class Guess(val person: String, val amount: Double, val currency: String?)
 
     // ---- Bangla word groups (after [norm]) ----
-<<<<<<< Updated upstream
-    private val loan = setOf("ধার", "লোন", "হাওলাত", "কর্জ", "কর্য", "ঋণ", "ধারে", "লোনে", "ধার্য")
-    private val owedWord = setOf("পাওনা", "পাওনাদার")
-    private val debtWord = setOf("দেনা", "ঋণী", "দেনাদার")
-    private val get1 = setOf("পাই", "পাব", "পাবো", "পামু", "পাইবো", "পাইব", "পাইমু")
-    private val get3 = setOf("পায়", "পাবে", "পাবেন", "পান", "পাইবে", "পাইবো না", "পাবা", "পাইবা", "পাইতো")
-    private val give1Future = setOf("দেব", "দেবো", "দিব", "দিবো", "দিমু", "দিবনে", "দিবোনে")
-    private val give3Future = setOf("দেবে", "দিবে", "দিবেন", "দেবেন", "দিবা", "দিবি", "দেবার", "দিবেনে")
-    private val give1Past = setOf("দিলাম", "দিয়েছি", "দিছি", "দিসি", "দিয়েছিলাম", "দিছিলাম", "দিলুম")
-    private val take1Past = setOf("নিলাম", "নিয়েছি", "নিছি", "নিসি", "নিয়েছিলাম", "নিছিলাম", "নিলুম")
-    private val give3Past = setOf("দিল", "দিলো", "দিয়েছে", "দিছে", "দিসে", "দিলেন", "দিয়েছেন", "দিছেন")
-    private val take3Past = setOf("নিল", "নিলো", "নিয়েছে", "নিছে", "নিসে", "নিলেন", "নিয়েছেন", "নিছেন")
-    private val giveMustPhrases = listOf("দিতে হবে", "দিতে হইবো", "দিতে হইবে", "দেওয়া লাগবে", "দেয়া লাগবে", "দিতে লাগবে", "শোধ করতে হবে", "ফেরত দিতে হবে", "দিয়ে দিতে হবে")
-    private val giveTheyPhrases = listOf("দেওয়ার কথা", "দেয়ার কথা", "দেবার কথা", "ফেরত দেবে", "ফেরত দিবে", "শোধ করবে", "শোধ দিবে", "শোধ দেবে")
-    private val meTo = setOf("আমাকে", "আমায়", "আমারে", "মোরে", "আমাক")
-    private val meFrom = listOf("আমার কাছে", "আমার থেকে", "আমার কাছ থেকে", "আমার কাছথেকে", "আমার থিকা", "আমার কাছ থিকা", "আমার নিকট")
-    private val atPerson = listOf("কাছ থেকে", "কাছে", "থেকে", "থিকা", "নিকট")
-
-    private val skip = setOf(
-=======
     private val loan = nset("ধার", "লোন", "হাওলাত", "কর্জ", "কর্য", "ঋণ", "ধারে", "লোনে", "ধার্য")
     private val owedWord = nset("পাওনা", "পাওনাদার")
     private val debtWord = nset("দেনা", "ঋণী", "দেনাদার")
@@ -59,18 +39,11 @@ object DebtParser {
     private val atPerson = nlist("কাছ থেকে", "কাছে", "থেকে", "থিকা", "নিকট")
 
     private val skip = nset(
->>>>>>> Stashed changes
         "আমি", "আমার", "আমাকে", "আমায়", "আমারে", "মোর", "মুই", "টাকা", "টাকার", "টাকাটা", "টাকাও", "ডলার", "রুপি", "আজ", "কাল", "গতকাল", "আগামীকাল",
         "এর", "কাছে", "থেকে", "কাছ", "থিকা", "নিকট", "আছে", "ছিল", "হবে", "দিতে", "নিতে", "ফেরত", "শোধ", "কথা", "লাগবে", "করতে", "করবে", "মোট", "আরো", "আরও", "আর", "ও", "এবং",
         "i", "me", "my", "taka", "tk", "the", "a", "an", "to", "from", "today", "yesterday", "tomorrow", "dollars", "dollar", "rupees", "rs", "bucks", "back", "him", "her", "them",
     ) + loan + owedWord + debtWord + get1 + get3 + give1Future + give3Future + give1Past + take1Past + give3Past + take3Past
 
-<<<<<<< Updated upstream
-    /** One spelling for nukta letters and no stray marks, so "পায়" from any keyboard/recogniser matches. */
-    private fun norm(s: String) = s.replace("য়", "য়").replace("ড়", "ড়").replace("ঢ়", "ঢ়").replace("‌", "").replace("‍", "")
-
-    private fun words(s: String) = s.split(Regex("[\\s,.;:!?।\"'()]+")).filter { it.isNotBlank() }
-=======
     private fun nset(vararg w: String) = w.map { norm(it) }.toSet()
     private fun nlist(vararg w: String) = w.map { norm(it) }
     private val honor = nset("ভাই", "ভাইয়া", "ভাইজান", "আপা", "আপু", "ভাবি", "ভাবী", "মামা", "মামি", "চাচা", "চাচি", "কাকা", "কাকি", "খালা", "খালু", "ফুপু", "ফুফু", "দাদা", "দাদি", "দিদি", "বৌদি", "সাহেব", "স্যার", "ম্যাডাম", "বস", "মিয়া", "দা", "দি")
@@ -79,16 +52,11 @@ object DebtParser {
     private fun norm(s: String) = s.replace("য়", "য়").replace("ড়", "ড়").replace("ঢ়", "ঢ়").replace("‌", "").replace("‍", "")
 
     private fun words(s: String) = norm(s).split(Regex("[\\s,.;:!?।\"'()]+")).filter { it.isNotBlank() }
->>>>>>> Stashed changes
 
     /** "রহিমের" → "রহিম", "রাজুর" → "রাজু", "রহিমকে" → "রহিম", "ভাইয়ের" → "ভাই". */
     private fun stem(w: String): String {
         var x = w.trim()
-<<<<<<< Updated upstream
-        if (x.endsWith("য়ের") && x.length > 4) return x.dropLast(3)
-=======
         if (x.endsWith("\u09DFের") && x.length > 4) return x.dropLast(3)
->>>>>>> Stashed changes
         for (suf in listOf("দের", "এর", "ের")) if (x.length > suf.length + 1 && x.endsWith(suf)) return x.dropLast(suf.length)
         for (suf in listOf("কে", "রে")) if (x.endsWith(suf) && x.length > 3) return x.dropLast(2)
         if (x.endsWith("র") && x.length > 2 && x[x.length - 2] in "ািীুূোৌৈে") x = x.dropLast(1)
@@ -99,11 +67,6 @@ object DebtParser {
     private fun isNumberish(w: String) = w.any { it.isDigit() || it in "০১২৩৪৫৬৭৮৯" } || ExpenseParser.parse(w).isNotEmpty()
     private fun candidate(w: String) = w.lowercase() !in skip && !isNumberish(w) && w.length > 1 && !w.startsWith("#")
 
-<<<<<<< Updated upstream
-    /** Best guess at the person: a case-marked word first (রহিমকে/রহিমের), else the first plain name-like word. */
-    private fun person(ws: List<String>, prefer: (String) -> Boolean = ::marked): String {
-        ws.firstOrNull { prefer(it) && candidate(it) }?.let { return stem(it) }
-=======
     /** The word at [i] without its ending, keeping a name before ভাই/আপা/মামা… ("করিম ভাইকে" → "করিম ভাই"). */
     private fun nameAt(ws: List<String>, i: Int): String {
         val base = stem(ws[i])
@@ -113,7 +76,6 @@ object DebtParser {
     /** Best guess at the person: a case-marked word first (রহিমকে/রহিমের), else the first plain name-like word. */
     private fun person(ws: List<String>, prefer: (String) -> Boolean = ::marked): String {
         ws.indexOfFirst { prefer(it) && candidate(it) }.takeIf { it >= 0 }?.let { return nameAt(ws, it) }
->>>>>>> Stashed changes
         val plain = ws.filter { candidate(it) }
         return plain.take(2).joinToString(" ") { stem(it) }.trim()
     }
@@ -171,13 +133,8 @@ object DebtParser {
         }
         // "রহিমকে ৫০০ ফেরত দিতে হবে" → I owe
         if (hasPhrase(t, giveMustPhrases)) {
-<<<<<<< Updated upstream
-            val target = ws.firstOrNull { toMarked(it) && candidate(it) }
-            if (target != null) return stem(target) to false
-=======
             val target = ws.indexOfFirst { toMarked(it) && candidate(it) }
             if (target >= 0) return nameAt(ws, target) to false
->>>>>>> Stashed changes
             if (!toMe) person(ws).takeIf { it.isNotBlank() }?.let { return it to false }
         }
         // "রহিম আমাকে ৫০০ দেবে", "রহিম ৫০০ ফেরত দেবে" → they owe me
@@ -194,13 +151,8 @@ object DebtParser {
         if (has(ws, get1) && (atSomeone || ws.any { marked(it) })) return person(ws) to true
         // "রহিমকে ৫০০ দেব" → I owe (needs someone marked with -কে)
         if (has(ws, give1Future)) {
-<<<<<<< Updated upstream
-            val target = ws.firstOrNull { toMarked(it) && candidate(it) }
-            if (target != null) return stem(target) to false
-=======
             val target = ws.indexOfFirst { toMarked(it) && candidate(it) }
             if (target >= 0) return nameAt(ws, target) to false
->>>>>>> Stashed changes
         }
         return null
     }
