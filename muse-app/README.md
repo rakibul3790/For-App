@@ -1,4 +1,9 @@
-# Muse Agent — Autonomous Agent (Interface v1)
+# Muse Agent — Autonomous Agent (Interface v1.1)
+
+Liquid-glass redesign, clean card home, outline SVG navigation, animations.
+Fixed in v1.1: MainActivity now hands every http(s) link and window.open()
+to the phone browser via Intent, so Connect actually opens the official
+sign-in page instead of failing inside the WebView.
 
 Mobile-first autonomous agent app, in the style of Manus and OpenClaw:
 plan first, show steps and tools, act only after approval, then report back.
