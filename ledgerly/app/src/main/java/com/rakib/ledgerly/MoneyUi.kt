@@ -347,28 +347,27 @@ private fun BudgetBar(label: String, spent: Double, limit: Double, onClick: () -
 
 /* ---------------------------------------------------------------- sheets */
 
+/** Sheet with the actions in its header, so Save is always in view however long the form is. */
 @Composable
 private fun FormSheet(title: String, onDismiss: () -> Unit, onSave: () -> Unit, canSave: Boolean, onDelete: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     AppSheet(onDismiss = onDismiss) { ctl ->
-        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = P.text)
-            Spacer(Modifier.height(14.dp))
-            content()
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (onDelete != null) {
-                    Box(
-                        Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(P.danger.copy(alpha = 0.1f)).clickable { onDelete(); ctl.close() },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Outlined.DeleteOutline, contentDescription = S.delete, tint = P.danger) }
-                }
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = P.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (onDelete != null) {
                 Box(
-                    Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(16.dp)).background(if (canSave) P.accent else P.line)
-                        .clickable(enabled = canSave) { onSave(); ctl.close() },
+                    Modifier.padding(end = 8.dp).size(44.dp).clip(RoundedCornerShape(14.dp)).background(P.danger.copy(alpha = 0.1f)).clickable { onDelete(); ctl.close() },
                     contentAlignment = Alignment.Center,
-                ) { Text(S.save, style = MaterialTheme.typography.labelLarge, color = P.onAccent, fontWeight = FontWeight.Bold) }
+                ) { Icon(Icons.Outlined.DeleteOutline, contentDescription = S.delete, tint = P.danger) }
             }
-            Spacer(Modifier.height(20.dp))
+            Box(
+                Modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (canSave) P.accent else P.line)
+                    .clickable(enabled = canSave) { onSave(); ctl.close() }.padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(S.save, style = MaterialTheme.typography.labelLarge, color = P.onAccent, fontWeight = FontWeight.Bold) }
+        }
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp)) {
+            content()
+            Spacer(Modifier.height(240.dp))   // room to scroll the last field above the keyboard / fold
         }
     }
 }

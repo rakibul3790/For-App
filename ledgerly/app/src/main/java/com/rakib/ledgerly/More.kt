@@ -152,7 +152,7 @@ fun SettingsScreen(a: Actions) {
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) try {
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(("﻿" + Store.toCsv()).toByteArray(Charsets.UTF_8)) }
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(("\uFEFF" + Store.toCsv()).toByteArray(Charsets.UTF_8)) }
             a.toast(S.exported(Store.expenses.size))
         } catch (_: Exception) { a.toast(S.failed) }
     }

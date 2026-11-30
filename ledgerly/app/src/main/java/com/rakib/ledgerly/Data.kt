@@ -296,7 +296,7 @@ object Store {
 
     /** Returns how many new entries were added. Entries already present (same id) are skipped. */
     fun importCsv(text: String): Int {
-        val rows = parseCsvRows(text.removePrefix("﻿"))
+        val rows = parseCsvRows(text.removePrefix("\uFEFF"))
         if (rows.isEmpty()) return 0
         val existing = expenses.map { it.id }.toHashSet()
         val added = ArrayList<Expense>()

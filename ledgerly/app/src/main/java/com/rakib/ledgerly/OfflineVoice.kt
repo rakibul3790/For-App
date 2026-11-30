@@ -104,10 +104,10 @@ object OfflineVoice {
                     override fun onScheduled() { state = St.SCHEDULED }
                     override fun onError(error: Int) { state = St.FAILED }
                 })
-            } else {
+            } else if (Build.VERSION.SDK_INT >= 33) {
                 r.triggerModelDownload(intent)
                 state = St.SCHEDULED
-            }
+            } else state = St.UNSUPPORTED
         } catch (_: Exception) {
             state = St.FAILED
         }
