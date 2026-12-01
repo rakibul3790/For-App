@@ -1,0 +1,950 @@
+package com.rakib.reelix.ui.watch
+
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import coil.compose.AsyncImage
+import com.rakib.reelix.R
+import com.rakib.reelix.SL
+import com.rakib.reelix.data.Comment
+import com.rakib.reelix.data.Commons
+import com.rakib.reelix.data.CommonsInfo
+import com.rakib.reelix.data.FileInfo
+import com.rakib.reelix.data.FreeCatalog
+import com.rakib.reelix.data.FreeTitle
+import com.rakib.reelix.player.CastController
+import com.rakib.reelix.player.CastMedia
+import com.rakib.reelix.player.PlayRequest
+import com.rakib.reelix.player.Playback
+import com.rakib.reelix.player.TrackOption
+import com.rakib.reelix.player.WatchController
+import com.rakib.reelix.ui.Nav
+import com.rakib.reelix.ui.common.openLink
+import com.rakib.reelix.ui.common.shareText
+import com.rakib.reelix.ui.common.toast
+import com.rakib.reelix.ui.downloads.queueDownload
+import com.rakib.reelix.ui.theme.Accent
+import com.rakib.reelix.ui.theme.AppLook
+import com.rakib.reelix.ui.theme.Bg
+import com.rakib.reelix.ui.theme.BrandBrush
+import com.rakib.reelix.ui.theme.Gold
+import com.rakib.reelix.ui.theme.Line
+import com.rakib.reelix.ui.theme.Surface1
+import com.rakib.reelix.ui.theme.Surface2
+import com.rakib.reelix.ui.theme.TextDim
+import com.rakib.reelix.ui.theme.TextMain
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * The watch page. A video opens small at the top, like on YouTube, with its details,
+ * episodes, comments and more videos below. It only goes full screen when asked.
+ */
+@Composable
+fun WatchScreen(nav: Nav) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val controller = remember { WatchController(context.applicationContext) }
+    val request = Playback.current
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var resizeMode by remember { mutableIntStateOf(0) }
+    var showSettings by remember { mutableStateOf(false) }
+    val autoNext by SL.prefs.autoNext.collectAsStateWithLifecycle(true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val cast = remember { CastController(context.applicationContext) }
+    var showCast by remember { mutableStateOf(false) }
+    var inPip by remember { mutableStateOf(false) }
+    val pipSupported = remember(activity) { activity != null && pipAvailable(activity) }
+
+    // Picture-in-picture: know when the small window opens or closes.
+    DisposableEffect(activity) {
+        val act = activity as? androidx.activity.ComponentActivity
+        val listener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
+            inPip = info.isInPictureInPictureMode
+        }
+        act?.addOnPictureInPictureModeChangedListener(listener)
+        onDispose { act?.removeOnPictureInPictureModeChangedListener(listener) }
+    }
+    // Pressing Home while a video plays moves it to a small window.
+    DisposableEffect(activity, controller.isPlaying, controller.videoAspect, pipSupported) {
+        val act = activity
+        if (act != null && pipSupported) {
+            setAutoPip(act, controller.isPlaying, controller.videoAspect)
+            PipBridge.onUserLeave = { if (controller.isPlaying) enterPip(act, controller.videoAspect) }
+        }
+        onDispose {
+            PipBridge.onUserLeave = null
+            if (act != null && pipSupported) setAutoPip(act, false, controller.videoAspect)
+        }
+    }
+    // While casting, the phone's own player stays paused.
+    LaunchedEffect(cast.connectedTo) { if (cast.connectedTo != null) controller.player.pause() }
+
+    LaunchedEffect(request) { request?.let { controller.load(it) } }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) controller.player.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            controller.release()
+            cast.release()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.window?.let { w ->
+                val bars = WindowCompat.getInsetsController(w, w.decorView)
+                bars.show(WindowInsetsCompat.Type.systemBars())
+                bars.isAppearanceLightStatusBars = AppLook.palette.light
+            }
+            resetWindow(activity)
+        }
+    }
+
+    // Small in portrait; full screen only when the button is pressed.
+    LaunchedEffect(fullscreen, controller.isVertical, inPip) {
+        val act = activity ?: return@LaunchedEffect
+        if (inPip) return@LaunchedEffect
+        act.requestedOrientation = when {
+            fullscreen && controller.isVertical -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            fullscreen -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        val bars = WindowCompat.getInsetsController(act.window, act.window.decorView)
+        if (fullscreen) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+        // The player sits under the status bar, so its icons stay light in both themes.
+        bars.isAppearanceLightStatusBars = false
+    }
+
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+
+    val free = request?.free
+    val episode = request?.episode ?: 0
+    val nextEpisode = if (free != null && free.isSeries && episode + 1 < free.episodes.size) episode + 1 else null
+    val playNext: () -> Unit = { if (free != null && nextEpisode != null) Playback.playFree(free, nextEpisode) }
+
+    LaunchedEffect(controller.ended, nextEpisode, autoNext) {
+        if (controller.ended && autoNext && nextEpisode != null && !controller.sleepStopped && cast.connectedTo == null) {
+            delay(1500)
+            playNext()
+        }
+    }
+
+    if (request == null) {
+        Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
+            Text("Nothing is playing", color = TextDim)
+        }
+        return
+    }
+
+    if (inPip) {
+        PlayerSurface(
+            c = controller,
+            fullscreen = true,
+            resizeMode = resizeMode,
+            hasNext = false,
+            onNext = {},
+            onToggleFullscreen = {},
+            onBack = {},
+            onSettings = {},
+            pip = true,
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(if (fullscreen) Color.Black else Bg),
+    ) {
+        Box {
+        PlayerSurface(
+            c = controller,
+            fullscreen = fullscreen,
+            resizeMode = resizeMode,
+            hasNext = nextEpisode != null,
+            onNext = playNext,
+            onToggleFullscreen = { fullscreen = !fullscreen },
+            onBack = { if (fullscreen) fullscreen = false else nav.back() },
+            onSettings = { showSettings = true },
+            topActions = {
+                if (cast.available) {
+                    IconButton(onClick = { showCast = true }) {
+                        Icon(painterResource(R.drawable.ic_cast), "Cast to TV", tint = if (cast.connectedTo != null) Accent else Color.White)
+                    }
+                }
+                if (pipSupported) {
+                    IconButton(onClick = { activity?.let { enterPip(it, controller.videoAspect) } }) {
+                        Icon(painterResource(R.drawable.ic_pip), "Small window", tint = Color.White)
+                    }
+                }
+            },
+            modifier = if (fullscreen) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .background(Color.Black)
+                    .statusBarsPadding()
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            },
+        )
+        cast.connectedTo?.let { tv ->
+            CastingOverlay(
+                tv = tv,
+                title = request.title,
+                playing = cast.remotePlaying,
+                onToggle = cast::togglePlay,
+                onBack = { cast.seekBy(-WatchController.SKIP_MS) },
+                onForward = { cast.seekBy(WatchController.SKIP_MS) },
+                onStop = cast::stop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(if (fullscreen) Modifier else Modifier.statusBarsPadding()),
+            )
+        }
+        }
+        if (!fullscreen) {
+            WatchDetails(
+                nav = nav,
+                request = request,
+                free = free,
+                episode = episode,
+                controller = controller,
+                onOpenSettings = { showSettings = true },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    if (showCast) {
+        CastPicker(
+            cast = cast,
+            canCast = controller.currentUrl != null,
+            onPick = { device ->
+                val url = controller.currentUrl ?: return@CastPicker
+                cast.connect(
+                    device,
+                    CastMedia(url, request.title, request.subtitle, request.image, controller.player.currentPosition),
+                ) { tvPosition -> if (tvPosition > 0) controller.seekTo(tvPosition) }
+                showCast = false
+            },
+            onMirror = {
+                showCast = false
+                openScreenMirroring(context)
+            },
+            onDismiss = { showCast = false },
+        )
+    }
+
+    if (showSettings) {
+        PlayerSettingsSheet(
+            controller = controller,
+            resizeMode = resizeMode,
+            onResize = { resizeMode = it },
+            isSeries = free?.isSeries == true,
+            autoNext = autoNext,
+            onDismiss = { showSettings = false },
+        )
+    }
+}
+
+// ======================================================================
+// Details below the player
+// ======================================================================
+
+@Composable
+private fun WatchDetails(
+    nav: Nav,
+    request: PlayRequest,
+    free: FreeTitle?,
+    episode: Int,
+    controller: WatchController,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val liked by SL.prefs.liked.collectAsStateWithLifecycle(emptyList())
+    val comments by remember(request.uri) { SL.prefs.comments(request.uri) }.collectAsStateWithLifecycle(emptyList())
+    val name by SL.prefs.displayName.collectAsStateWithLifecycle("")
+    var expanded by remember(request.uri) { mutableStateOf(false) }
+    var info by remember(request.uri) { mutableStateOf<FileInfo?>(null) }
+    var draft by remember(request.uri) { mutableStateOf("") }
+    val file = free?.fileFor(episode)
+    val ep = free?.episodes?.getOrNull(episode)
+    val isLike = request.uri in liked
+
+    LaunchedEffect(file) { info = if (file != null) CommonsInfo.load(file) else null }
+
+    // re-read when tracks change, so the audio and subtitle line stays true
+    val audioLabel = remember(controller.tracksVersion) {
+        controller.options(C.TRACK_TYPE_AUDIO).let { list ->
+            when {
+                list.isEmpty() -> free?.audio ?: "Original"
+                list.size == 1 -> free?.audio ?: list.first().label
+                else -> (list.firstOrNull { it.selected } ?: list.first()).label + "  (${list.size} available)"
+            }
+        }
+    }
+    val subLabel = remember(controller.tracksVersion) {
+        val list = controller.options(C.TRACK_TYPE_TEXT)
+        when {
+            list.isEmpty() -> "None"
+            list.none { it.selected } -> "Off  (${list.size} available)"
+            else -> list.first { it.selected }.label
+        }
+    }
+
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        // ---------- title ----------
+        item(key = "title") {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .animateContentSize(),
+            ) {
+                Text(
+                    if (ep != null) "${request.title}: ${ep.title}" else request.title,
+                    color = TextMain,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = if (expanded) 4 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                val meta = when {
+                    free != null && ep != null -> "Episode ${ep.number} • ${ep.year} • ${ep.minutes} min"
+                    free != null -> free.meta
+                    else -> request.subtitle
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (free != null) {
+                        Pill("FREE", Gold, Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(meta, color = TextDim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (expanded) "less" else "...more", color = TextMain, style = MaterialTheme.typography.labelMedium)
+                }
+                if (expanded) {
+                    Spacer(Modifier.height(12.dp))
+                    val about = ep?.about?.let { "$it\n\n${free?.about.orEmpty()}" } ?: free?.about
+                        ?: if (request.uri.startsWith("content:") || request.uri.startsWith("file:")) "A video from this phone." else "A video from your own link."
+                    Text(about, color = TextMain.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium)
+                    if (free != null) {
+                        Spacer(Modifier.height(12.dp))
+                        InfoLine("Genre", free.genres.joinToString(", "))
+                        InfoLine("Made by", free.credit)
+                        InfoLine("License", info?.license?.takeIf { it.isNotBlank() } ?: ep?.license ?: free.license)
+                        info?.author?.takeIf { it.isNotBlank() }?.let { InfoLine("Author", it) }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Streams from Wikimedia Commons, so it needs internet. Free to watch and share with credit under its license.",
+                            color = TextDim,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---------- actions ----------
+        item(key = "actions") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    ActionPill(rememberVectorPainter(Icons.Filled.ThumbUp), if (isLike) "Liked" else "Like", active = isLike) {
+                        scope.launch { SL.prefs.toggleLike(request.uri) }
+                    }
+                }
+                item {
+                    ActionPill(painterResource(R.drawable.ic_audio), "Audio & subtitles") { onOpenSettings() }
+                }
+                if (free != null && file != null) {
+                    item {
+                        ActionPill(rememberVectorPainter(Icons.Filled.Share), "Share") {
+                            context.shareText("Watch \"${request.title}\" free: ${Commons.page(file)}")
+                        }
+                    }
+                    item {
+                        ActionPill(painterResource(R.drawable.ic_download), "Download") {
+                            queueDownload(context, Commons.transcode(file, 480), if (ep != null) "${request.title} - ${ep.title}" else request.title)
+                        }
+                    }
+                    item {
+                        ActionPill(painterResource(R.drawable.ic_open), "Source & license") { context.openLink(Commons.page(file)) }
+                    }
+                } else if (request.uri.startsWith("http")) {
+                    item {
+                        ActionPill(rememberVectorPainter(Icons.Filled.Share), "Share link") { context.shareText(request.uri) }
+                    }
+                    item {
+                        ActionPill(painterResource(R.drawable.ic_download), "Download") {
+                            queueDownload(context, request.uri, request.title)
+                        }
+                    }
+                }
+                if (request.tmdbType != null && request.tmdbType != "free" && request.tmdbId > 0) {
+                    item {
+                        ActionPill(rememberVectorPainter(Icons.Filled.Info), "Title info") { nav.details(request.tmdbType, request.tmdbId) }
+                    }
+                }
+            }
+        }
+
+        // ---------- audio and subtitles ----------
+        item(key = "tracks") {
+            Row(
+                Modifier
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Surface1)
+                    .clickable(onClick = onOpenSettings)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    TrackLine(painterResource(R.drawable.ic_audio), "Audio / Dub", audioLabel)
+                    Spacer(Modifier.height(10.dp))
+                    TrackLine(painterResource(R.drawable.ic_subtitles), "Subtitles", subLabel)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Change", tint = TextDim)
+            }
+        }
+
+        // ---------- episodes ----------
+        if (free != null && free.isSeries) {
+            item(key = "ep-head") {
+                SectionTitle("Episodes", "${free.episodes.size}")
+            }
+            itemsIndexed(free.episodes, key = { _, e -> "ep-${e.file}" }) { i, e ->
+                val playing = i == episode
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { if (!playing) Playback.playFree(free, i) }
+                        .background(if (playing) Accent.copy(alpha = 0.10f) else Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .width(132.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Surface2),
+                    ) {
+                        AsyncImage(Commons.thumb(e.file, 320), e.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        if (playing) {
+                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                                Text("PLAYING", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.sp)
+                            }
+                        }
+                        Text(
+                            "${e.minutes} min",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.7f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Episode ${e.number}", color = if (playing) Accent else TextDim, style = MaterialTheme.typography.labelMedium)
+                        Text(e.title, color = TextMain, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(e.about, color = TextDim, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        // ---------- comments ----------
+        item(key = "c-head") { SectionTitle("Comments", "${comments.size}") }
+        item(key = "c-input") {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(name.ifBlank { "You" })
+                    Spacer(Modifier.width(10.dp))
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(500) },
+                        placeholder = { Text("Add a comment...", color = TextDim) },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Accent,
+                            unfocusedBorderColor = Line,
+                            focusedTextColor = TextMain,
+                            unfocusedTextColor = TextMain,
+                            cursorColor = Accent,
+                        ),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    val text = draft.trim()
+                                    if (text.isNotEmpty()) {
+                                        val comment = Comment(System.currentTimeMillis(), name.ifBlank { "You" }, text, System.currentTimeMillis())
+                                        scope.launch { SL.prefs.addComment(request.uri, comment) }
+                                        draft = ""
+                                    }
+                                },
+                                enabled = draft.isNotBlank(),
+                            ) { Icon(Icons.Filled.Send, "Post comment", tint = if (draft.isNotBlank()) Accent else TextDim) }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text(
+                    "Comments are saved on this phone only.",
+                    color = TextDim,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(start = 46.dp, top = 6.dp, bottom = 6.dp),
+                )
+            }
+        }
+        items(comments, key = { "c-${it.id}" }) { cm ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Avatar(cm.author)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${cm.author}  •  ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(cm.at))}",
+                        color = TextDim,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(cm.text, color = TextMain, style = MaterialTheme.typography.bodyMedium)
+                }
+                IconButton(onClick = { scope.launch { SL.prefs.removeComment(request.uri, cm.id) } }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, "Delete comment", tint = TextDim, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        // ---------- more to watch ----------
+        item(key = "more-head") { SectionTitle("More to watch", null) }
+        items(FreeCatalog.related(free).take(10), key = { "more-${it.id}" }) { t ->
+            RelatedRow(t) { Playback.playFree(t) }
+        }
+    }
+}
+
+@Composable
+private fun Pill(text: String, bg: Color, fg: Color) {
+    Text(
+        text,
+        color = fg,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Black,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    if (value.isBlank()) return
+    Row(Modifier.padding(vertical = 2.dp)) {
+        Text(label, color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(76.dp))
+        Text(value, color = TextMain, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ActionPill(icon: Painter, label: String, active: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (active) Accent.copy(alpha = 0.22f) else Surface2)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (active) Accent else TextMain, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = TextMain, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun TrackLine(icon: Painter, label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(92.dp))
+        Text(value, color = TextMain, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String, count: String?) {
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = TextMain, style = MaterialTheme.typography.titleMedium)
+        if (count != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(count, color = TextDim, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
+private fun Avatar(name: String) {
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(BrandBrush),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(name.trim().take(1).uppercase().ifBlank { "Y" }, color = Color.White, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun RelatedRow(t: FreeTitle, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(160.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Surface2),
+        ) {
+            AsyncImage(t.image, t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Text(
+                if (t.isSeries) "${t.episodes.size} EP" else "${t.minutes} min",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = TextMain, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(t.meta, color = TextDim, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(t.license, color = TextDim.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+    }
+}
+
+// ======================================================================
+// Player settings: audio (dub), subtitles, speed, size
+// ======================================================================
+
+private enum class SettingsPage { Main, Audio, Subtitles, Speed, Size, Sleep }
+
+private val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+private fun speedLabel(s: Float) = if (s == 1f) "Normal" else "${s.toString().removeSuffix(".0")}x"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerSettingsSheet(
+    controller: WatchController,
+    resizeMode: Int,
+    onResize: (Int) -> Unit,
+    isSeries: Boolean,
+    autoNext: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var page by remember { mutableStateOf(SettingsPage.Main) }
+    val version = controller.tracksVersion
+    val audio = remember(version) { controller.options(C.TRACK_TYPE_AUDIO) }
+    val subs = remember(version) { controller.options(C.TRACK_TYPE_TEXT) }
+
+    val pickSub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            if (controller.addSubtitleFile(uri)) {
+                context.toast("Subtitle added")
+                onDismiss()
+            } else {
+                context.toast("Pick a .srt, .vtt or .ass subtitle file")
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = Surface1,
+        dragHandle = null,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp),
+        ) {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Line),
+            )
+            when (page) {
+                SettingsPage.Main -> {
+                    SheetTitle("Player settings")
+                    val audioNow = (audio.firstOrNull { it.selected } ?: audio.firstOrNull())?.label ?: "Original"
+                    SheetRow(painterResource(R.drawable.ic_audio), "Audio / Dub", if (audio.size > 1) "$audioNow  •  ${audio.size} tracks" else audioNow) {
+                        page = SettingsPage.Audio
+                    }
+                    SheetRow(
+                        painterResource(R.drawable.ic_subtitles),
+                        "Subtitles",
+                        subs.firstOrNull { it.selected }?.label ?: if (subs.isEmpty()) "None in this video" else "Off",
+                    ) { page = SettingsPage.Subtitles }
+                    SheetRow(painterResource(R.drawable.ic_speed), "Playback speed", speedLabel(controller.speed)) { page = SettingsPage.Speed }
+                    SheetRow(painterResource(R.drawable.ic_aspect), "Video size", resizeLabels[resizeMode]) { page = SettingsPage.Size }
+                    SheetRow(painterResource(R.drawable.ic_sleep), "Sleep timer", controller.sleepLabel() ?: "Off") { page = SettingsPage.Sleep }
+                    if (isSeries) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_skip_next), null, tint = TextMain, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(16.dp))
+                            Text("Play next episode", color = TextMain, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = autoNext,
+                                onCheckedChange = { v -> scope.launch { SL.prefs.setAutoNext(v) } },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
+                            )
+                        }
+                    }
+                }
+
+                SettingsPage.Audio -> {
+                    SheetBack("Audio / Dub") { page = SettingsPage.Main }
+                    if (audio.isEmpty()) {
+                        SheetNote("No audio tracks found yet. Wait for the video to start.")
+                    } else {
+                        if (audio.size == 1) SheetNote("This video has one audio track. Videos with more dubs (for example MKV files) show every language here.")
+                        audio.forEach { opt -> ChoiceRow(opt.label, opt.selected) { controller.select(opt); page = SettingsPage.Main } }
+                    }
+                }
+
+                SettingsPage.Subtitles -> {
+                    SheetBack("Subtitles") { page = SettingsPage.Main }
+                    ChoiceRow("Off", subs.none { it.selected }) { controller.subtitlesOff(); page = SettingsPage.Main }
+                    subs.forEach { opt: TrackOption ->
+                        ChoiceRow(opt.label, opt.selected) { controller.select(opt); page = SettingsPage.Main }
+                    }
+                    HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 6.dp))
+                    SheetRow(painterResource(R.drawable.ic_folder), "Load subtitle file", controller.externalSubtitle ?: ".srt, .vtt or .ass from this phone") {
+                        pickSub.launch(arrayOf("*/*"))
+                    }
+                }
+
+                SettingsPage.Speed -> {
+                    SheetBack("Playback speed") { page = SettingsPage.Main }
+                    speeds.forEach { s -> ChoiceRow(speedLabel(s), controller.speed == s) { controller.setSpeed(s); page = SettingsPage.Main } }
+                }
+
+                SettingsPage.Sleep -> {
+                    SheetBack("Sleep timer") { page = SettingsPage.Main }
+                    SheetNote("The video pauses by itself when the timer runs out.")
+                    sleepChoices.forEach { (minutes, label) ->
+                        ChoiceRow(label, controller.sleepMinutes == minutes) {
+                            controller.setSleep(minutes)
+                            if (minutes != 0) context.toast(if (minutes == -1) "Stops when this video ends" else "Sleep timer: $label")
+                            page = SettingsPage.Main
+                        }
+                    }
+                }
+
+                SettingsPage.Size -> {
+                    SheetBack("Video size") { page = SettingsPage.Main }
+                    resizeLabels.forEachIndexed { i, label -> ChoiceRow(label, resizeMode == i) { onResize(i); page = SettingsPage.Main } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTitle(text: String) {
+    Text(text, color = TextMain, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+}
+
+@Composable
+private fun SheetNote(text: String) {
+    Text(text, color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+}
+
+@Composable
+private fun SheetBack(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onBack)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_back),
+            "Back",
+            tint = TextMain,
+            modifier = Modifier.size(36.dp).padding(6.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(title, color = TextMain, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun SheetRow(icon: Painter, label: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = TextMain, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(label, color = TextMain, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(value, color = TextDim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextDim)
+    }
+}
+
+@Composable
+private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            if (selected) Icon(Icons.Filled.Check, "Selected", tint = Accent)
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(label, color = TextMain, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}

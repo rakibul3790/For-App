@@ -1,0 +1,77 @@
+package com.rakib.reelix
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.rakib.reelix.player.PlayRequest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import com.rakib.reelix.player.Playback
+import com.rakib.reelix.ui.AppNav
+import com.rakib.reelix.ui.theme.ReeluneTheme
+import com.rakib.reelix.ui.watch.PipBridge
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        val startMode = runBlocking { SL.prefs.themeMode.first() }
+        setContent {
+            val mode by SL.prefs.themeMode.collectAsState(initial = startMode)
+            ReeluneTheme(mode) {
+                AppNav()
+            }
+        }
+        if (savedInstanceState == null) openFrom(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFrom(intent)
+    }
+
+    /** Home pressed while a video plays: shrink it into a small window (Android 12+ does this by itself). */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O..Build.VERSION_CODES.R) PipBridge.onUserLeave?.invoke()
+    }
+
+    /** "Play with Reelune" from a file manager, gallery or browser. */
+    private fun openFrom(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        val name = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Video"
+        val fromWeb = uri.scheme == "http" || uri.scheme == "https"
+        Playback.play(
+            PlayRequest(
+                uri = uri.toString(),
+                title = name.substringBeforeLast('.').ifBlank { name },
+                subtitle = if (fromWeb) (uri.host ?: "Web link") else "Opened from another app",
+                image = if (fromWeb) null else uri.toString(),
+            ),
+        )
+    }
+
+    private fun displayName(uri: Uri): String? {
+        if (uri.scheme != "content") return null
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
