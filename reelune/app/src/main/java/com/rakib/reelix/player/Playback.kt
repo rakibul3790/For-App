@@ -264,7 +264,7 @@ class WatchController(private val context: Context) {
     }
 
     /** Switches to another quality and carries on from the same moment. */
-    fun setQuality(label: String) {
+    fun chooseQuality(label: String) {
         val r = request ?: return
         quality = label
         chosenQuality = label

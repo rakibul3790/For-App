@@ -993,7 +993,7 @@ private fun PlayerSettingsSheet(
                             else -> q
                         }
                         ChoiceRow(label, controller.quality == q) {
-                            controller.setQuality(q)
+                            controller.chooseQuality(q)
                             page = SettingsPage.Main
                         }
                     }
