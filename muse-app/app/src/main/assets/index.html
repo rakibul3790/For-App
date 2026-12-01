@@ -20,7 +20,7 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
   overflow-x:hidden;}
 body{display:flex;flex-direction:column;height:100dvh;}
 #scrollRoot{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;min-height:0;}
-button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;min-height:40px;}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;min-height:44px;}
 input,select{font-family:inherit;min-height:44px;}
 img{display:block;max-width:100%;}
 ::-webkit-scrollbar{width:0;height:0;}
@@ -33,12 +33,12 @@ h1,h2,h3,p{margin:0;}
 .logo{font-size:24px;font-weight:900;letter-spacing:.3px;}
 .logo span{color:var(--accent);}
 .premium-chip{margin-left:auto;background:linear-gradient(135deg,#ffb347,#ff8a00);color:#1a1206;
-  font-weight:800;font-size:12px;padding:0 14px;border-radius:999px;min-height:36px;display:flex;align-items:center;gap:6px;}
+  font-weight:800;font-size:12px;padding:0 14px;border-radius:999px;min-height:44px;display:flex;align-items:center;gap:6px;}
 .searchbar{display:flex;align-items:center;gap:8px;background:var(--card2);border:1px solid var(--line);
   border-radius:999px;padding:0 16px;min-height:46px;width:100%;text-align:left;color:var(--muted);font-size:14px;}
 .searchbar svg{flex:0 0 auto;}
 .hometabs{display:flex;gap:8px;padding:12px 14px 2px;overflow-x:auto;scrollbar-width:none;}
-.htab{flex:0 0 auto;padding:0 18px;min-height:38px;border-radius:999px;background:var(--card);
+.htab{flex:0 0 auto;padding:0 18px;min-height:44px;border-radius:999px;background:var(--card);
   border:1px solid var(--line);color:var(--muted);font-weight:700;font-size:13.5px;}
 .htab.active{background:var(--accent);border-color:var(--accent);color:#161006;}
 
@@ -67,7 +67,7 @@ h1,h2,h3,p{margin:0;}
 .section{margin-top:22px;}
 .sec-head{display:flex;align-items:center;justify-content:space-between;padding:0 14px;margin-bottom:12px;}
 .sec-head h2{font-size:18px;font-weight:800;}
-.sec-head button{color:var(--accent);font-size:13px;font-weight:700;min-height:36px;padding:0 4px;}
+.sec-head button{color:var(--accent);font-size:13px;font-weight:700;min-height:44px;padding:0 4px;}
 .rail{display:flex;gap:12px;overflow-x:auto;padding:2px 14px 6px;scroll-snap-type:x proximity;scrollbar-width:none;}
 .rail .pcard{scroll-snap-align:start;}
 .pcard{flex:0 0 auto;width:118px;text-align:left;padding:0;min-height:0;}
@@ -77,11 +77,14 @@ h1,h2,h3,p{margin:0;}
 .pcard .sub b{color:var(--accent2);font-weight:700;}
 .poster{position:relative;border-radius:12px;overflow:hidden;display:flex;align-items:flex-end;
   box-shadow:0 6px 18px rgba(0,0,0,.45);background:#222;}
-.poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
-.poster .ptitle{position:relative;padding:10px;font-size:15px;font-weight:900;line-height:1.15;color:#fff;
-  text-shadow:0 2px 10px rgba(0,0,0,.75);z-index:2;}
-.poster .pgrad{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 40%,rgba(0,0,0,.72));}
-.poster .badge{position:absolute;top:8px;left:8px;z-index:3;background:rgba(0,0,0,.65);color:var(--accent2);
+.art-svg{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;}
+.poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;}
+.poster .ptitle{position:relative;padding:10px;font-size:16.5px;font-weight:900;line-height:1.14;letter-spacing:.2px;color:#fff;
+  text-shadow:0 2px 10px rgba(0,0,0,.8);z-index:3;}
+.poster .pt-kicker{display:block;font-size:9px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;margin-bottom:4px;text-shadow:0 1px 6px rgba(0,0,0,.7);}
+.dl-item .pt-kicker,.hist-item .pt-kicker{display:none;}
+.poster .pgrad{position:absolute;inset:0;z-index:2;background:linear-gradient(180deg,rgba(0,0,0,.05) 40%,rgba(0,0,0,.72));}
+.poster .badge{position:absolute;top:8px;left:8px;z-index:4;background:rgba(0,0,0,.65);color:var(--accent2);
   font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:6px;}
 .poster .badge.hot{background:var(--red);color:#fff;}
 .top10 .pcard{width:132px;}
@@ -102,6 +105,7 @@ h1,h2,h3,p{margin:0;}
 .short-item{height:100%;scroll-snap-align:start;position:relative;display:flex;align-items:flex-end;overflow:hidden;}
 .short-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35),transparent 30%,transparent 55%,rgba(0,0,0,.92));}
 .short-body{position:relative;z-index:2;padding:20px 16px 26px;width:100%;}
+.short-body h2,.short-body .short-meta,.short-body p{padding-right:66px;}
 .short-body h2{font-size:24px;font-weight:900;line-height:1.15;}
 .short-meta{color:#ddd;font-size:13px;margin:8px 0 6px;display:flex;gap:10px;flex-wrap:wrap;}
 .short-body p{color:#cfcfda;font-size:13.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:14px;}
@@ -118,7 +122,7 @@ h1,h2,h3,p{margin:0;}
 .frow{display:flex;gap:10px;}
 .frow>*{flex:1;}
 .chiprow{display:flex;gap:8px;overflow-x:auto;padding:4px 14px 2px;scrollbar-width:none;}
-.gchip{flex:0 0 auto;padding:0 15px;min-height:36px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:13px;font-weight:700;}
+.gchip{flex:0 0 auto;padding:0 15px;min-height:44px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:13px;font-weight:700;}
 .gchip.active{background:var(--accent);color:#161006;border-color:var(--accent);}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 12px;padding:14px;}
 .grid .pcard{width:auto;}
@@ -185,7 +189,7 @@ h1,h2,h3,p{margin:0;}
 .overlay.open{display:block;}
 .ov-head{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 12px;
   background:linear-gradient(180deg,rgba(10,10,14,.95),rgba(10,10,14,.75) 70%,transparent);}
-.backbtn{width:42px;height:42px;min-height:42px;border-radius:50%;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
+.backbtn{width:44px;height:44px;min-height:44px;border-radius:50%;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
 .ov-head h2{font-size:17px;font-weight:800;}
 
 /* Search */
@@ -201,11 +205,13 @@ h1,h2,h3,p{margin:0;}
 .hotrow h3{font-size:15px;font-weight:700;}
 .hotrow p{color:var(--muted);font-size:12px;}
 .histchips{display:flex;flex-wrap:wrap;gap:8px;padding:4px 14px;}
-.histchip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 14px;font-size:13px;color:var(--text);min-height:38px;display:flex;align-items:center;gap:7px;}
+.histchip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 14px;font-size:13px;color:var(--text);min-height:44px;display:flex;align-items:center;gap:7px;}
 .clearhist{color:var(--red);font-size:13px;font-weight:700;padding:0 4px;}
 
 /* Detail */
-.detail-backdrop{height:300px;position:relative;display:flex;align-items:flex-end;}
+.detail-backdrop{height:300px;position:relative;display:flex;align-items:flex-end;overflow:hidden;}
+.backdrop-ghost{position:absolute;left:16px;right:16px;bottom:92px;font-size:38px;font-weight:900;line-height:1.05;
+  text-transform:uppercase;letter-spacing:.5px;color:rgba(255,255,255,.13);pointer-events:none;}
 .detail-backdrop .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,14,.25),transparent 35%,var(--bg) 97%);}
 .detail-top{position:absolute;top:0;left:0;right:0;display:flex;padding:12px;z-index:4;}
 .detail-top .sp{flex:1;}
@@ -685,11 +691,31 @@ function fmtRuntime(it){ if(it.type==='movie'||it.type==='anime'&&it.runtime>40)
 function hashCode(s){ var h=0; for(var i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return Math.abs(h); }
 var toastTimer=null;
 function toast(msg){ var t=$('#toast'); t.innerHTML=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(function(){ t.classList.remove('show'); },2400); }
+/* Built-in poster system: every title always renders a per-hue gradient poster
+   with deterministic SVG art and big title typography. A remote photo (iTunes /
+   TVMaze) is layered on top as an enhancement only; if it fails to load,
+   imgFallback hides just the photo and the built-in poster shows through. */
+function imgFallback(el){ el.style.display='none'; }
+function artSVG(it, wide){
+  var h=it.hue, h2=(h+45)%360, h3=(h+300)%360, s=hashCode(it.id+'|'+it.title);
+  var W=wide?400:200, H=wide?225:300, sx=W/200, sy=H/300;
+  function X(v){ return Math.round(v*sx); }
+  function Y(v){ return Math.round(v*sy); }
+  var c1x=34+(s%104), c1y=40+((s>>3)%64), c1r=30+((s>>5)%24);
+  var c2x=118+((s>>2)%58), c2y=176+((s>>4)%66), c2r=44+((s>>6)%30);
+  var by=104+((s>>7)%76);
+  return '<svg class="art-svg" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+    + '<circle cx="'+X(c1x)+'" cy="'+Y(c1y)+'" r="'+Math.round(c1r*sx)+'" fill="hsla('+h2+',85%,64%,.38)"/>'
+    + '<circle cx="'+X(c1x)+'" cy="'+Y(c1y)+'" r="'+Math.round((c1r+16)*sx)+'" fill="none" stroke="hsla('+h2+',85%,72%,.35)" stroke-width="2"/>'
+    + '<circle cx="'+X(c2x)+'" cy="'+Y(c2y)+'" r="'+Math.round(c2r*sx)+'" fill="hsla('+h3+',82%,56%,.30)"/>'
+    + '<rect x="'+X(-40)+'" y="'+Y(by)+'" width="'+X(280)+'" height="'+Math.max(6,Y(12))+'" fill="hsla('+h+',90%,72%,.16)" transform="rotate(-16 '+X(100)+' '+Y(150)+')"/>'
+    + '</svg>';
+}
 function posterHTML(it, badge){
-  var inner = it.img ? '<img src="'+esc(it.img)+'" alt="'+esc(it.title)+' poster" loading="lazy" onerror="this.remove()">'
-                     : '<div class="ptitle">'+esc(it.title)+'</div>';
   var b = badge ? '<span class="badge'+(badge==='HOT'?' hot':'')+'">'+badge+'</span>' : '';
-  return '<div class="poster" style="'+grad(it.hue)+'"><div class="pgrad"></div>'+b+inner+'</div>';
+  var img = it.img ? '<img src="'+esc(it.img)+'" alt="'+esc(it.title)+' poster" loading="lazy" onerror="imgFallback(this)">' : '';
+  var kicker = '<span class="pt-kicker" style="color:hsl('+((it.hue+40)%360)+',92%,80%);">'+esc(it.genres[0]||typeLabel(it.type))+' &middot; '+it.year+'</span>';
+  return '<div class="poster" style="'+grad(it.hue)+'">'+artSVG(it,false)+img+'<div class="pgrad"></div>'+b+'<div class="ptitle">'+kicker+esc(it.title)+'</div></div>';
 }
 function cardHTML(it, badge){
   return '<button class="pcard" onclick="openDetail(\''+it.id+'\')">'+posterHTML(it, badge)+
@@ -744,7 +770,7 @@ function renderHero(){
   heroIdx = heroIdx % pool.length;
   var it = pool[heroIdx];
   $('#hero').innerHTML =
-    '<div class="hero-bg" style="'+grad(it.hue,26,10)+'">'+(it.img?'<img src="'+esc(it.img)+'" alt="" style="width:100%;height:100%;object-fit:cover;opacity:.55" onerror="this.remove()">':'')+'</div>'+
+    '<div class="hero-bg" style="'+grad(it.hue,26,10)+'">'+artSVG(it,true)+(it.img?'<img src="'+esc(it.img)+'" alt="" style="position:relative;z-index:1;width:100%;height:100%;object-fit:cover;opacity:.55" onerror="imgFallback(this)">':'')+'</div>'+
     '<div class="hero-shade"></div>'+
     '<div class="hero-body"><span class="hero-tag">#'+(heroIdx+1)+' Spotlight</span>'+
     '<div class="hero-title">'+esc(it.title)+'</div>'+
@@ -794,7 +820,7 @@ function renderShorts(){
   var shorts = catalog.filter(function(it){ return it.type==='short'; });
   $('#shortsFeed').innerHTML = shorts.map(function(it, idx){
     var ep = (hashCode(it.id)%40)+12;
-    return '<div class="short-item" style="'+grad(it.hue,30,12)+'">'+
+    return '<div class="short-item" style="'+grad(it.hue,30,12)+'">'+artSVG(it,true)+
       '<div class="short-shade"></div><span class="short-ep">EP 1 of '+ep+' &middot; Short Drama</span>'+
       '<div class="short-side">'+
         '<button class="side-btn'+(inMyList(it.id)?' on':'')+'" data-shortlist="'+it.id+'" onclick="toggleMyList(\''+it.id+'\')"><span class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg></span>List</button>'+
@@ -938,7 +964,8 @@ function renderDetail(it){
     epHTML = '<div class="section"><div class="sec-head"><h2>Episodes</h2></div><div class="seasonrow">'+sTabs+'</div><div>'+eps+'</div></div>';
   }
   $('#detailContent').innerHTML =
-    '<div class="detail-backdrop" style="'+grad(it.hue,26,9)+'">'+(it.img?'<img src="'+esc(it.img)+'" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.5" onerror="this.remove()">':'')+
+    '<div class="detail-backdrop" style="'+grad(it.hue,26,9)+'">'+artSVG(it,true)+(it.img?'<img src="'+esc(it.img)+'" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.5" onerror="imgFallback(this)">':'')+
+      '<div class="backdrop-ghost">'+esc(it.title)+'</div>'+
       '<div class="shade"></div>'+
       '<div class="detail-top"><button class="backbtn" onclick="closeOverlay(\'ov-detail\')" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button><span class="sp"></span>'+
       '<button class="backbtn" onclick="shareTitle(\''+it.id+'\')" aria-label="Share"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg></button></div>'+
