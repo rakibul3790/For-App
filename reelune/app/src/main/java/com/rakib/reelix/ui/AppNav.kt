@@ -1,20 +1,42 @@
 package com.rakib.reelix.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.rakib.reelix.ui.theme.BrandBrush
+import com.rakib.reelix.ui.theme.Line
+import com.rakib.reelix.ui.theme.TextMain
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,25 +93,77 @@ object Routes {
     fun details(type: String, id: Int) = "details/$type/$id"
 }
 
-private enum class TabIcon { Home, Shorts, Explore, Library, Me }
-
-private data class Tab(val route: String, val label: String, val icon: TabIcon)
+/** A bottom tab: its outline icon, and the filled icon shown when it is open. */
+private data class Tab(val route: String, val label: String, val icon: Int, val iconOn: Int)
 
 private val tabs = listOf(
-    Tab(Routes.HOME, "Home", TabIcon.Home),
-    Tab(Routes.SHORTS, "Shorts", TabIcon.Shorts),
-    Tab(Routes.EXPLORE, "Explore", TabIcon.Explore),
-    Tab(Routes.DOWNLOADS, "Library", TabIcon.Library),
-    Tab(Routes.ME, "Me", TabIcon.Me),
+    Tab(Routes.HOME, "Home", R.drawable.nav_home, R.drawable.nav_home_fill),
+    Tab(Routes.SHORTS, "Shorts", R.drawable.nav_shorts, R.drawable.nav_shorts_fill),
+    Tab(Routes.EXPLORE, "Explore", R.drawable.nav_explore, R.drawable.nav_explore_fill),
+    Tab(Routes.DOWNLOADS, "Library", R.drawable.nav_library, R.drawable.nav_library_fill),
+    Tab(Routes.ME, "Me", R.drawable.nav_me, R.drawable.nav_me_fill),
 )
 
+/** A floating, rounded tab bar. The open tab gets a glowing gradient pill and a filled icon. */
 @Composable
-private fun tabPainter(icon: TabIcon): Painter = when (icon) {
-    TabIcon.Home -> rememberVectorPainter(Icons.Filled.Home)
-    TabIcon.Shorts -> painterResource(R.drawable.ic_shorts)
-    TabIcon.Explore -> painterResource(R.drawable.ic_explore)
-    TabIcon.Library -> painterResource(R.drawable.ic_library)
-    TabIcon.Me -> rememberVectorPainter(Icons.Filled.AccountCircle)
+private fun BottomBar(tabs: List<Tab>, route: String?, onPick: (Tab) -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Bg.copy(alpha = 0.92f), Bg)))
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .shadow(18.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Surface1)
+                .border(1.dp, Line, RoundedCornerShape(28.dp))
+                .height(64.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val on = route == tab.route
+                val pillWidth by animateDpAsState(if (on) 52.dp else 32.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "pill")
+                val tint by animateColorAsState(if (on) Color.White else TextDim, label = "tint")
+                val text by animateColorAsState(if (on) TextMain else TextDim, label = "text")
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onPick(tab) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(pillWidth)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .then(if (on) Modifier.background(BrandBrush) else Modifier),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(if (on) tab.iconOn else tab.icon), tab.label, tint = tint, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        tab.label,
+                        color = text,
+                        fontSize = 11.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** What every screen can ask the app to open. */
@@ -152,23 +226,7 @@ fun AppNav() {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBar) {
-                NavigationBar(containerColor = Surface1, tonalElevation = 0.dp) {
-                    shownTabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = route == tab.route,
-                            onClick = { nav.tab(tab.route) },
-                            icon = { Icon(tabPainter(tab.icon), tab.label) },
-                            label = { Text(tab.label, maxLines = 1) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Accent,
-                                selectedTextColor = Accent,
-                                indicatorColor = Accent.copy(alpha = 0.14f),
-                                unselectedIconColor = TextDim,
-                                unselectedTextColor = TextDim,
-                            ),
-                        )
-                    }
-                }
+                BottomBar(shownTabs, route) { nav.tab(it.route) }
             }
         },
     ) { padding ->

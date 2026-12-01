@@ -18,7 +18,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.rakib.reelix.SL
 import com.rakib.reelix.data.Commons
 import com.rakib.reelix.data.FreeCatalog
@@ -62,13 +67,37 @@ object Playback {
                 uri = FreeCatalog.keyFor(title, episode),
                 title = title.title,
                 subtitle = if (ep != null) "Episode ${ep.number} • ${ep.title}" else title.meta,
-                image = Commons.thumb(title.fileFor(episode)),
+                image = title.imageFor(episode),
                 freeId = title.id,
                 episode = episode,
             ),
         )
     }
 }
+
+/** An ExoPlayer set up for streaming from Wikimedia Commons: its own name, steady buffering, decoder fallback. */
+fun reeluneExoBuilder(context: Context): ExoPlayer.Builder = ExoPlayer.Builder(context)
+    // Falls back to another decoder if the phone's video chip can't handle a file.
+    .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+    .setMediaSourceFactory(
+        DefaultMediaSourceFactory(
+            DefaultDataSource.Factory(
+                context,
+                DefaultHttpDataSource.Factory()
+                    .setUserAgent(WatchController.USER_AGENT)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(15_000)
+                    .setReadTimeoutMs(20_000),
+            ),
+        ),
+    )
+    // Starts after 1.5 s of video and keeps up to 50 s ready, so playback doesn't stutter.
+    .setLoadControl(
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build(),
+    )
 
 /** One audio or subtitle choice in the player settings. */
 data class TrackOption(val group: Tracks.Group, val index: Int, val label: String, val selected: Boolean)
@@ -79,7 +108,7 @@ data class TrackOption(val group: Tracks.Group, val index: Int, val label: Strin
  */
 class WatchController(private val context: Context) {
 
-    val player: ExoPlayer = ExoPlayer.Builder(context)
+    val player: ExoPlayer = reeluneExoBuilder(context)
         .setSeekBackIncrementMs(SKIP_MS)
         .setSeekForwardIncrementMs(SKIP_MS)
         .build()
@@ -121,11 +150,22 @@ class WatchController(private val context: Context) {
     var sleepStopped by mutableStateOf(false)
         private set
 
-    /** Each attempt is one address, with or without the online subtitles. */
-    private data class Attempt(val url: String, val withOnlineSubs: Boolean)
+    /** Each attempt is one copy of the video (one quality). */
+    private data class Attempt(val url: String, val label: String)
 
     private var attempts: List<Attempt> = emptyList()
     private var attemptIndex = 0
+    /** Turned on if the online subtitles fail to load, so the video still plays. */
+    private var onlineSubsOff = false
+
+    /** "Auto" or a label such as "480p". Kept for the whole time the app is open. */
+    var quality by mutableStateOf(chosenQuality)
+        private set
+    /** The quality labels this video has, for the settings sheet. */
+    var qualities by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** What is really playing, such as "480p". */
+    val playingQuality: String? get() = attempts.getOrNull(attemptIndex)?.label?.takeIf { it.isNotEmpty() }
     private var externalSubUri: Uri? = null
 
     init {
@@ -152,11 +192,20 @@ class WatchController(private val context: Context) {
             }
 
             override fun onPlayerError(e: PlaybackException) {
-                if (attemptIndex + 1 < attempts.size) {
-                    attemptIndex++
-                    startAttempt(player.currentPosition.coerceAtLeast(0))
+                val at = player.currentPosition.coerceAtLeast(0)
+                val free = request?.free
+                if (!onlineSubsOff && free != null && free.subs.isNotEmpty()) {
+                    onlineSubsOff = true // maybe a subtitle file is missing: try again without them
+                    startAttempt(at)
+                } else if (attemptIndex + 1 < attempts.size) {
+                    attemptIndex++ // the next copy, usually a smaller one
+                    startAttempt(at)
                 } else {
-                    error = "This video can't be played right now. Check your internet connection and try again."
+                    error = if (e.errorCode in NETWORK_ERRORS) {
+                        "No connection. Check your internet and try again."
+                    } else {
+                        "This video can't be played right now. Try again in a moment."
+                    }
                 }
             }
 
@@ -190,23 +239,39 @@ class WatchController(private val context: Context) {
         sleepStopped = false
         externalSubUri = null
         externalSubtitle = null
-        val free = r.free
-        attempts = if (free != null) {
-            val file = free.fileFor(r.episode)
-            val hasSubs = free.subs.isNotEmpty()
-            Commons.sources(file, Img.dataSaver).flatMap { url ->
-                if (hasSubs) listOf(Attempt(url, true), Attempt(url, false)) else listOf(Attempt(url, false))
-            }
-        } else {
-            listOf(Attempt(r.uri, false))
-        }
-        attemptIndex = 0
+        onlineSubsOff = false
+        buildAttempts(r)
         SL.appScope.launch {
             val resume = SL.prefs.positionFor(r.uri)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 if (request?.uri == r.uri) startAttempt(resume)
             }
         }
+    }
+
+    private fun buildAttempts(r: PlayRequest) {
+        val free = r.free
+        if (free != null) {
+            val all = free.sourcesFor(r.episode)
+            qualities = listOf("Auto") + all.sortedBy { if (it.label == "Original") Int.MAX_VALUE else it.height }.map { it.label }
+            val q = quality.takeIf { it in qualities } ?: "Auto"
+            attempts = Commons.ordered(all, q, Img.dataSaver).map { Attempt(it.url, it.label) }
+        } else {
+            qualities = emptyList()
+            attempts = listOf(Attempt(r.uri, ""))
+        }
+        attemptIndex = 0
+    }
+
+    /** Switches to another quality and carries on from the same moment. */
+    fun setQuality(label: String) {
+        val r = request ?: return
+        quality = label
+        chosenQuality = label
+        val at = player.currentPosition.coerceAtLeast(0)
+        error = null
+        buildAttempts(r)
+        startAttempt(at)
     }
 
     fun retry() {
@@ -220,7 +285,7 @@ class WatchController(private val context: Context) {
         val attempt = attempts.getOrNull(attemptIndex) ?: return
         val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
         val free = r.free
-        if (attempt.withOnlineSubs && free != null) {
+        if (!onlineSubsOff && free != null) {
             val file = free.fileFor(r.episode)
             free.subs.forEach { s ->
                 subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(Commons.subtitle(file, s.lang)))
@@ -435,5 +500,11 @@ class WatchController(private val context: Context) {
 
     companion object {
         const val SKIP_MS = 10_000L
+        const val USER_AGENT = "Reelune/2.0 (Android video app)"
+        private var chosenQuality = "Auto"
+        private val NETWORK_ERRORS = setOf(
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        )
     }
 }

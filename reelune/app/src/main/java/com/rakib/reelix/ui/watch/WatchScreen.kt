@@ -26,6 +26,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -88,6 +95,7 @@ import com.rakib.reelix.SL
 import com.rakib.reelix.data.Comment
 import com.rakib.reelix.data.Commons
 import com.rakib.reelix.data.CommonsInfo
+import com.rakib.reelix.ui.free.lengthLabel
 import com.rakib.reelix.data.FileInfo
 import com.rakib.reelix.data.FreeCatalog
 import com.rakib.reelix.data.FreeTitle
@@ -361,6 +369,8 @@ private fun WatchDetails(
     var expanded by remember(request.uri) { mutableStateOf(false) }
     var info by remember(request.uri) { mutableStateOf<FileInfo?>(null) }
     var draft by remember(request.uri) { mutableStateOf("") }
+    var episodesOpen by rememberSaveable { mutableStateOf(true) }
+    var pickEpisode by remember { mutableStateOf(false) }
     val file = free?.fileFor(episode)
     val ep = free?.episodes?.getOrNull(episode)
     val isLike = request.uri in liked
@@ -386,6 +396,19 @@ private fun WatchDetails(
         }
     }
 
+    if (pickEpisode && free != null && free.isSeries) {
+        EpisodePicker(
+            count = free.episodes.size,
+            numbers = free.episodes.map { it.number },
+            current = episode,
+            onPick = { i ->
+                pickEpisode = false
+                if (i != episode) Playback.playFree(free, i)
+            },
+            onDismiss = { pickEpisode = false },
+        )
+    }
+
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 32.dp)) {
         // ---------- title ----------
         item(key = "title") {
@@ -405,7 +428,11 @@ private fun WatchDetails(
                 )
                 Spacer(Modifier.height(6.dp))
                 val meta = when {
-                    free != null && ep != null -> "Episode ${ep.number} • ${ep.year} • ${ep.minutes} min"
+                    free != null && ep != null -> listOfNotNull(
+                        "Episode ${ep.number}",
+                        ep.year.takeIf { it > 0 }?.toString(),
+                        ep.minutes.takeIf { it > 0 }?.let { "$it min" },
+                    ).joinToString(" • ")
                     free != null -> free.meta
                     else -> request.subtitle
                 }
@@ -462,11 +489,10 @@ private fun WatchDetails(
                     }
                     item {
                         ActionPill(painterResource(R.drawable.ic_download), "Download") {
-                            queueDownload(context, Commons.transcode(file, 480), if (ep != null) "${request.title} - ${ep.title}" else request.title)
+                            val all = free.sourcesFor(episode).filter { it.label != "Original" }
+                            val pick = all.firstOrNull { it.height == 480 } ?: all.filter { it.height < 480 }.maxByOrNull { it.height } ?: all.firstOrNull()
+                            queueDownload(context, pick?.url ?: Commons.transcode(file, 480), if (ep != null) "${request.title} - ${ep.title}" else request.title)
                         }
-                    }
-                    item {
-                        ActionPill(painterResource(R.drawable.ic_open), "Source & license") { context.openLink(Commons.page(file)) }
                     }
                 } else if (request.uri.startsWith("http")) {
                     item {
@@ -510,9 +536,61 @@ private fun WatchDetails(
         // ---------- episodes ----------
         if (free != null && free.isSeries) {
             item(key = "ep-head") {
-                SectionTitle("Episodes", "${free.episodes.size}")
+                Row(
+                    Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Episodes", color = TextMain, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.width(8.dp))
+                    Text("${episode + 1} of ${free.episodes.size}", color = TextDim, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { episodesOpen = !episodesOpen }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (episodesOpen) "Hide" else "Show list", color = TextDim, style = MaterialTheme.typography.labelLarge)
+                        Icon(
+                            painterResource(if (episodesOpen) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
+                            null,
+                            tint = TextDim,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
-            itemsIndexed(free.episodes, key = { _, e -> "ep-${e.file}" }) { i, e ->
+            if (!episodesOpen) item(key = "ep-chips") {
+                // Quick picker: "All" opens a grid of every episode number; the numbers scroll sideways.
+                val chips = rememberLazyListState(initialFirstVisibleItemIndex = episode.coerceAtLeast(0))
+                LazyRow(
+                    state = chips,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 6.dp),
+                ) {
+                    item(key = "all") {
+                        Row(
+                            Modifier
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Surface2)
+                                .clickable { pickEpisode = true }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_grid), null, tint = TextMain, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("All", color = TextMain, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                    }
+                    itemsIndexed(free.episodes, key = { _, e -> "chip-${e.number}-${e.file}" }) { i, e ->
+                        EpisodeChip(e.number, playing = i == episode) { if (i != episode) Playback.playFree(free, i) }
+                    }
+                }
+            }
+            if (episodesOpen) itemsIndexed(free.episodes, key = { _, e -> "ep-${e.file}" }) { i, e ->
                 val playing = i == episode
                 Row(
                     Modifier
@@ -529,13 +607,13 @@ private fun WatchDetails(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Surface2),
                     ) {
-                        AsyncImage(Commons.thumb(e.file, 320), e.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        AsyncImage(e.image, e.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         if (playing) {
                             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                                 Text("PLAYING", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.sp)
                             }
                         }
-                        Text(
+                        if (e.minutes > 0) Text(
                             "${e.minutes} min",
                             color = Color.White,
                             fontSize = 10.sp,
@@ -678,6 +756,59 @@ private fun TrackLine(icon: Painter, label: String, value: String) {
 }
 
 @Composable
+private fun EpisodeChip(number: Int, playing: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(38.dp)
+            .widthIn(min = 44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .then(if (playing) Modifier.background(BrandBrush) else Modifier.background(Surface1).border(1.dp, Line, RoundedCornerShape(12.dp)))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("$number", color = if (playing) Color.White else TextMain, fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp)
+    }
+}
+
+/** A grid of every episode number, so you can jump straight to one. */
+@Composable
+private fun EpisodePicker(count: Int, numbers: List<Int>, current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surface1,
+        title = { Text("Go to episode", color = TextMain) },
+        text = {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(52.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.heightIn(max = 360.dp),
+            ) {
+                items(count) { i ->
+                    Box(
+                        Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(if (i == current) Modifier.background(BrandBrush) else Modifier.background(Surface2))
+                            .clickable { onPick(i) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "${numbers.getOrElse(i) { i + 1 }}",
+                            color = if (i == current) Color.White else TextMain,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = TextDim) } },
+    )
+}
+
+@Composable
 private fun SectionTitle(title: String, count: String?) {
     Row(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
@@ -722,7 +853,7 @@ fun RelatedRow(t: FreeTitle, onClick: () -> Unit) {
         ) {
             AsyncImage(t.image, t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Text(
-                if (t.isSeries) "${t.episodes.size} EP" else "${t.minutes} min",
+                if (t.isSeries) "${t.episodes.size} EP" else if (t.minutes > 0) lengthLabel(t.minutes) else "Film",
                 color = Color.White,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -739,7 +870,7 @@ fun RelatedRow(t: FreeTitle, onClick: () -> Unit) {
             Text(t.title, color = TextMain, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Text(t.meta, color = TextDim, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            Text(t.license, color = TextDim.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(t.about, color = TextDim.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -748,7 +879,7 @@ fun RelatedRow(t: FreeTitle, onClick: () -> Unit) {
 // Player settings: audio (dub), subtitles, speed, size
 // ======================================================================
 
-private enum class SettingsPage { Main, Audio, Subtitles, Speed, Size, Sleep }
+private enum class SettingsPage { Main, Quality, Audio, Subtitles, Speed, Size, Sleep }
 
 private val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
@@ -807,6 +938,14 @@ private fun PlayerSettingsSheet(
                 SettingsPage.Main -> {
                     SheetTitle("Player settings")
                     val audioNow = (audio.firstOrNull { it.selected } ?: audio.firstOrNull())?.label ?: "Original"
+                    if (controller.qualities.size > 1) {
+                        val now = controller.playingQuality
+                        SheetRow(
+                            painterResource(R.drawable.ic_quality),
+                            "Quality",
+                            if (controller.quality == "Auto") "Auto${now?.let { " ($it)" } ?: ""}" else controller.quality,
+                        ) { page = SettingsPage.Quality }
+                    }
                     SheetRow(painterResource(R.drawable.ic_audio), "Audio / Dub", if (audio.size > 1) "$audioNow  •  ${audio.size} tracks" else audioNow) {
                         page = SettingsPage.Audio
                     }
@@ -837,6 +976,28 @@ private fun PlayerSettingsSheet(
                     }
                 }
 
+                SettingsPage.Quality -> {
+                    SheetBack("Quality") { page = SettingsPage.Main }
+                    Text(
+                        "Auto starts at 480p for smooth playback and drops lower if your connection is slow.",
+                        color = TextDim,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                    (listOf("Auto") + controller.qualities.filter { it != "Auto" && it != "Original" }.reversed() + controller.qualities.filter { it == "Original" }).forEach { q ->
+                        val label = when (q) {
+                            "Auto" -> "Auto (recommended)"
+                            "1080p" -> "1080p  Full HD"
+                            "720p" -> "720p  HD"
+                            "Original" -> "Original file (largest)"
+                            else -> q
+                        }
+                        ChoiceRow(label, controller.quality == q) {
+                            controller.setQuality(q)
+                            page = SettingsPage.Main
+                        }
+                    }
+                }
                 SettingsPage.Audio -> {
                     SheetBack("Audio / Dub") { page = SettingsPage.Main }
                     if (audio.isEmpty()) {

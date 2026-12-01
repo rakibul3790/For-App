@@ -68,6 +68,7 @@ import coil.compose.AsyncImage
 import com.rakib.reelix.R
 import com.rakib.reelix.SL
 import com.rakib.reelix.data.Commons
+import com.rakib.reelix.player.reeluneExoBuilder
 import com.rakib.reelix.data.FreeCatalog
 import com.rakib.reelix.data.FreeKind
 import com.rakib.reelix.data.FreeTitle
@@ -89,7 +90,7 @@ fun ShortsScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val exo = remember {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
+        reeluneExoBuilder(context.applicationContext).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = true
         }
@@ -103,8 +104,8 @@ fun ShortsScreen() {
     var failed by remember { mutableStateOf(false) }
 
     fun load(title: FreeTitle, index: Int) {
-        val sources = Commons.sources(title.file, dataSaver = true)
-        val url = sources.getOrNull(index) ?: return
+        val sources = Commons.ordered(title.sourcesFor(0), "Auto", dataSaver = true)
+        val url = sources.getOrNull(index)?.url ?: return
         exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
         exo.prepare()
         exo.playWhenReady = !userPaused
@@ -123,7 +124,7 @@ fun ShortsScreen() {
             override fun onPlayerError(error: PlaybackException) {
                 val title = shorts.getOrNull(pager.currentPage) ?: return
                 val next = sourceIndex + 1
-                if (next < Commons.sources(title.file, true).size) {
+                if (next < title.sourcesFor(0).size) {
                     sourceIndex = next
                     load(title, next)
                 } else {

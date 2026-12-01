@@ -4,6 +4,12 @@ import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.rakib.reelix.data.FreeCatalog
+import com.rakib.reelix.player.WatchController
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import com.rakib.reelix.data.Img
 import com.rakib.reelix.data.Prefs
 import com.rakib.reelix.data.TmdbApi
@@ -21,7 +27,19 @@ object SL {
         private set
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** One web client for pictures, with the app's own name so Wikimedia serves it. */
+    val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("User-Agent", WatchController.USER_AGENT).build())
+            }
+            .build()
+    }
+
     fun init(app: Application) {
+        FreeCatalog.init(app)
         prefs = Prefs(app)
         api = TmdbApi { prefs.apiKey.first() }
         appScope.launch { prefs.dataSaver.collect { Img.dataSaver = it } }
@@ -36,7 +54,11 @@ class ReelixApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
-            .crossfade(true)
+            .crossfade(180)
+            .okHttpClient { SL.http }
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("pictures")).maxSizeBytes(200L * 1024 * 1024).build() }
+            .respectCacheHeaders(false)
             .components { add(VideoFrameDecoder.Factory()) }
             .build()
 }

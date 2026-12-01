@@ -132,7 +132,6 @@ fun MeScreen(nav: Nav) {
                             Text(
                                 when {
                                     kids -> "Kids mode is on"
-                                    key.isBlank() -> "TMDB key not added yet (Free tab still works)"
                                     else -> "Movie & series fan"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -215,7 +214,7 @@ fun MeScreen(nav: Nav) {
                 MenuDivider()
                 MenuRow(Icons.Filled.Star, "Theme", themeLabel(themeMode)) { showTheme = true }
                 MenuDivider()
-                MenuRow(Icons.Filled.Settings, "Settings", if (key.isBlank()) "Add your TMDB key" else "Key, name, data saver, Kids PIN") { guarded(nav::settings) }
+                MenuRow(Icons.Filled.Settings, "Settings", "Name, data saver, Kids PIN and more") { guarded(nav::settings) }
                 MenuDivider()
                 MenuRow(Icons.Filled.Share, "Share Reelune", "Tell a friend about the app") {
                     context.shareText("I'm using Reelune to watch free films, anime and my own videos.")

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,6 +76,7 @@ import com.rakib.reelix.ui.theme.BrandBrush
 import com.rakib.reelix.data.DownloadJob
 import com.rakib.reelix.data.MyVideo
 import com.rakib.reelix.ui.common.SectionHeader
+import com.rakib.reelix.ui.common.ContinueCard
 import com.rakib.reelix.ui.common.playVideo
 import com.rakib.reelix.ui.common.toast
 import com.rakib.reelix.ui.theme.Accent
@@ -170,6 +172,7 @@ fun DownloadsScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     val myVideos by SL.prefs.myVideos.collectAsStateWithLifecycle(emptyList())
     val jobs by SL.prefs.downloads.collectAsStateWithLifecycle(emptyList())
+    val history by SL.prefs.history.collectAsStateWithLifecycle(emptyList())
     var refresh by remember { mutableIntStateOf(0) }
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var progress by remember { mutableStateOf<Map<Long, Progress>>(emptyMap()) }
@@ -238,10 +241,33 @@ fun DownloadsScreen(nav: Nav) {
                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                 )
                 Text(
-                    "Videos on your phone, downloads and your saved links.",
+                    "Continue watching, videos on your phone, downloads and saved links.",
                     color = TextDim,
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+        }
+        // "Continue watching" lives here, so Home stays clean.
+        val unfinished = history.filter { it.unfinished }
+        if (unfinished.isNotEmpty()) item(key = "continue") {
+            Column(Modifier.padding(top = 12.dp)) {
+                SectionHeader("Continue watching", onSeeAll = nav::history)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(unfinished, key = { it.key }) { e ->
+                        ContinueCard(
+                            e,
+                            onClick = { context.playVideo(e.key, e.title, e.subtitle, e.image, e.tmdbType, e.tmdbId) },
+                            onRemove = { scope.launch { SL.prefs.removeHistory(e.key) } },
+                        )
+                    }
+                }
+            }
+        }
+        item(key = "head2") {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(14.dp))
                 PhoneVideosCard(onClick = nav::phoneVideos)
                 Spacer(Modifier.height(12.dp))

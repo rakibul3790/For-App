@@ -1,5 +1,7 @@
 package com.rakib.reelix.ui.explore
 
+import com.rakib.reelix.ui.free.FreeExplore
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -132,6 +134,11 @@ fun ExploreScreen(nav: Nav, vm: ExploreViewModel = viewModel(), grid: PagedFeedV
     val feed = vm.feed()
     LaunchedEffect(vm.type) { vm.loadGenres() }
     LaunchedEffect(feed, apiKey) { if (apiKey.isNotBlank() && apiKey != "?") grid.setFeed(feed) }
+    // Without a TMDB key (added only in Settings), Explore browses the free catalog instead.
+    if (apiKey.isBlank()) {
+        FreeExplore()
+        return
+    }
 
     Column(
         Modifier
@@ -203,17 +210,7 @@ fun ExploreScreen(nav: Nav, vm: ExploreViewModel = viewModel(), grid: PagedFeedV
                 .height(1.dp)
                 .background(Line),
         )
-        if (apiKey.isBlank()) {
-            MessageBox(
-                "Add your TMDB key",
-                "Explore needs your free TMDB API key. Add it in Settings.",
-                icon = Icons.Filled.Search,
-                actionLabel = "Open Settings",
-                onAction = nav::settings,
-            )
-        } else {
-            PagedGrid(grid, onOpen = { nav.details(it.mediaType ?: feed.type, it.id) }, emptyText = "No titles match these filters. Try fewer filters.")
-        }
+        PagedGrid(grid, onOpen = { nav.details(it.mediaType ?: feed.type, it.id) }, emptyText = "No titles match these filters. Try fewer filters.")
     }
 }
 

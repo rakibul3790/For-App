@@ -1,0 +1,1311 @@
+[
+ {
+  "id": "sintel",
+  "title": "Sintel",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2010,
+  "genres": [
+   "Fantasy",
+   "Adventure"
+  ],
+  "about": "A lone young woman crosses snowfields, deserts and markets to find the baby dragon she once rescued and raised. A moving fantasy about loyalty, time and letting go.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 3.0",
+  "file": "Sintel movie 4K.webm",
+  "featured": true
+ },
+ {
+  "id": "big-buck-bunny",
+  "title": "Big Buck Bunny",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2008,
+  "genres": [
+   "Comedy",
+   "Family"
+  ],
+  "about": "A big, gentle rabbit just wants to enjoy a sunny day in the meadow, until three small troublemakers go too far. Then he plans a very creative comeback.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 3.0",
+  "file": "Big Buck Bunny 4K.webm",
+  "audio": "No dialogue",
+  "subs": [
+   {
+    "lang": "en",
+    "label": "English"
+   },
+   {
+    "lang": "fr",
+    "label": "French"
+   }
+  ],
+  "kids": true,
+  "featured": true
+ },
+ {
+  "id": "tears-of-steel",
+  "title": "Tears of Steel",
+  "kinds": [
+   "Movie"
+  ],
+  "year": 2012,
+  "genres": [
+   "Sci-Fi",
+   "Action"
+  ],
+  "about": "In a future Amsterdam, a team of scientists and fighters tries a risky plan to undo a broken relationship that set off a war with giant robots.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 3.0",
+  "file": "Tears of Steel 1080p.webm",
+  "featured": true
+ },
+ {
+  "id": "cosmos-laundromat",
+  "title": "Cosmos Laundromat",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2015,
+  "genres": [
+   "Drama",
+   "Fantasy"
+  ],
+  "about": "On a lonely island, a sheep who is tired of life meets a strange salesman who offers him a different life, again and again.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "Cosmos Laundromat - First Cycle - Official Blender Foundation release.webm"
+ },
+ {
+  "id": "elephants-dream",
+  "title": "Elephants Dream",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2006,
+  "genres": [
+   "Sci-Fi",
+   "Surreal"
+  ],
+  "about": "Two men wander through a giant, endless machine. One believes it is a wonderful world, the other starts to doubt everything he is shown.",
+  "credit": "Orange Open Movie Project / Blender Foundation",
+  "license": "CC BY 2.5",
+  "file": "Elephants Dream (2006).webm"
+ },
+ {
+  "id": "sprite-fright",
+  "title": "Sprite Fright",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2021,
+  "genres": [
+   "Horror comedy"
+  ],
+  "about": "A group of rowdy teenagers on a forest trip meet the cute little mushroom people who live there. Cute does not mean harmless.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "Sprite Fright - Blender Open Movie-full movie.webm",
+  "featured": true
+ },
+ {
+  "id": "charge",
+  "title": "Charge",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2022,
+  "genres": [
+   "Action",
+   "Thriller"
+  ],
+  "about": "In a cold, energy-starved world, an old man breaks into a heavily guarded power station to steal the one thing he needs to keep going.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "Charge - Blender Open Movie-full movie.webm"
+ },
+ {
+  "id": "spring",
+  "title": "Spring",
+  "kinds": [
+   "Anime"
+  ],
+  "year": 2019,
+  "genres": [
+   "Fantasy"
+  ],
+  "about": "A shepherd girl and her dog face ancient spirits in the mountains to bring the cycle of life back to their land.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "Spring - Blender Open Movie.webm",
+  "audio": "No dialogue",
+  "kids": true,
+  "featured": true
+ },
+ {
+  "id": "coffee-run",
+  "title": "Coffee Run",
+  "kinds": [
+   "Anime"
+  ],
+  "year": 2020,
+  "genres": [
+   "Drama"
+  ],
+  "about": "Fueled by caffeine, a young woman races through the memories of a relationship that just ended.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "Coffee Run - Blender Open Movie-full movie.webm",
+  "audio": "No dialogue",
+  "kids": true
+ },
+ {
+  "id": "wing-it",
+  "title": "Wing It!",
+  "kinds": [
+   "Anime"
+  ],
+  "year": 2023,
+  "genres": [
+   "Comedy"
+  ],
+  "about": "A rooster and a cat build a home-made rocket in a farmyard. What could possibly go wrong?",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "WING IT! - Blender Open Movie-full movie.webm",
+  "kids": true
+ },
+ {
+  "id": "glass-half",
+  "title": "Glass Half",
+  "kinds": [
+   "Anime"
+  ],
+  "year": 2015,
+  "genres": [
+   "Comedy"
+  ],
+  "about": "Two art lovers in a gallery can't agree on anything, and their argument gets wilder with every painting.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "Glass Half - Blender Open Movie-full movie.webm",
+  "subs": [
+   {
+    "lang": "fr",
+    "label": "French"
+   }
+  ],
+  "kids": true
+ },
+ {
+  "id": "hero",
+  "title": "Hero",
+  "kinds": [
+   "Anime"
+  ],
+  "year": 2018,
+  "genres": [
+   "Action",
+   "Fantasy"
+  ],
+  "about": "A young hero and a stubborn sorceress fight their way through a hand-drawn world, made entirely with Blender's 2D tools.",
+  "credit": "Blender Foundation / Blender Studio",
+  "q": "Hero Blender Grease Pencil",
+  "minMin": 2,
+  "maxMin": 8
+ },
+ {
+  "id": "agent-327",
+  "title": "Agent 327: Operation Barbershop",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2017,
+  "genres": [
+   "Action",
+   "Comedy"
+  ],
+  "about": "Secret agent 327 goes undercover in a barbershop that hides a lot more than combs and scissors.",
+  "credit": "Blender Foundation / Blender Studio",
+  "q": "Agent 327 Operation Barbershop",
+  "minMin": 2,
+  "maxMin": 8
+ },
+ {
+  "id": "sita-sings",
+  "title": "Sita Sings the Blues",
+  "kinds": [
+   "Movie",
+   "Anime"
+  ],
+  "year": 2008,
+  "genres": [
+   "Musical",
+   "Drama"
+  ],
+  "about": "An ancient Indian epic and a modern break-up story told side by side, with songs from the 1920s and bold hand-made animation.",
+  "credit": "Nina Paley",
+  "q": "Sita Sings the Blues",
+  "minMin": 60,
+  "maxMin": 100
+ },
+ {
+  "id": "nosferatu",
+  "title": "Nosferatu",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1922,
+  "genres": [
+   "Horror",
+   "Silent"
+  ],
+  "about": "A young estate agent travels to a remote castle to sell a house to the mysterious Count Orlok, and brings a nightmare back home with him.",
+  "q": "Nosferatu 1922",
+  "minMin": 60,
+  "maxMin": 150,
+  "featured": true
+ },
+ {
+  "id": "night-of-the-living-dead",
+  "title": "Night of the Living Dead",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1968,
+  "genres": [
+   "Horror"
+  ],
+  "about": "Strangers trapped in a farmhouse fight to survive one long night as the dead rise outside.",
+  "q": "Night of the Living Dead 1968",
+  "minMin": 80,
+  "maxMin": 110,
+  "featured": true
+ },
+ {
+  "id": "the-general",
+  "title": "The General",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1926,
+  "genres": [
+   "Comedy",
+   "Action",
+   "Silent"
+  ],
+  "about": "A train engineer chases his stolen locomotive, and the girl he loves, across enemy lines in one of the greatest chase films ever made.",
+  "q": "The General 1926 Buster Keaton",
+  "minMin": 60,
+  "maxMin": 90,
+  "featured": true
+ },
+ {
+  "id": "sherlock-jr",
+  "title": "Sherlock Jr.",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1924,
+  "genres": [
+   "Comedy",
+   "Silent"
+  ],
+  "about": "A movie projectionist who dreams of being a detective walks right into the film on the screen.",
+  "q": "Sherlock Jr. 1924 Buster Keaton",
+  "minMin": 35,
+  "maxMin": 60
+ },
+ {
+  "id": "the-kid",
+  "title": "The Kid",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1921,
+  "genres": [
+   "Comedy",
+   "Drama",
+   "Silent"
+  ],
+  "about": "A poor tramp finds an abandoned baby and raises him as his own, until the authorities come to take the boy away.",
+  "q": "The Kid 1921 Chaplin",
+  "minMin": 45,
+  "maxMin": 80
+ },
+ {
+  "id": "gold-rush",
+  "title": "The Gold Rush",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1925,
+  "genres": [
+   "Comedy",
+   "Adventure",
+   "Silent"
+  ],
+  "about": "A lone prospector braves the frozen North, a hungry cabin mate and a lonely New Year's Eve in search of gold and love.",
+  "q": "The Gold Rush 1925 Chaplin",
+  "minMin": 60,
+  "maxMin": 100
+ },
+ {
+  "id": "safety-last",
+  "title": "Safety Last!",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1923,
+  "genres": [
+   "Comedy",
+   "Silent"
+  ],
+  "about": "A shop clerk trying to impress his girlfriend ends up climbing the outside of a skyscraper, floor by dizzy floor.",
+  "q": "Safety Last 1923 Harold Lloyd",
+  "minMin": 60,
+  "maxMin": 85
+ },
+ {
+  "id": "steamboat-bill",
+  "title": "Steamboat Bill, Jr.",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1928,
+  "genres": [
+   "Comedy",
+   "Silent"
+  ],
+  "about": "A college boy joins his tough father's riverboat just as a rival and a hurricane arrive.",
+  "q": "Steamboat Bill Jr 1928",
+  "minMin": 60,
+  "maxMin": 85
+ },
+ {
+  "id": "caligari",
+  "title": "The Cabinet of Dr. Caligari",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1920,
+  "genres": [
+   "Horror",
+   "Mystery",
+   "Silent"
+  ],
+  "about": "A sinister showman and his sleepwalking servant arrive at a village fair, and a series of murders begins.",
+  "q": "The Cabinet of Dr. Caligari 1920",
+  "minMin": 60,
+  "maxMin": 90
+ },
+ {
+  "id": "metropolis",
+  "title": "Metropolis",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1927,
+  "genres": [
+   "Sci-Fi",
+   "Drama",
+   "Silent"
+  ],
+  "about": "In a towering city of the future, the son of its ruler falls for a woman who speaks for the workers below.",
+  "q": "Metropolis 1927 Fritz Lang",
+  "minMin": 90,
+  "maxMin": 160
+ },
+ {
+  "id": "phantom-opera",
+  "title": "The Phantom of the Opera",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1925,
+  "genres": [
+   "Horror",
+   "Romance",
+   "Silent"
+  ],
+  "about": "A masked genius haunts the Paris Opera House and will do anything to make a young singer a star.",
+  "q": "The Phantom of the Opera 1925",
+  "minMin": 70,
+  "maxMin": 110
+ },
+ {
+  "id": "lost-world",
+  "title": "The Lost World",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1925,
+  "genres": [
+   "Adventure",
+   "Fantasy",
+   "Silent"
+  ],
+  "about": "Explorers find a hidden plateau in South America where dinosaurs still live.",
+  "q": "The Lost World 1925",
+  "minMin": 55,
+  "maxMin": 110,
+  "kids": true
+ },
+ {
+  "id": "potemkin",
+  "title": "Battleship Potemkin",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1925,
+  "genres": [
+   "Drama",
+   "History",
+   "Silent"
+  ],
+  "about": "Sailors on a warship rise up against their officers, and a whole city joins them.",
+  "q": "Battleship Potemkin 1925",
+  "minMin": 60,
+  "maxMin": 90
+ },
+ {
+  "id": "trip-to-the-moon",
+  "title": "A Trip to the Moon",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1902,
+  "genres": [
+   "Sci-Fi",
+   "Silent"
+  ],
+  "about": "Astronomers fire themselves to the Moon in a giant shell and meet its strange people. A famous early film full of camera magic.",
+  "q": "A Trip to the Moon 1902 Melies",
+  "minMin": 8,
+  "maxMin": 20,
+  "kids": true
+ },
+ {
+  "id": "great-train-robbery",
+  "title": "The Great Train Robbery",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1903,
+  "genres": [
+   "Western",
+   "Silent"
+  ],
+  "about": "Bandits hold up a steam train and the townspeople ride out after them. One of the first action films.",
+  "q": "The Great Train Robbery 1903",
+  "minMin": 9,
+  "maxMin": 16
+ },
+ {
+  "id": "his-girl-friday",
+  "title": "His Girl Friday",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1940,
+  "genres": [
+   "Comedy",
+   "Romance"
+  ],
+  "about": "A fast-talking newspaper editor will do anything to stop his best reporter, and ex-wife, from quitting and getting remarried.",
+  "q": "His Girl Friday 1940",
+  "minMin": 85,
+  "maxMin": 100
+ },
+ {
+  "id": "charade",
+  "title": "Charade",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1963,
+  "genres": [
+   "Thriller",
+   "Romance",
+   "Comedy"
+  ],
+  "about": "After her husband is murdered, a woman in Paris is chased by men who want the fortune he stole, and helped by a charming stranger.",
+  "q": "Charade 1963",
+  "minMin": 100,
+  "maxMin": 120,
+  "featured": true
+ },
+ {
+  "id": "detour",
+  "title": "Detour",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1945,
+  "genres": [
+   "Crime",
+   "Film noir"
+  ],
+  "about": "A hitchhiking piano player heading to Los Angeles takes a ride that pulls him into a deadly mess.",
+  "q": "Detour 1945",
+  "minMin": 60,
+  "maxMin": 75
+ },
+ {
+  "id": "doa",
+  "title": "D.O.A.",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1950,
+  "genres": [
+   "Crime",
+   "Film noir"
+  ],
+  "about": "A man learns he has been poisoned and has only days to live, so he sets out to find his own killer.",
+  "q": "D.O.A. 1950",
+  "minMin": 75,
+  "maxMin": 95
+ },
+ {
+  "id": "carnival-of-souls",
+  "title": "Carnival of Souls",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1962,
+  "genres": [
+   "Horror",
+   "Mystery"
+  ],
+  "about": "After a car accident, a church organist is drawn to an abandoned lakeside pavilion and haunted by a pale stranger.",
+  "q": "Carnival of Souls 1962",
+  "minMin": 70,
+  "maxMin": 90
+ },
+ {
+  "id": "last-man-on-earth",
+  "title": "The Last Man on Earth",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1964,
+  "genres": [
+   "Horror",
+   "Sci-Fi"
+  ],
+  "about": "A scientist is the last survivor of a plague that turned everyone else into creatures of the night.",
+  "q": "The Last Man on Earth 1964",
+  "minMin": 80,
+  "maxMin": 95
+ },
+ {
+  "id": "little-shop",
+  "title": "The Little Shop of Horrors",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1960,
+  "genres": [
+   "Comedy",
+   "Horror"
+  ],
+  "about": "A clumsy flower shop worker grows a strange plant with a taste for human blood.",
+  "q": "The Little Shop of Horrors 1960",
+  "minMin": 65,
+  "maxMin": 80
+ },
+ {
+  "id": "house-on-haunted-hill",
+  "title": "House on Haunted Hill",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1959,
+  "genres": [
+   "Horror",
+   "Mystery"
+  ],
+  "about": "A millionaire offers five guests money to spend one night in a haunted house.",
+  "q": "House on Haunted Hill 1959",
+  "minMin": 70,
+  "maxMin": 85
+ },
+ {
+  "id": "plan-9",
+  "title": "Plan 9 from Outer Space",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1957,
+  "genres": [
+   "Sci-Fi",
+   "Comedy"
+  ],
+  "about": "Aliens raise the dead to stop humans from building a doomsday weapon. Often called the best worst movie ever made.",
+  "q": "Plan 9 from Outer Space",
+  "minMin": 70,
+  "maxMin": 85
+ },
+ {
+  "id": "scarlet-street",
+  "title": "Scarlet Street",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1945,
+  "genres": [
+   "Crime",
+   "Film noir"
+  ],
+  "about": "A shy cashier and painter is drawn into a con by a woman and her cruel boyfriend.",
+  "q": "Scarlet Street 1945",
+  "minMin": 90,
+  "maxMin": 110
+ },
+ {
+  "id": "the-stranger",
+  "title": "The Stranger",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1946,
+  "genres": [
+   "Thriller",
+   "Film noir"
+  ],
+  "about": "An investigator hunts a war criminal hiding as a teacher in a quiet Connecticut town.",
+  "q": "The Stranger 1946 Orson Welles",
+  "minMin": 85,
+  "maxMin": 100
+ },
+ {
+  "id": "royal-wedding",
+  "title": "Royal Wedding",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1951,
+  "genres": [
+   "Musical",
+   "Romance"
+  ],
+  "about": "A brother and sister dance act travels to London during a royal wedding and both fall in love. Includes the famous dance on the ceiling.",
+  "q": "Royal Wedding 1951",
+  "minMin": 85,
+  "maxMin": 100
+ },
+ {
+  "id": "mclintock",
+  "title": "McLintock!",
+  "kinds": [
+   "Movie",
+   "Classic"
+  ],
+  "year": 1963,
+  "genres": [
+   "Western",
+   "Comedy"
+  ],
+  "about": "A rich cattle baron's estranged wife comes back to town, and a lot of fists fly.",
+  "q": "McLintock 1963",
+  "minMin": 110,
+  "maxMin": 135
+ },
+ {
+  "id": "gullivers-travels",
+  "title": "Gulliver's Travels",
+  "kinds": [
+   "Movie",
+   "Anime",
+   "Classic"
+  ],
+  "year": 1939,
+  "genres": [
+   "Animation",
+   "Adventure",
+   "Family"
+  ],
+  "about": "A shipwrecked sailor wakes up in Lilliput, a land of tiny people about to go to war over a song. A full-length classic cartoon.",
+  "q": "Gulliver's Travels 1939 Fleischer",
+  "minMin": 70,
+  "maxMin": 85,
+  "kids": true,
+  "featured": true
+ },
+ {
+  "id": "prince-achmed",
+  "title": "The Adventures of Prince Achmed",
+  "kinds": [
+   "Movie",
+   "Anime",
+   "Classic"
+  ],
+  "year": 1926,
+  "genres": [
+   "Animation",
+   "Fantasy",
+   "Silent"
+  ],
+  "about": "A prince on a flying horse, a sorcerer and a magic lamp in the oldest surviving animated feature, made with paper silhouettes.",
+  "q": "The Adventures of Prince Achmed 1926",
+  "minMin": 50,
+  "maxMin": 90,
+  "kids": true
+ },
+ {
+  "id": "gertie",
+  "title": "Gertie the Dinosaur",
+  "kinds": [
+   "Anime",
+   "Classic"
+  ],
+  "year": 1914,
+  "genres": [
+   "Animation",
+   "Family",
+   "Silent"
+  ],
+  "about": "A cartoonist bets his friends that he can make a dinosaur come alive, and Gertie does tricks on command.",
+  "q": "Gertie the Dinosaur 1914",
+  "minMin": 5,
+  "maxMin": 20,
+  "kids": true
+ },
+ {
+  "id": "namakura-gatana",
+  "title": "Namakura Gatana",
+  "kinds": [
+   "Anime",
+   "Classic"
+  ],
+  "year": 1917,
+  "genres": [
+   "Animation",
+   "Comedy",
+   "Silent"
+  ],
+  "about": "A samurai buys a dull sword and tries it out on passers-by, with silly results. The oldest Japanese anime that still exists.",
+  "q": "Namakura Gatana 1917",
+  "minMin": 1,
+  "maxMin": 10
+ },
+ {
+  "id": "nanook",
+  "title": "Nanook of the North",
+  "kinds": [
+   "Documentary",
+   "Classic"
+  ],
+  "year": 1922,
+  "genres": [
+   "Documentary",
+   "Silent"
+  ],
+  "about": "A year in the life of an Inuk hunter and his family in the Canadian Arctic. One of the first feature documentaries.",
+  "q": "Nanook of the North 1922",
+  "minMin": 55,
+  "maxMin": 85,
+  "kids": true
+ },
+ {
+  "id": "man-with-camera",
+  "title": "Man with a Movie Camera",
+  "kinds": [
+   "Documentary",
+   "Classic"
+  ],
+  "year": 1929,
+  "genres": [
+   "Documentary",
+   "Silent"
+  ],
+  "about": "A day in the life of Soviet cities, filmed with every camera trick its makers could invent.",
+  "q": "Man with a Movie Camera 1929",
+  "minMin": 60,
+  "maxMin": 80
+ },
+ {
+  "id": "plow-plains",
+  "title": "The Plow That Broke the Plains",
+  "kinds": [
+   "Documentary",
+   "Classic"
+  ],
+  "year": 1936,
+  "genres": [
+   "Documentary",
+   "History"
+  ],
+  "about": "How farming the Great Plains led to the Dust Bowl. A US government film with a famous music score.",
+  "q": "The Plow That Broke the Plains 1936",
+  "minMin": 20,
+  "maxMin": 35
+ },
+ {
+  "id": "the-river",
+  "title": "The River",
+  "kinds": [
+   "Documentary",
+   "Classic"
+  ],
+  "year": 1938,
+  "genres": [
+   "Documentary",
+   "History"
+  ],
+  "about": "The story of the Mississippi River, its floods and the people who live along it.",
+  "q": "The River 1938 Pare Lorentz",
+  "minMin": 25,
+  "maxMin": 40
+ },
+ {
+  "id": "apollo-11",
+  "title": "The Eagle Has Landed: The Flight of Apollo 11",
+  "kinds": [
+   "Documentary"
+  ],
+  "year": 1969,
+  "genres": [
+   "Documentary",
+   "Space"
+  ],
+  "about": "NASA's own film of the first Moon landing, from launch to splashdown.",
+  "q": "The Eagle Has Landed Flight of Apollo 11",
+  "minMin": 20,
+  "maxMin": 40,
+  "kids": true,
+  "featured": true
+ },
+ {
+  "id": "duck-and-cover",
+  "title": "Duck and Cover",
+  "kinds": [
+   "Documentary",
+   "Classic"
+  ],
+  "year": 1951,
+  "genres": [
+   "Documentary",
+   "History"
+  ],
+  "about": "A Cold War film that taught American schoolchildren what to do in an atomic attack, with Bert the Turtle.",
+  "q": "Duck and Cover 1951",
+  "minMin": 7,
+  "maxMin": 12
+ },
+ {
+  "id": "caminandes",
+  "title": "Caminandes",
+  "kinds": [
+   "Series",
+   "Anime"
+  ],
+  "year": 2013,
+  "genres": [
+   "Comedy",
+   "Family"
+  ],
+  "about": "Koro the llama lives in Patagonia and always finds a way to the greener grass, whatever stands in his way.",
+  "credit": "Blender Foundation / Blender Studio",
+  "audio": "No dialogue",
+  "kids": true,
+  "featured": true,
+  "episodes": [
+   {
+    "number": 1,
+    "title": "Llama Drama",
+    "about": "Koro wants to cross a road, but the road has other plans.",
+    "year": 2013,
+    "license": "CC BY 3.0",
+    "file": "Caminandes- Llama Drama - Short Movie.ogv"
+   },
+   {
+    "number": 2,
+    "title": "Gran Dillama",
+    "about": "The grass on the other side of the fence looks so much better.",
+    "year": 2013,
+    "license": "CC BY-SA 3.0",
+    "file": "Caminandes, Gran Dillama - Blender Foundation.webm"
+   },
+   {
+    "number": 3,
+    "title": "Llamigos",
+    "about": "Winter is hard, and Koro meets a penguin who wants the same berries.",
+    "year": 2016,
+    "license": "CC BY 3.0",
+    "file": "Caminandes 3 - Llamigos - Blender Animated Short.webm"
+   }
+  ]
+ },
+ {
+  "id": "pepper-carrot",
+  "title": "Pepper & Carrot",
+  "kinds": [
+   "Series",
+   "Anime"
+  ],
+  "year": 2017,
+  "genres": [
+   "Fantasy",
+   "Comedy"
+  ],
+  "about": "A young witch named Pepper and her cat Carrot get into magical trouble. An anime-style motion comic by the Morevna Project from the free comic by David Revoy.",
+  "credit": "Morevna Project, based on Pepper&Carrot by David Revoy",
+  "kids": true,
+  "subs": [
+   {
+    "lang": "fr",
+    "label": "French"
+   },
+   {
+    "lang": "it",
+    "label": "Italian"
+   },
+   {
+    "lang": "eo",
+    "label": "Esperanto"
+   }
+  ],
+  "episodes": [
+   {
+    "number": 3,
+    "title": "The Secret Ingredients",
+    "about": "Pepper needs rare ingredients for a potion, and the market is full of rivals.",
+    "q": "Pepper&Carrot animated comic Episode 3",
+    "minMin": 1,
+    "maxMin": 12
+   },
+   {
+    "number": 4,
+    "title": "Stroke of Genius",
+    "about": "Pepper tries one last potion before the big contest.",
+    "q": "Pepper&Carrot animated comic Episode 4",
+    "minMin": 1,
+    "maxMin": 12
+   },
+   {
+    "number": 6,
+    "title": "The Potion Contest",
+    "about": "Pepper enters a potion contest to win a big prize, but her potion has a mind of its own.",
+    "year": 2017,
+    "license": "CC BY 4.0",
+    "file": "Morevna Project - Pepper&Carrot (animated comic) - Episode 6 - The Potion Contest.webm"
+   }
+  ]
+ },
+ {
+  "id": "fairy-tale-cartoons",
+  "title": "Classic Fairy Tale Cartoons",
+  "kinds": [
+   "Series",
+   "Anime",
+   "Classic"
+  ],
+  "year": 1934,
+  "genres": [
+   "Animation",
+   "Family"
+  ],
+  "about": "Colourful 1930s cartoons that retell famous fairy tales, from beanstalks and magic lamps to talking cats.",
+  "credit": "Ub Iwerks studio (public domain)",
+  "kids": true,
+  "episodes": [
+   {
+    "number": 1,
+    "title": "Jack and the Beanstalk",
+    "about": "Jack trades the family cow for magic beans and climbs to a giant's castle.",
+    "year": 1933,
+    "q": "Jack and the Beanstalk 1933 Iwerks",
+    "minMin": 5,
+    "maxMin": 12
+   },
+   {
+    "number": 2,
+    "title": "Aladdin and the Wonderful Lamp",
+    "about": "A poor boy finds a lamp with a genie inside.",
+    "year": 1934,
+    "q": "Aladdin and the Wonderful Lamp 1934",
+    "minMin": 5,
+    "maxMin": 12
+   },
+   {
+    "number": 3,
+    "title": "The Brave Tin Soldier",
+    "about": "A toy soldier loves a toy ballerina, and the other toys put him on trial.",
+    "year": 1934,
+    "q": "The Brave Tin Soldier 1934",
+    "minMin": 5,
+    "maxMin": 12
+   },
+   {
+    "number": 4,
+    "title": "Puss in Boots",
+    "about": "A clever cat helps his poor master win a princess.",
+    "year": 1934,
+    "q": "Puss in Boots 1934 Iwerks",
+    "minMin": 5,
+    "maxMin": 12
+   },
+   {
+    "number": 5,
+    "title": "Sinbad the Sailor",
+    "about": "Sinbad sails off in search of treasure and runs into a giant bird.",
+    "year": 1935,
+    "q": "Sinbad the Sailor 1935 Iwerks",
+    "minMin": 5,
+    "maxMin": 12
+   },
+   {
+    "number": 6,
+    "title": "Little Red Riding Hood",
+    "about": "A girl on her way to grandma's meets a very hungry wolf.",
+    "year": 1934,
+    "q": "Little Red Riding Hood 1934 Iwerks",
+    "minMin": 5,
+    "maxMin": 12
+   },
+   {
+    "number": 7,
+    "title": "Dick Whittington's Cat",
+    "about": "A poor boy and his cat go looking for fortune in London.",
+    "year": 1936,
+    "q": "Dick Whittington's Cat 1936",
+    "minMin": 5,
+    "maxMin": 12
+   }
+  ]
+ },
+ {
+  "id": "why-we-fight",
+  "title": "Why We Fight",
+  "kinds": [
+   "Series",
+   "Documentary",
+   "Classic"
+  ],
+  "year": 1942,
+  "genres": [
+   "Documentary",
+   "History",
+   "War"
+  ],
+  "about": "A seven-part US government film series made during World War II, explaining the war to American soldiers and audiences.",
+  "credit": "Frank Capra / US War Department (public domain)",
+  "episodes": [
+   {
+    "number": 1,
+    "title": "Prelude to War",
+    "about": "How the war began and what was at stake.",
+    "year": 1942,
+    "q": "Why We Fight Prelude to War",
+    "minMin": 40,
+    "maxMin": 70
+   },
+   {
+    "number": 2,
+    "title": "The Nazis Strike",
+    "about": "The rise of Nazi Germany and its first invasions.",
+    "year": 1943,
+    "q": "Why We Fight The Nazis Strike",
+    "minMin": 30,
+    "maxMin": 60
+   },
+   {
+    "number": 3,
+    "title": "Divide and Conquer",
+    "about": "The fall of Western Europe in 1940.",
+    "year": 1943,
+    "q": "Why We Fight Divide and Conquer",
+    "minMin": 40,
+    "maxMin": 70
+   },
+   {
+    "number": 4,
+    "title": "The Battle of Britain",
+    "about": "Britain holds out against the air war.",
+    "year": 1943,
+    "q": "Why We Fight The Battle of Britain",
+    "minMin": 40,
+    "maxMin": 70
+   },
+   {
+    "number": 5,
+    "title": "The Battle of Russia",
+    "about": "The Soviet Union fights back.",
+    "year": 1943,
+    "q": "Why We Fight The Battle of Russia",
+    "minMin": 60,
+    "maxMin": 100
+   },
+   {
+    "number": 6,
+    "title": "The Battle of China",
+    "about": "China's long war against invasion.",
+    "year": 1944,
+    "q": "Why We Fight The Battle of China",
+    "minMin": 50,
+    "maxMin": 80
+   },
+   {
+    "number": 7,
+    "title": "War Comes to America",
+    "about": "How the United States came into the war.",
+    "year": 1945,
+    "q": "Why We Fight War Comes to America",
+    "minMin": 50,
+    "maxMin": 80
+   }
+  ]
+ },
+ {
+  "id": "daily-dweebs",
+  "title": "The Daily Dweebs",
+  "kinds": [
+   "Short",
+   "Anime"
+  ],
+  "year": 2017,
+  "genres": [
+   "Comedy"
+  ],
+  "about": "A very excited little dog and a very busy day.",
+  "credit": "Blender Foundation / Blender Studio",
+  "license": "CC BY 4.0",
+  "file": "The Daily Dweebs - Blender Open Movie-full movie.webm",
+  "audio": "No dialogue",
+  "kids": true
+ },
+ {
+  "id": "gokak",
+  "title": "Gokak Falls",
+  "kinds": [
+   "Short"
+  ],
+  "year": 2016,
+  "genres": [
+   "Nature"
+  ],
+  "about": "A wide river drops over a horseshoe cliff in Karnataka, India.",
+  "credit": "Wikimedia Commons contributor",
+  "file": "Gokak waterfalls video.webm",
+  "audio": "Natural sound",
+  "kids": true
+ },
+ {
+  "id": "eidfjord",
+  "title": "Eidfjord Waterfall",
+  "kinds": [
+   "Short"
+  ],
+  "year": 2016,
+  "genres": [
+   "Nature"
+  ],
+  "about": "Cold water rushing down the rocks of a Norwegian fjord.",
+  "credit": "Wikimedia Commons contributor",
+  "file": "Eidfjord waterfall.webm",
+  "audio": "Natural sound",
+  "kids": true
+ },
+ {
+  "id": "furong",
+  "title": "Furong Waterfall",
+  "kinds": [
+   "Short"
+  ],
+  "year": 2016,
+  "genres": [
+   "Nature"
+  ],
+  "about": "A tall curtain of water in green hills.",
+  "credit": "Wikimedia Commons contributor",
+  "file": "Furong waterfall.webm",
+  "audio": "Natural sound",
+  "kids": true
+ },
+ {
+  "id": "varkala",
+  "title": "Varkala Beach",
+  "kinds": [
+   "Short"
+  ],
+  "year": 2016,
+  "genres": [
+   "Nature"
+  ],
+  "about": "Waves rolling onto the cliffs and sand of Varkala, Kerala.",
+  "credit": "Wikimedia Commons contributor",
+  "file": "Varkala Beach.webm",
+  "audio": "Natural sound",
+  "kids": true
+ },
+ {
+  "id": "san-ramon",
+  "title": "San Ramon Falls",
+  "kinds": [
+   "Short"
+  ],
+  "year": 2016,
+  "genres": [
+   "Nature"
+  ],
+  "about": "A small waterfall in a quiet park.",
+  "credit": "Wikimedia Commons contributor",
+  "file": "San Ramon Waterfall Park 1 2016-05-15.webm",
+  "audio": "Natural sound",
+  "kids": true
+ },
+ {
+  "id": "norrkoping",
+  "title": "City Waterfall",
+  "kinds": [
+   "Short"
+  ],
+  "year": 2016,
+  "genres": [
+   "Nature"
+  ],
+  "about": "Water roaring through the old industrial quarter of Norrköping, Sweden.",
+  "credit": "Wikimedia Commons contributor",
+  "file": "Waterfall in the industrial part of Norrköping (1)..webm",
+  "audio": "Natural sound",
+  "kids": true
+ }
+]

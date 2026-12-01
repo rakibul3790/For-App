@@ -8,6 +8,22 @@ import android.provider.Settings
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
+import com.rakib.reelix.ui.theme.Accent2
+import com.rakib.reelix.ui.theme.BrandBrush
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -345,8 +361,8 @@ fun PlayerSurface(
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White) }
                 }
 
-                // center
-                Row(
+                // center (hidden while an error card shows, so nothing overlaps)
+                if (c.error == null) Row(
                     Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 56.dp else 36.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -399,24 +415,21 @@ fun PlayerSurface(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val shown = if (dragging >= 0f) (dragging * c.duration).toLong() else c.position
                         Text(
-                            "${clock(shown)} / ${clock(c.duration)}",
-                            color = Color.White,
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) { append(clock(shown)) }
+                                withStyle(SpanStyle(color = Color.White.copy(alpha = 0.6f))) { append("  /  ${clock(c.duration)}") }
+                            },
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
                         )
                         c.sleepLabel()?.let { label ->
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                label,
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.18f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                            Chip(label)
                         }
                         Spacer(Modifier.weight(1f))
+                        c.playingQuality?.let { q ->
+                            Chip(if (c.quality == "Auto") "Auto • $q" else q, onClick = onSettings)
+                            Spacer(Modifier.width(4.dp))
+                        }
                         if (hasNext) {
                             IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
                                 Icon(painterResource(R.drawable.ic_skip_next), "Next episode", tint = Color.White)
@@ -431,24 +444,23 @@ fun PlayerSurface(
                         }
                     }
                     val fraction = if (c.duration > 0) (c.position.toFloat() / c.duration).coerceIn(0f, 1f) else 0f
-                    Slider(
-                        value = if (dragging >= 0f) dragging else fraction,
-                        onValueChange = {
+                    val bufferedFraction = if (c.duration > 0) (c.buffered.toFloat() / c.duration).coerceIn(0f, 1f) else 0f
+                    TimeBar(
+                        played = if (dragging >= 0f) dragging else fraction,
+                        buffered = bufferedFraction,
+                        duration = c.duration,
+                        dragging = dragging >= 0f,
+                        onDrag = {
                             dragging = it
                             interaction++
                         },
-                        onValueChangeFinished = {
+                        onDone = {
                             if (dragging >= 0f && c.duration > 0) c.seekTo((dragging * c.duration).toLong())
                             dragging = -1f
                         },
-                        colors = SliderDefaults.colors(
-                            thumbColor = Accent,
-                            activeTrackColor = Accent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (fullscreen) 36.dp else 26.dp),
+                            .height(if (fullscreen) 34.dp else 26.dp),
                     )
                 }
             }
@@ -545,23 +557,14 @@ fun PlayerSurface(
         // ---------- swipe seek preview ----------
         val preview = seekPreview
         if (preview != null) {
-            val delta = preview - c.player.currentPosition
-            Column(
-                Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "${if (delta >= 0) "+" else "-"}${clock(abs(delta))}",
-                    color = Accent,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 22.sp,
-                )
-                Text("${clock(preview)} / ${clock(c.duration)}", color = Color.White, fontSize = 13.sp)
-            }
+            val from = c.player.currentPosition.coerceAtLeast(0)
+            SeekPreviewCard(
+                target = preview,
+                from = from,
+                duration = c.duration,
+                big = fullscreen,
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
 
         // ---------- brightness / volume bubble ----------
@@ -605,21 +608,187 @@ fun PlayerSurface(
 
         // ---------- error ----------
         val err = c.error
-        if (err != null) {
+        if (err != null && !pip) {
             Column(
                 Modifier
                     .align(Alignment.Center)
-                    .padding(24.dp),
+                    .padding(horizontal = 28.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xE6121218))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(err, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = c::retry) {
-                    Icon(Icons.Filled.Refresh, null, tint = Accent)
+                Text(err, color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(BrandBrush)
+                        .clickable(onClick = c::retry)
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Try again", color = Accent)
+                    Text("Try again", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, onClick: (() -> Unit)? = null) {
+    Text(
+        text,
+        color = Color.White,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.16f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+    )
+}
+
+/**
+ * The video's time line: a slim rounded track, the part already loaded, the watched part in the
+ * brand gradient and a round handle that grows while you drag it, with the time shown above it.
+ */
+@Composable
+private fun TimeBar(
+    played: Float,
+    buffered: Float,
+    duration: Long,
+    dragging: Boolean,
+    onDrag: (Float) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val track by animateDpAsState(if (dragging) 6.dp else 3.5.dp, label = "track")
+    val knob by animateDpAsState(if (dragging) 18.dp else 12.dp, label = "knob")
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier
+            .pointerInput(duration) {
+                detectTapGestures(
+                    onPress = { o ->
+                        onDrag((o.x / size.width).coerceIn(0f, 1f))
+                        // a drag takes over from here if the finger moves; then the drag ends it
+                        if (tryAwaitRelease()) onDone()
+                    },
+                )
+            }
+            .pointerInput(duration) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> onDrag((o.x / size.width).coerceIn(0f, 1f)) },
+                    onDragEnd = onDone,
+                    onDragCancel = onDone,
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        onDrag((change.position.x / size.width).coerceIn(0f, 1f))
+                    },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val widthPx = with(density) { maxWidth.toPx() }
+        Canvas(Modifier.fillMaxWidth().height(knob)) {
+            val y = size.height / 2f
+            val h = track.toPx()
+            val r = CornerRadius(h / 2f, h / 2f)
+            drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(0f, y - h / 2f), Size(size.width, h), r)
+            drawRoundRect(Color.White.copy(alpha = 0.42f), Offset(0f, y - h / 2f), Size(size.width * buffered, h), r)
+            val playedW = size.width * played
+            if (playedW > 0f) {
+                drawRoundRect(
+                    Brush.horizontalGradient(listOf(Accent, Accent2), startX = 0f, endX = size.width.coerceAtLeast(1f)),
+                    Offset(0f, y - h / 2f),
+                    Size(playedW, h),
+                    r,
+                )
+            }
+            val kr = knob.toPx() / 2f
+            val cx = playedW.coerceIn(kr, size.width - kr)
+            if (dragging) drawCircle(Accent2.copy(alpha = 0.28f), kr * 1.7f, Offset(cx, y))
+            drawCircle(Color.White, kr, Offset(cx, y))
+            drawCircle(Accent2, kr * 0.42f, Offset(cx, y))
+        }
+        if (dragging && duration > 0) {
+            val label = clock((played * duration).toLong())
+            val bubbleW = with(density) { 64.dp.toPx() }
+            val x = (widthPx * played - bubbleW / 2f).coerceIn(0f, (widthPx - bubbleW).coerceAtLeast(0f))
+            Text(
+                label,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .offset { IntOffset(x.roundToInt(), (-30).dp.roundToPx()) }
+                    .width(64.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.8f))
+                    .padding(vertical = 3.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Shown while you swipe across the video to seek: the time you will land on, how far that is
+ * from where you were, and where it sits in the whole video.
+ */
+@Composable
+private fun SeekPreviewCard(target: Long, from: Long, duration: Long, big: Boolean, modifier: Modifier = Modifier) {
+    val delta = target - from
+    val forward = delta >= 0
+    Column(
+        modifier
+            .width(if (big) 230.dp else 190.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xD90E0E14))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(BrandBrush)
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(if (forward) R.drawable.ic_forward_arrow else R.drawable.ic_back),
+                null,
+                tint = Color.White,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("${if (forward) "+" else "-"}${clock(abs(delta))}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(clock(target), color = Color.White, fontWeight = FontWeight.Black, fontSize = if (big) 30.sp else 24.sp)
+        if (duration > 0) {
+            Spacer(Modifier.height(8.dp))
+            val f = (target.toFloat() / duration).coerceIn(0f, 1f)
+            val start = (from.toFloat() / duration).coerceIn(0f, 1f)
+            Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+                val r = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(Color.White.copy(alpha = 0.18f), cornerRadius = r)
+                drawRoundRect(
+                    Brush.horizontalGradient(listOf(Accent, Accent2), endX = size.width.coerceAtLeast(1f)),
+                    size = Size(size.width * f, size.height),
+                    cornerRadius = r,
+                )
+                drawCircle(Color.White.copy(alpha = 0.7f), size.height * 0.45f, Offset(size.width * start, size.height / 2f))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(clock(duration), color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.align(Alignment.End))
         }
     }
 }

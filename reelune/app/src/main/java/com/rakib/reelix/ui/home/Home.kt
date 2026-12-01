@@ -72,6 +72,7 @@ import com.rakib.reelix.R
 import com.rakib.reelix.SL
 import com.rakib.reelix.data.KidsMode
 import com.rakib.reelix.ui.free.freeHeroItem
+import com.rakib.reelix.ui.free.freeTabs
 import com.rakib.reelix.ui.free.freeRowItems
 import com.rakib.reelix.ui.theme.BrandBrush
 import androidx.compose.foundation.Image
@@ -129,7 +130,7 @@ data class TabData(
 class HomeViewModel : ViewModel() {
     var selected by mutableIntStateOf(0)
         private set
-    var hasKey by mutableStateOf(true)
+    var hasKey by mutableStateOf(false)
         private set
     val data = mutableStateMapOf<Int, TabData>()
     private var lastKey: String? = null
@@ -139,20 +140,22 @@ class HomeViewModel : ViewModel() {
             SL.prefs.apiKey.collect { key ->
                 if (lastKey != null && lastKey != key) data.clear()
                 lastKey = key
+                val had = hasKey
                 hasKey = key.isNotBlank()
+                if (had != hasKey) selected = 0 // the tabs change, so start again at the first one
                 if (hasKey && selected > 0) ensure(selected)
             }
         }
     }
 
-    /** 0 is the Free tab; 1 and up are the TMDB tabs. */
+    /** With a TMDB key, 0 is the Free tab and 1 and up are the TMDB tabs. Without one, every tab is a free category. */
     fun select(index: Int) {
         selected = index
         if (hasKey && index > 0) ensure(index)
     }
 
     fun retry() {
-        if (selected == 0) return
+        if (selected == 0 || !hasKey) return
         data.remove(selected)
         ensure(selected)
     }
@@ -195,15 +198,20 @@ class HomeViewModel : ViewModel() {
 fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val history by SL.prefs.history.collectAsStateWithLifecycle(emptyList())
     val watchlist by SL.prefs.watchlist.collectAsStateWithLifecycle(emptyList())
     val listState = rememberLazyListState()
     val kids = KidsMode.on
     LaunchedEffect(kids) { if (kids && vm.selected != 0) vm.select(0) }
-    val onFree = vm.selected == 0 || kids
-    val tab = if (onFree) null else Feeds.tabs[vm.selected - 1]
+    // TMDB settings live only in Settings. Without a key, Home shows the free catalog in categories.
+    val onFree = kids || !vm.hasKey || vm.selected == 0
+    val freeKind = if (!kids && !vm.hasKey) freeTabs.getOrNull(vm.selected)?.kind else null
+    val tab = if (onFree) null else Feeds.tabs.getOrNull(vm.selected - 1)
     val tabData = if (onFree) null else vm.data[vm.selected]
-    val tabTitles = if (kids) listOf("For Kids") else listOf("Free") + Feeds.tabs.map { it.title }
+    val tabTitles = when {
+        kids -> listOf("For Kids")
+        vm.hasKey -> listOf("Free") + Feeds.tabs.map { it.title }
+        else -> freeTabs.map { it.title }
+    }
 
     val solidTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 420 }
@@ -221,9 +229,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
             contentPadding = PaddingValues(bottom = 28.dp),
         ) {
             if (onFree) {
-                freeHeroItem()
-            } else if (!vm.hasKey) {
-                item(key = "welcome") { WelcomeKey(onOpenSettings = nav::settings) }
+                freeHeroItem(freeKind)
             } else item(key = "hero-${vm.selected}") {
                 Hero(
                     items = tabData?.hero.orEmpty(),
@@ -240,21 +246,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
                 )
             }
 
-            if (onFree || tab?.showContinue == true) {
-                val unfinished = history.filter { it.unfinished }
-                if (unfinished.isNotEmpty()) {
-                    item(key = "continue") {
-                        ContinueRow(
-                            entries = unfinished,
-                            onPlay = { e -> context.playVideo(e.key, e.title, e.subtitle, e.image, e.tmdbType, e.tmdbId) },
-                            onRemove = { e -> scope.launch { SL.prefs.removeHistory(e.key) } },
-                            onSeeAll = nav::history,
-                        )
-                    }
-                }
-            }
-
-            if (onFree) freeRowItems(nav)
+            if (onFree) freeRowItems(nav, freeKind)
 
             val genres = tabData?.genres.orEmpty()
             val genreType = tab?.genreType
@@ -270,7 +262,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
             }
 
             when {
-                onFree || !vm.hasKey -> Unit
+                onFree -> Unit
                 tabData == null || tabData.loading -> items(3) { RowSkeleton() }
                 tabData?.error != null -> item(key = "error") {
                     ErrorBox(tabData?.error.orEmpty(), onRetry = vm::retry, modifier = Modifier.height(320.dp))
@@ -288,7 +280,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
 
             item(key = "footer") {
                 Text(
-                    if (onFree) "Free titles stream from Wikimedia Commons under each creator's license."
+                    if (onFree) "Free titles are public domain or Creative Commons and stream from Wikimedia Commons."
                     else "Movie and show data from TMDB. Reelune is not endorsed or certified by TMDB.",
                     color = TextDim.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.labelSmall,
@@ -507,26 +499,6 @@ private fun Hero(
 }
 
 @Composable
-private fun ContinueRow(
-    entries: List<WatchEntry>,
-    onPlay: (WatchEntry) -> Unit,
-    onRemove: (WatchEntry) -> Unit,
-    onSeeAll: () -> Unit,
-) {
-    Column {
-        SectionHeader("Continue Watching", onSeeAll)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(entries, key = { it.key }) { e ->
-                ContinueCard(e, onClick = { onPlay(e) }, onRemove = { onRemove(e) })
-            }
-        }
-    }
-}
-
-@Composable
 private fun GenreChips(genres: List<Genre>, onClick: (Genre) -> Unit) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -548,22 +520,3 @@ private fun GenreChips(genres: List<Genre>, onClick: (Genre) -> Unit) {
     }
 }
 
-@Composable
-private fun WelcomeKey(onOpenSettings: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 110.dp, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        MessageBox(
-            title = "Add your free TMDB key",
-            message = "These tabs show movies, series, anime and K-dramas from TMDB, a free movie database. " +
-                "Add your free TMDB API key once in Settings and everything loads. The Free tab works without it.",
-            icon = Icons.Filled.Star,
-            actionLabel = "Add API key",
-            onAction = onOpenSettings,
-        )
-    }
-}

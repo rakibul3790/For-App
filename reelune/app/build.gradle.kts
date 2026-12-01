@@ -13,8 +13,8 @@ android {
         applicationId = "com.rakib.reelix"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
     }
 
     // One fixed key, so a new APK installs over the old one without uninstalling.

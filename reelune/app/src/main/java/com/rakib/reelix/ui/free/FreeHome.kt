@@ -35,6 +35,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,63 +74,100 @@ import com.rakib.reelix.ui.theme.TextDim
 import com.rakib.reelix.ui.theme.TextMain
 import kotlinx.coroutines.delay
 
-/** The banner at the top of the Free tab. */
-fun LazyListScope.freeHeroItem() {
-    item(key = "free-hero") { FreeHero(FreeCatalog.featured) }
+/** The free categories shown as tabs on Home. A null kind is "For You", a mix of everything. */
+data class FreeTab(val title: String, val kind: FreeKind?)
+
+val freeTabs = listOf(
+    FreeTab("For You", null),
+    FreeTab("Movies", FreeKind.Movie),
+    FreeTab("Series", FreeKind.Series),
+    FreeTab("Anime", FreeKind.Anime),
+    FreeTab("Classics", FreeKind.Classic),
+    FreeTab("Docs", FreeKind.Documentary),
+)
+
+/** The banner at the top of a free tab. */
+fun LazyListScope.freeHeroItem(kind: FreeKind? = null) {
+    item(key = "free-hero-${kind?.name ?: "all"}") {
+        val list = if (kind == null) FreeCatalog.featured
+        else FreeCatalog.of(kind).sortedByDescending { it.featured }.take(6)
+        FreeHero(list)
+    }
 }
 
-/** The rows of the Free tab: free, openly licensed films that stream from Wikimedia Commons. */
-fun LazyListScope.freeRowItems(nav: Nav) {
-    item(key = "free-shorts") {
-        val shorts = FreeCatalog.of(FreeKind.Short)
+private fun LazyListScope.freeRow(key: String, title: String, list: List<FreeTitle>, onSeeAll: (() -> Unit)?) {
+    if (list.isEmpty()) return
+    item(key = key) {
         Column {
-            SectionHeader("Shorts", onSeeAll = nav::shorts)
+            SectionHeader(title, onSeeAll = onSeeAll)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(shorts, key = { it.id }) { t -> ShortCard(t) { nav.shorts() } }
+                items(list, key = { "$key-${it.id}" }) { t -> FreeWideCard(t, width = 228.dp) { Playback.playFree(t) } }
             }
         }
     }
+}
 
-    listOf(FreeKind.Anime, FreeKind.Series, FreeKind.Movie).forEach { kind ->
-        item(key = "free-${kind.name}") {
-            val list = FreeCatalog.of(kind)
-            if (list.isNotEmpty()) Column {
-                SectionHeader(kind.label, onSeeAll = { nav.freeList(kind) })
+/** Genre rows, built from what the catalog really has (only genres with enough titles). */
+private val genreGroups = listOf(
+    "Comedy" to setOf("Comedy", "Horror comedy"),
+    "Horror & mystery" to setOf("Horror", "Mystery", "Thriller", "Film noir", "Crime"),
+    "Sci-fi & fantasy" to setOf("Sci-Fi", "Fantasy", "Surreal"),
+    "Action & adventure" to setOf("Action", "Adventure", "Western"),
+    "Family" to setOf("Family", "Animation"),
+    "Silent era" to setOf("Silent"),
+)
+
+/** The rows of a free tab. */
+fun LazyListScope.freeRowItems(nav: Nav, kind: FreeKind? = null) {
+    if (kind == null) {
+        val shorts = FreeCatalog.of(FreeKind.Short)
+        if (shorts.isNotEmpty()) item(key = "free-shorts") {
+            Column {
+                SectionHeader("Shorts", onSeeAll = nav::shorts)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(list, key = { it.id }) { t -> FreeWideCard(t, width = 236.dp) { Playback.playFree(t) } }
+                    items(shorts, key = { it.id }) { t -> ShortCard(t) { nav.shorts() } }
                 }
             }
         }
-    }
-
-    item(key = "free-note") {
-        Row(
-            Modifier
-                .padding(start = 16.dp, end = 16.dp, top = 26.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Surface1)
-                .padding(14.dp),
-        ) {
-            Box(
+        listOf(FreeKind.Movie, FreeKind.Series, FreeKind.Anime, FreeKind.Classic, FreeKind.Documentary).forEach { k ->
+            freeRow("free-${k.name}", k.label, FreeCatalog.of(k).sortedByDescending { it.featured }) { nav.freeList(k) }
+        }
+        genreGroups.forEach { (name, set) ->
+            val list = FreeCatalog.visible.filter { t -> FreeKind.Short !in t.kinds && t.genres.any { it in set } }
+            if (list.size >= 3) freeRow("free-g-$name", name, list, null)
+        }
+    } else {
+        val all = FreeCatalog.of(kind)
+        genreGroups.forEach { (name, set) ->
+            val list = all.filter { t -> t.genres.any { it in set } }
+            if (list.size >= 2 && list.size < all.size) freeRow("free-$kind-g-$name", name, list, null)
+        }
+        if (all.isNotEmpty()) item(key = "free-$kind-all-head") {
+            SectionHeader("All ${kind.label.lowercase()}", onSeeAll = { nav.freeList(kind) })
+        }
+        items(all.chunked(2), key = { row -> "free-$kind-all-${row.first().id}" }) { row ->
+            Row(
                 Modifier
-                    .size(8.dp)
-                    .padding(top = 2.dp)
-                    .clip(CircleShape)
-                    .background(Gold),
-            )
-            Spacer(Modifier.width(10.dp))
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                row.forEach { t -> Box(Modifier.weight(1f)) { FreeWideCard(t) { Playback.playFree(t) } } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (all.isEmpty()) item(key = "free-$kind-empty") {
             Text(
-                "Every video here is free to watch and share under its creator's license, shown on each title. " +
-                    "Videos stream from Wikimedia Commons, so they need internet.",
+                "Nothing here for this profile yet.",
                 color = TextDim,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(24.dp),
             )
         }
     }
@@ -261,8 +303,9 @@ fun FreeWideCard(t: FreeTitle, width: Dp? = null, onClick: () -> Unit) {
                     .fillMaxSize()
                     .background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
             )
-            Text(
-                if (t.isSeries) "${t.episodes.size} episodes" else "${t.minutes} min",
+            val badge = if (t.isSeries) "${t.episodes.size} episodes" else t.minutes.takeIf { it > 0 }?.let { lengthLabel(it) }
+            if (badge != null) Text(
+                badge,
                 color = Color.White,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -291,7 +334,7 @@ fun FreeWideCard(t: FreeTitle, width: Dp? = null, onClick: () -> Unit) {
         Spacer(Modifier.height(7.dp))
         Text(t.title, color = TextMain, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            "${t.genres.firstOrNull() ?: "Film"} • ${t.license}",
+            listOfNotNull(t.year.takeIf { it > 0 }?.toString(), t.genres.firstOrNull()).joinToString(" • "),
             color = TextDim,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
@@ -369,6 +412,66 @@ fun FreeListScreen(nav: Nav, kindName: String) {
         }
     }
 }
+
+/** Explore without a TMDB key: every free title, filtered by kind with chips. */
+@Composable
+fun FreeExplore() {
+    val kinds = listOf<FreeKind?>(null, FreeKind.Movie, FreeKind.Series, FreeKind.Anime, FreeKind.Classic, FreeKind.Documentary)
+    var picked by rememberSaveable { mutableIntStateOf(0) }
+    val kind = kinds[picked]
+    val list = (if (kind == null) FreeCatalog.visible else FreeCatalog.of(kind)).filter { FreeKind.Short !in it.kinds || it.isSeries }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Bg)
+            .statusBarsPadding(),
+    ) {
+        Text(
+            "Explore",
+            style = MaterialTheme.typography.headlineMedium,
+            color = TextMain,
+            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(kinds.size) { i ->
+                val on = i == picked
+                Text(
+                    kinds[i]?.label ?: "All",
+                    color = if (on) Color.White else TextDim,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .then(if (on) Modifier.background(BrandBrush) else Modifier.background(Surface1))
+                        .clickable { picked = i }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+        Text(
+            "${list.size} free title${if (list.size == 1) "" else "s"}",
+            color = TextDim,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(start = 16.dp, top = 10.dp),
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(160.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(list, key = { it.id }) { t -> FreeWideCard(t) { Playback.playFree(t) } }
+        }
+    }
+}
+
+/** "1 h 32 min" or "8 min". */
+fun lengthLabel(minutes: Int): String =
+    if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min".replace(" 0 min", "") else "$minutes min"
 
 /** Small brand helper used by headers. */
 @Composable
