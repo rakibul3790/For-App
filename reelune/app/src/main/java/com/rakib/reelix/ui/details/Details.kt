@@ -97,6 +97,8 @@ import com.rakib.reelix.ui.common.openYoutube
 import com.rakib.reelix.ui.common.playVideo
 import com.rakib.reelix.ui.common.shareText
 import com.rakib.reelix.ui.common.toast
+import com.rakib.reelix.ui.theme.AccentInk
+import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.Gold
@@ -361,7 +363,7 @@ private fun DetailsContent(nav: Nav, type: String, d: Details, vm: DetailsViewMo
                         .fillMaxWidth()
                         .height(50.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                 ) {
                     Icon(if (primaryLabel == "Add Your Video") Icons.Filled.Add else Icons.Filled.PlayArrow, null)
                     Spacer(Modifier.width(8.dp))
@@ -484,7 +486,7 @@ private fun DetailsContent(nav: Nav, type: String, d: Details, vm: DetailsViewMo
                 }
                 vm.seasonError != null -> item(key = "season-error") {
                     TextButton(onClick = { vm.selectSeason(vm.season) }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                        Text("Couldn't load episodes. Tap to retry", color = Accent)
+                        Text("Couldn't load episodes. Tap to retry", color = AccentInk)
                     }
                 }
             }
@@ -775,7 +777,7 @@ private fun AttachDialog(
                 ) { Text("Pick a video from this phone", color = TextMain) }
                 if (current != null) {
                     TextButton(onClick = onRemove, modifier = Modifier.padding(top = 4.dp)) {
-                        Text("Remove the video added here", color = Accent)
+                        Text("Remove the video added here", color = AccentInk)
                     }
                 }
             }
@@ -784,7 +786,7 @@ private fun AttachDialog(
             TextButton(
                 onClick = { onSaveLink(link.trim()) },
                 enabled = link.trim().let { it.startsWith("http://") || it.startsWith("https://") },
-            ) { Text("Save link", color = Accent) }
+            ) { Text("Save link", color = AccentInk) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextDim) } },
     )

@@ -75,6 +75,7 @@ import com.rakib.reelix.ui.common.PosterCard
 import com.rakib.reelix.ui.common.formatTime
 import com.rakib.reelix.ui.common.playVideo
 import com.rakib.reelix.ui.common.typeLabel
+import com.rakib.reelix.ui.theme.AccentInk
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.Surface1
@@ -195,7 +196,7 @@ private fun LazyGridScope.gridFooter(vm: PagedFeedViewModel) {
         ) {
             when {
                 vm.loading -> CircularProgressIndicator(color = Accent, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
-                vm.error != null -> TextButton(onClick = vm::retry) { Text("Couldn't load more. Tap to retry", color = Accent) }
+                vm.error != null -> TextButton(onClick = vm::retry) { Text("Couldn't load more. Tap to retry", color = AccentInk) }
                 vm.endReached -> Text("You've reached the end", color = TextDim, style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -307,7 +308,7 @@ fun HistoryScreen(nav: Nav) {
             if (!empty) {
                 TextButton(onClick = {
                     scope.launch { if (tab == 0) SL.prefs.clearHistory() else SL.prefs.clearViewed() }
-                }) { Text("Clear all", color = Accent) }
+                }) { Text("Clear all", color = AccentInk) }
             }
         }
         FilterChips(listOf("Watched", "Recently Viewed"), tab) { tab = it }

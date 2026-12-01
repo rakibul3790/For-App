@@ -64,6 +64,7 @@ import com.rakib.reelix.data.WatchEntry
 import com.rakib.reelix.data.FreeCatalog
 import com.rakib.reelix.player.PlayRequest
 import com.rakib.reelix.player.Playback
+import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.Gold
@@ -99,7 +100,7 @@ fun TagPill(text: String, modifier: Modifier = Modifier, color: Color = Accent) 
             .clip(RoundedCornerShape(5.dp))
             .background(color)
             .padding(horizontal = 6.dp, vertical = 2.dp),
-        color = Color.White,
+        color = if (color == Accent) OnAccent else Color.White,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
     )
@@ -251,14 +252,6 @@ fun SectionHeader(title: String, onSeeAll: (() -> Unit)? = null, modifier: Modif
             .padding(start = 16.dp, end = 6.dp, top = 22.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .width(3.dp)
-                .height(16.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Accent),
-        )
-        Spacer(Modifier.width(8.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, color = TextMain, modifier = Modifier.weight(1f))
         if (onSeeAll != null) {
             Row(

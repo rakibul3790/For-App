@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rakib.reelix.data.Profile
+import com.rakib.reelix.ui.theme.AccentInk
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Accent2
 import com.rakib.reelix.ui.theme.Gold
@@ -63,12 +64,12 @@ import com.rakib.reelix.ui.theme.TextMain
 import kotlin.random.Random
 
 private val profileBrushes = listOf(
-    listOf(Accent, Accent2),
-    listOf(Color(0xFF2EC5FF), Color(0xFF5B6CFF)),
-    listOf(Color(0xFFFFB13B), Color(0xFFFF5C5C)),
-    listOf(Color(0xFF3DD68C), Color(0xFF1BA3A3)),
-    listOf(Gold, Color(0xFFFF8A3D)),
-    listOf(Color(0xFFFF7AD9), Color(0xFF9B5CFF)),
+    listOf(Color(0xFFC9973A), Color(0xFFC9973A)),
+    listOf(Color(0xFF4F7C6B), Color(0xFF4F7C6B)),
+    listOf(Color(0xFF8A5A44), Color(0xFF8A5A44)),
+    listOf(Color(0xFF5E6A8C), Color(0xFF5E6A8C)),
+    listOf(Color(0xFF7A5C86), Color(0xFF7A5C86)),
+    listOf(Color(0xFF3F7A86), Color(0xFF3F7A86)),
 )
 
 @Composable
@@ -300,7 +301,7 @@ fun KidsGateDialog(pin: String, onPassed: () -> Unit, onDismiss: () -> Unit) {
                     wrong = true
                     answer = ""
                 }
-            }) { Text("OK", color = Accent) }
+            }) { Text("OK", color = AccentInk) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextDim) } },
     )
@@ -331,7 +332,7 @@ fun ThemeDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = Accent) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = AccentInk) } },
     )
 }
 

@@ -62,6 +62,7 @@ import com.rakib.reelix.player.Playback
 import com.rakib.reelix.ui.Nav
 import com.rakib.reelix.ui.common.BackTopBar
 import com.rakib.reelix.ui.common.SectionHeader
+import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Accent2
 import com.rakib.reelix.ui.theme.Bg
@@ -271,7 +272,7 @@ private fun FreeHero(items: List<FreeTitle>) {
 fun FreePill() {
     Text(
         "FREE",
-        color = Color.White,
+        color = OnAccent,
         fontSize = 10.sp,
         fontWeight = FontWeight.Black,
         letterSpacing = 1.sp,
@@ -440,12 +441,12 @@ fun FreeExplore() {
                 val on = i == picked
                 Text(
                     kinds[i]?.label ?: "All",
-                    color = if (on) Color.White else TextDim,
+                    color = if (on) Bg else TextDim,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .then(if (on) Modifier.background(BrandBrush) else Modifier.background(Surface1))
+                        .then(if (on) Modifier.background(TextMain) else Modifier.background(Surface1))
                         .clickable { picked = i }
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 )

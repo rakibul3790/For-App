@@ -20,6 +20,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -83,11 +85,8 @@ fun reeluneExoBuilder(context: Context): ExoPlayer.Builder = ExoPlayer.Builder(c
         DefaultMediaSourceFactory(
             DefaultDataSource.Factory(
                 context,
-                DefaultHttpDataSource.Factory()
-                    .setUserAgent(WatchController.USER_AGENT)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(15_000)
-                    .setReadTimeoutMs(20_000),
+                // The same OkHttp client that loads the pictures (HTTP/2, steady connections, the app's name).
+                OkHttpDataSource.Factory(SL.http).setUserAgent(WatchController.USER_AGENT),
             ),
         ),
     )
@@ -122,6 +121,9 @@ class WatchController(private val context: Context) {
     var ended by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
+        private set
+    /** A short technical note under the error (error name and web status), to find the cause. */
+    var errorDetail by mutableStateOf<String?>(null)
         private set
     var position by mutableLongStateOf(0L)
         private set
@@ -180,6 +182,7 @@ class WatchController(private val context: Context) {
                 ended = state == Player.STATE_ENDED
                 if (state == Player.STATE_READY) {
                     error = null
+                    errorDetail = null
                     duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
                 }
                 if (state == Player.STATE_ENDED) {
@@ -198,9 +201,11 @@ class WatchController(private val context: Context) {
                     onlineSubsOff = true // maybe a subtitle file is missing: try again without them
                     startAttempt(at)
                 } else if (attemptIndex + 1 < attempts.size) {
+                    android.util.Log.w("Reelune", "Copy ${attempts[attemptIndex].label} failed: ${describe(e)}")
                     attemptIndex++ // the next copy, usually a smaller one
                     startAttempt(at)
                 } else {
+                    errorDetail = describe(e)
                     error = if (e.errorCode in NETWORK_ERRORS) {
                         "No connection. Check your internet and try again."
                     } else {
@@ -232,6 +237,7 @@ class WatchController(private val context: Context) {
         saveProgress()
         request = r
         error = null
+        errorDetail = null
         ended = false
         position = 0
         duration = 0
@@ -498,13 +504,29 @@ class WatchController(private val context: Context) {
         }
     }
 
+    /** "Error 2004 · HTTP 403" style note from a playback error. */
+    private fun describe(e: PlaybackException): String {
+        var cause: Throwable? = e
+        var http: Int? = null
+        while (cause != null && http == null) {
+            if (cause is HttpDataSource.InvalidResponseCodeException) http = cause.responseCode
+            cause = cause.cause
+        }
+        return buildString {
+            append(e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' '))
+            if (http != null) append(" · HTTP $http")
+            append(" · ${e.errorCode}")
+        }
+    }
+
     companion object {
         const val SKIP_MS = 10_000L
-        const val USER_AGENT = "Reelune/2.0 (Android video app)"
+        const val USER_AGENT = "Reelune/2.2 (Android; free video player) okhttp/4.12.0"
         private var chosenQuality = "Auto"
         private val NETWORK_ERRORS = setOf(
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_TIMEOUT,
         )
     }
 }

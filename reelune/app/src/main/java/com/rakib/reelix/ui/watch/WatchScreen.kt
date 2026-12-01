@@ -9,6 +9,11 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,6 +115,7 @@ import com.rakib.reelix.ui.common.openLink
 import com.rakib.reelix.ui.common.shareText
 import com.rakib.reelix.ui.common.toast
 import com.rakib.reelix.ui.downloads.queueDownload
+import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.AppLook
 import com.rakib.reelix.ui.theme.Bg
@@ -138,6 +144,9 @@ fun WatchScreen(nav: Nav) {
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var resizeMode by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    /** True when the quality button under the video opened the settings: then only quality is shown. */
+    var qualityOnly by remember { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val autoNext by SL.prefs.autoNext.collectAsStateWithLifecycle(true)
     val lifecycleOwner = LocalLifecycleOwner.current
     val cast = remember { CastController(context.applicationContext) }
@@ -250,6 +259,7 @@ fun WatchScreen(nav: Nav) {
         return
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -264,7 +274,8 @@ fun WatchScreen(nav: Nav) {
             onNext = playNext,
             onToggleFullscreen = { fullscreen = !fullscreen },
             onBack = { if (fullscreen) fullscreen = false else nav.back() },
-            onSettings = { showSettings = true },
+            onSettings = { qualityOnly = false; showSettings = true },
+            onQuality = { qualityOnly = true; showSettings = true },
             topActions = {
                 if (cast.available) {
                     IconButton(onClick = { showCast = true }) {
@@ -309,10 +320,25 @@ fun WatchScreen(nav: Nav) {
                 free = free,
                 episode = episode,
                 controller = controller,
-                onOpenSettings = { showSettings = true },
+                onOpenSettings = { qualityOnly = false; showSettings = true },
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+
+    // In landscape the settings open as a slim panel on the right, over the video, like YouTube.
+    if (showSettings && landscape) {
+        BackHandler { showSettings = false }
+        PlayerSettingsPanel(
+            controller = controller,
+            resizeMode = resizeMode,
+            onResize = { resizeMode = it },
+            isSeries = free?.isSeries == true,
+            autoNext = autoNext,
+            qualityOnly = qualityOnly,
+            onDismiss = { showSettings = false },
+        )
+    }
     }
 
     if (showCast) {
@@ -335,13 +361,14 @@ fun WatchScreen(nav: Nav) {
         )
     }
 
-    if (showSettings) {
+    if (showSettings && !landscape) {
         PlayerSettingsSheet(
             controller = controller,
             resizeMode = resizeMode,
             onResize = { resizeMode = it },
             isSeries = free?.isSeries == true,
             autoNext = autoNext,
+            qualityOnly = qualityOnly,
             onDismiss = { showSettings = false },
         )
     }
@@ -767,7 +794,7 @@ private fun EpisodeChip(number: Int, playing: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text("$number", color = if (playing) Color.White else TextMain, fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp)
+        Text("$number", color = if (playing) OnAccent else TextMain, fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp)
     }
 }
 
@@ -796,7 +823,7 @@ private fun EpisodePicker(count: Int, numbers: List<Int>, current: Int, onPick: 
                     ) {
                         Text(
                             "${numbers.getOrElse(i) { i + 1 }}",
-                            color = if (i == current) Color.White else TextMain,
+                            color = if (i == current) OnAccent else TextMain,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
                         )
@@ -828,10 +855,10 @@ private fun Avatar(name: String) {
         Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(BrandBrush),
+            .background(Surface2),
         contentAlignment = Alignment.Center,
     ) {
-        Text(name.trim().take(1).uppercase().ifBlank { "Y" }, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(name.trim().take(1).uppercase().ifBlank { "Y" }, color = TextMain, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -885,6 +912,7 @@ private val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
 private fun speedLabel(s: Float) = if (s == 1f) "Normal" else "${s.toString().removeSuffix(".0")}x"
 
+/** The player settings as a bottom sheet (phone held upright). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerSettingsSheet(
@@ -893,12 +921,95 @@ private fun PlayerSettingsSheet(
     onResize: (Int) -> Unit,
     isSeries: Boolean,
     autoNext: Boolean,
+    qualityOnly: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = Surface1,
+        dragHandle = null,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 8.dp),
+        ) {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 4.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 32.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Line),
+            )
+            PlayerSettingsBody(controller, resizeMode, onResize, isSeries, autoNext, qualityOnly, onDismiss)
+        }
+    }
+}
+
+/** The player settings as a slim panel on the right side of the video (phone turned sideways). */
+@Composable
+private fun PlayerSettingsPanel(
+    controller: WatchController,
+    resizeMode: Int,
+    onResize: (Int) -> Unit,
+    isSeries: Boolean,
+    autoNext: Boolean,
+    qualityOnly: Boolean,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.4f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(12.dp)
+                .width(320.dp)
+                .wrapContentHeight()
+                .heightIn(max = 520.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Surface1)
+                .border(1.dp, Line, RoundedCornerShape(16.dp))
+                // Taps inside the panel must not close it.
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 6.dp),
+        ) {
+            PlayerSettingsBody(controller, resizeMode, onResize, isSeries, autoNext, qualityOnly, onDismiss)
+        }
+    }
+}
+
+/** What is inside the settings: the main list and each page (quality, audio, subtitles...). */
+@Composable
+private fun PlayerSettingsBody(
+    controller: WatchController,
+    resizeMode: Int,
+    onResize: (Int) -> Unit,
+    isSeries: Boolean,
+    autoNext: Boolean,
+    qualityOnly: Boolean,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var page by remember { mutableStateOf(SettingsPage.Main) }
+    var page by remember { mutableStateOf(if (qualityOnly) SettingsPage.Quality else SettingsPage.Main) }
     val version = controller.tracksVersion
     val audio = remember(version) { controller.options(C.TRACK_TYPE_AUDIO) }
     val subs = remember(version) { controller.options(C.TRACK_TYPE_TEXT) }
@@ -914,146 +1025,126 @@ private fun PlayerSettingsSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = state,
-        containerColor = Surface1,
-        dragHandle = null,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-        ) {
-            Box(
-                Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .align(Alignment.CenterHorizontally)
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(Line),
-            )
-            when (page) {
-                SettingsPage.Main -> {
-                    SheetTitle("Player settings")
-                    val audioNow = (audio.firstOrNull { it.selected } ?: audio.firstOrNull())?.label ?: "Original"
-                    if (controller.qualities.size > 1) {
-                        val now = controller.playingQuality
-                        SheetRow(
-                            painterResource(R.drawable.ic_quality),
-                            "Quality",
-                            if (controller.quality == "Auto") "Auto${now?.let { " ($it)" } ?: ""}" else controller.quality,
-                        ) { page = SettingsPage.Quality }
-                    }
-                    SheetRow(painterResource(R.drawable.ic_audio), "Audio / Dub", if (audio.size > 1) "$audioNow  •  ${audio.size} tracks" else audioNow) {
-                        page = SettingsPage.Audio
-                    }
-                    SheetRow(
-                        painterResource(R.drawable.ic_subtitles),
-                        "Subtitles",
-                        subs.firstOrNull { it.selected }?.label ?: if (subs.isEmpty()) "None in this video" else "Off",
-                    ) { page = SettingsPage.Subtitles }
-                    SheetRow(painterResource(R.drawable.ic_speed), "Playback speed", speedLabel(controller.speed)) { page = SettingsPage.Speed }
-                    SheetRow(painterResource(R.drawable.ic_aspect), "Video size", resizeLabels[resizeMode]) { page = SettingsPage.Size }
-                    SheetRow(painterResource(R.drawable.ic_sleep), "Sleep timer", controller.sleepLabel() ?: "Off") { page = SettingsPage.Sleep }
-                    if (isSeries) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(painterResource(R.drawable.ic_skip_next), null, tint = TextMain, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(16.dp))
-                            Text("Play next episode", color = TextMain, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Switch(
-                                checked = autoNext,
-                                onCheckedChange = { v -> scope.launch { SL.prefs.setAutoNext(v) } },
-                                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
-                            )
-                        }
-                    }
-                }
-
-                SettingsPage.Quality -> {
-                    SheetBack("Quality") { page = SettingsPage.Main }
-                    Text(
-                        "Auto starts at 480p for smooth playback and drops lower if your connection is slow.",
-                        color = TextDim,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+    Column(Modifier.fillMaxWidth()) {
+    when (page) {
+        SettingsPage.Main -> {
+            SheetTitle("Player settings")
+            val audioNow = (audio.firstOrNull { it.selected } ?: audio.firstOrNull())?.label ?: "Original"
+            if (controller.qualities.size > 1) {
+                val now = controller.playingQuality
+                SheetRow(
+                    painterResource(R.drawable.ic_quality),
+                    "Quality",
+                    if (controller.quality == "Auto") "Auto${now?.let { " ($it)" } ?: ""}" else controller.quality,
+                ) { page = SettingsPage.Quality }
+            }
+            SheetRow(painterResource(R.drawable.ic_audio), "Audio / Dub", if (audio.size > 1) "$audioNow  •  ${audio.size} tracks" else audioNow) {
+                page = SettingsPage.Audio
+            }
+            SheetRow(
+                painterResource(R.drawable.ic_subtitles),
+                "Subtitles",
+                subs.firstOrNull { it.selected }?.label ?: if (subs.isEmpty()) "None in this video" else "Off",
+            ) { page = SettingsPage.Subtitles }
+            SheetRow(painterResource(R.drawable.ic_speed), "Playback speed", speedLabel(controller.speed)) { page = SettingsPage.Speed }
+            SheetRow(painterResource(R.drawable.ic_aspect), "Video size", resizeLabels[resizeMode]) { page = SettingsPage.Size }
+            SheetRow(painterResource(R.drawable.ic_sleep), "Sleep timer", controller.sleepLabel() ?: "Off") { page = SettingsPage.Sleep }
+            if (isSeries) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_skip_next), null, tint = TextMain, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text("Play next episode", color = TextMain, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = autoNext,
+                        onCheckedChange = { v -> scope.launch { SL.prefs.setAutoNext(v) } },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Accent),
                     )
-                    (listOf("Auto") + controller.qualities.filter { it != "Auto" && it != "Original" }.reversed() + controller.qualities.filter { it == "Original" }).forEach { q ->
-                        val label = when (q) {
-                            "Auto" -> "Auto (recommended)"
-                            "1080p" -> "1080p  Full HD"
-                            "720p" -> "720p  HD"
-                            "Original" -> "Original file (largest)"
-                            else -> q
-                        }
-                        ChoiceRow(label, controller.quality == q) {
-                            controller.chooseQuality(q)
-                            page = SettingsPage.Main
-                        }
-                    }
-                }
-                SettingsPage.Audio -> {
-                    SheetBack("Audio / Dub") { page = SettingsPage.Main }
-                    if (audio.isEmpty()) {
-                        SheetNote("No audio tracks found yet. Wait for the video to start.")
-                    } else {
-                        if (audio.size == 1) SheetNote("This video has one audio track. Videos with more dubs (for example MKV files) show every language here.")
-                        audio.forEach { opt -> ChoiceRow(opt.label, opt.selected) { controller.select(opt); page = SettingsPage.Main } }
-                    }
-                }
-
-                SettingsPage.Subtitles -> {
-                    SheetBack("Subtitles") { page = SettingsPage.Main }
-                    ChoiceRow("Off", subs.none { it.selected }) { controller.subtitlesOff(); page = SettingsPage.Main }
-                    subs.forEach { opt: TrackOption ->
-                        ChoiceRow(opt.label, opt.selected) { controller.select(opt); page = SettingsPage.Main }
-                    }
-                    HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 6.dp))
-                    SheetRow(painterResource(R.drawable.ic_folder), "Load subtitle file", controller.externalSubtitle ?: ".srt, .vtt or .ass from this phone") {
-                        pickSub.launch(arrayOf("*/*"))
-                    }
-                }
-
-                SettingsPage.Speed -> {
-                    SheetBack("Playback speed") { page = SettingsPage.Main }
-                    speeds.forEach { s -> ChoiceRow(speedLabel(s), controller.speed == s) { controller.setSpeed(s); page = SettingsPage.Main } }
-                }
-
-                SettingsPage.Sleep -> {
-                    SheetBack("Sleep timer") { page = SettingsPage.Main }
-                    SheetNote("The video pauses by itself when the timer runs out.")
-                    sleepChoices.forEach { (minutes, label) ->
-                        ChoiceRow(label, controller.sleepMinutes == minutes) {
-                            controller.setSleep(minutes)
-                            if (minutes != 0) context.toast(if (minutes == -1) "Stops when this video ends" else "Sleep timer: $label")
-                            page = SettingsPage.Main
-                        }
-                    }
-                }
-
-                SettingsPage.Size -> {
-                    SheetBack("Video size") { page = SettingsPage.Main }
-                    resizeLabels.forEachIndexed { i, label -> ChoiceRow(label, resizeMode == i) { onResize(i); page = SettingsPage.Main } }
                 }
             }
         }
+
+        SettingsPage.Quality -> {
+            if (qualityOnly) SheetTitle("Quality") else SheetBack("Quality") { page = SettingsPage.Main }
+            Text(
+                "Auto picks 480p and drops lower on a slow connection.",
+                color = TextDim,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            (listOf("Auto") + controller.qualities.filter { it != "Auto" && it != "Original" }.reversed() + controller.qualities.filter { it == "Original" }).forEach { q ->
+                val label = when (q) {
+                    "Auto" -> "Auto (recommended)"
+                    "1080p" -> "1080p  Full HD"
+                    "720p" -> "720p  HD"
+                    "Original" -> "Original file (largest)"
+                    else -> q
+                }
+                ChoiceRow(label, controller.quality == q) {
+                    controller.chooseQuality(q)
+                    if (qualityOnly) { onDismiss() } else { page = SettingsPage.Main }
+                }
+            }
+        }
+        SettingsPage.Audio -> {
+            SheetBack("Audio / Dub") { page = SettingsPage.Main }
+            if (audio.isEmpty()) {
+                SheetNote("No audio tracks found yet. Wait for the video to start.")
+            } else {
+                if (audio.size == 1) SheetNote("This video has one audio track. Videos with more dubs (for example MKV files) show every language here.")
+                audio.forEach { opt -> ChoiceRow(opt.label, opt.selected) { controller.select(opt); page = SettingsPage.Main } }
+            }
+        }
+
+        SettingsPage.Subtitles -> {
+            SheetBack("Subtitles") { page = SettingsPage.Main }
+            ChoiceRow("Off", subs.none { it.selected }) { controller.subtitlesOff(); page = SettingsPage.Main }
+            subs.forEach { opt: TrackOption ->
+                ChoiceRow(opt.label, opt.selected) { controller.select(opt); page = SettingsPage.Main }
+            }
+            HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 6.dp))
+            SheetRow(painterResource(R.drawable.ic_folder), "Load subtitle file", controller.externalSubtitle ?: ".srt, .vtt or .ass from this phone") {
+                pickSub.launch(arrayOf("*/*"))
+            }
+        }
+
+        SettingsPage.Speed -> {
+            SheetBack("Playback speed") { page = SettingsPage.Main }
+            speeds.forEach { s -> ChoiceRow(speedLabel(s), controller.speed == s) { controller.setSpeed(s); page = SettingsPage.Main } }
+        }
+
+        SettingsPage.Sleep -> {
+            SheetBack("Sleep timer") { page = SettingsPage.Main }
+            SheetNote("The video pauses by itself when the timer runs out.")
+            sleepChoices.forEach { (minutes, label) ->
+                ChoiceRow(label, controller.sleepMinutes == minutes) {
+                    controller.setSleep(minutes)
+                    if (minutes != 0) context.toast(if (minutes == -1) "Stops when this video ends" else "Sleep timer: $label")
+                    page = SettingsPage.Main
+                }
+            }
+        }
+
+        SettingsPage.Size -> {
+            SheetBack("Video size") { page = SettingsPage.Main }
+            resizeLabels.forEachIndexed { i, label -> ChoiceRow(label, resizeMode == i) { onResize(i); page = SettingsPage.Main } }
+        }
+    }
     }
 }
 
 @Composable
 private fun SheetTitle(text: String) {
-    Text(text, color = TextMain, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+    Text(text, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
 }
 
 @Composable
 private fun SheetNote(text: String) {
-    Text(text, color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+    Text(text, color = TextDim, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
 }
 
 @Composable
@@ -1062,17 +1153,17 @@ private fun SheetBack(title: String, onBack: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onBack)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painterResource(R.drawable.ic_back),
             "Back",
             tint = TextMain,
-            modifier = Modifier.size(36.dp).padding(6.dp),
+            modifier = Modifier.size(32.dp).padding(6.dp),
         )
         Spacer(Modifier.width(4.dp))
-        Text(title, color = TextMain, style = MaterialTheme.typography.titleMedium)
+        Text(title, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1082,14 +1173,14 @@ private fun SheetRow(icon: Painter, label: String, value: String, onClick: () ->
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = TextMain, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(label, color = TextMain, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(value, color = TextDim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextDim)
+        Icon(icon, null, tint = TextMain, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = TextMain, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(value, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).widthIn(max = 150.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextDim, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -1099,13 +1190,13 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Filled.Check, "Selected", tint = Accent)
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (selected) Icon(Icons.Filled.Check, "Selected", tint = Accent, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.width(16.dp))
-        Text(label, color = TextMain, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = if (selected) TextMain else TextMain.copy(alpha = 0.86f), fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }

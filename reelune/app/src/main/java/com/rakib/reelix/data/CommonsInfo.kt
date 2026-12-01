@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import com.rakib.reelix.player.WatchController
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -31,7 +32,7 @@ object CommonsInfo {
                     "&iiprop=extmetadata&iiextmetadatafilter=LicenseShortName%7CArtist&titles=" + Uri.encode(title)
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "Reelune/2.0 (Android video app)")
+                    .header("User-Agent", WatchController.USER_AGENT)
                     .build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@withContext null

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
+import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent2
 import com.rakib.reelix.ui.theme.BrandBrush
 import androidx.compose.animation.fadeIn
@@ -154,6 +155,7 @@ fun PlayerSurface(
     onToggleFullscreen: () -> Unit,
     onBack: () -> Unit,
     onSettings: () -> Unit,
+    onQuality: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     pip: Boolean = false,
     topActions: @Composable RowScope.() -> Unit = {},
@@ -427,7 +429,7 @@ fun PlayerSurface(
                         }
                         Spacer(Modifier.weight(1f))
                         c.playingQuality?.let { q ->
-                            Chip(if (c.quality == "Auto") "Auto • $q" else q, onClick = onSettings)
+                            Chip(if (c.quality == "Auto") "Auto • $q" else q, onClick = onQuality ?: onSettings)
                             Spacer(Modifier.width(4.dp))
                         }
                         if (hasNext) {
@@ -534,12 +536,11 @@ fun PlayerSurface(
                     .align(if (skipFlash < 0) Alignment.CenterStart else Alignment.CenterEnd)
                     .fillMaxHeight()
                     .fillMaxWidth(0.38f)
-                    .background(
-                        Brush.horizontalGradient(
-                            if (skipFlash < 0) listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)
-                            else listOf(Color.Transparent, Color.White.copy(alpha = 0.16f)),
-                        ),
-                    ),
+                    .clip(
+                        if (skipFlash < 0) RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
+                        else RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50),
+                    )
+                    .background(Color.White.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -620,18 +621,22 @@ fun PlayerSurface(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(err, color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                c.errorDetail?.let { detail ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(detail, color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, textAlign = TextAlign.Center)
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(BrandBrush)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
                         .clickable(onClick = c::retry)
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Refresh, null, tint = Color(0xFF111114), modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Try again", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("Try again", color = Color(0xFF111114), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
             }
         }
@@ -765,11 +770,11 @@ private fun SeekPreviewCard(target: Long, from: Long, duration: Long, big: Boole
             Icon(
                 painterResource(if (forward) R.drawable.ic_forward_arrow else R.drawable.ic_back),
                 null,
-                tint = Color.White,
+                tint = OnAccent,
                 modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(4.dp))
-            Text("${if (forward) "+" else "-"}${clock(abs(delta))}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("${if (forward) "+" else "-"}${clock(abs(delta))}", color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
         Spacer(Modifier.height(6.dp))
         Text(clock(target), color = Color.White, fontWeight = FontWeight.Black, fontSize = if (big) 30.sp else 24.sp)

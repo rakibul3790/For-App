@@ -15,6 +15,7 @@ import androidx.core.view.WindowCompat
 import android.app.Activity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -63,20 +64,26 @@ val TextMain: Color get() = AppLook.palette.textMain
 val TextDim: Color get() = AppLook.palette.textDim
 /** Text on the big banner, which fades into the page color. */
 val OnHero: Color get() = if (AppLook.palette.light) AppLook.palette.textMain else Color.White
-val Accent = Color(0xFF8B6CFF)
-val Accent2 = Color(0xFFFF5C9A)
-val Gold = Color(0xFFFFCF6E)
-val Good = Color(0xFF3DD68C)
+/** The one brand color: a warm cinema gold. Everything uses it flat, with no color blends. */
+val Accent = Color(0xFFF2B33D)
+/** Text and icons placed on top of the gold (dark, so they read well). */
+val OnAccent = Color(0xFF1C1505)
+/** Kept for older code: the same color, so nothing turns into a blend. */
+val Accent2 = Accent
+/** Accent for text and icons on a light tint (deeper in light mode so it reads well on white). */
+val AccentInk: Color get() = if (AppLook.palette.light) Color(0xFF8A5A00) else Color(0xFFF5C25E)
+/** A soft fill of the accent, for selected chips and the nav bar's selected tab. */
+val AccentSoft: Color get() = if (AppLook.palette.light) Color(0xFFFBEFD6) else Color(0xFF33291A)
 
-/** The brand colors, violet into pink, as in the logo. */
-val BrandBrush = Brush.linearGradient(listOf(Accent, Accent2))
+/** The brand fill. A flat color (no gradient), so buttons look clean. */
+val BrandBrush: Brush = SolidColor(Accent)
 
 private fun schemeFor(p: Palette) = if (p.light) {
     lightColorScheme(
         primary = Accent,
-        onPrimary = Color.White,
-        secondary = Accent2,
-        onSecondary = Color.White,
+        onPrimary = OnAccent,
+        secondary = Accent,
+        onSecondary = OnAccent,
         background = p.bg,
         onBackground = p.textMain,
         surface = p.surface1,
@@ -94,7 +101,7 @@ private fun schemeFor(p: Palette) = if (p.light) {
 } else {
     darkColorScheme(
         primary = Accent,
-        onPrimary = Color.White,
+        onPrimary = OnAccent,
         secondary = Gold,
         onSecondary = Color.Black,
         background = p.bg,

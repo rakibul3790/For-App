@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +75,7 @@ import com.rakib.reelix.data.KidsMode
 import com.rakib.reelix.ui.free.freeHeroItem
 import com.rakib.reelix.ui.free.freeTabs
 import com.rakib.reelix.ui.free.freeRowItems
+import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.BrandBrush
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
@@ -97,6 +99,7 @@ import com.rakib.reelix.ui.common.TagPill
 import com.rakib.reelix.ui.common.playVideo
 import com.rakib.reelix.ui.common.typeLabel
 import com.rakib.reelix.ui.theme.Accent
+import com.rakib.reelix.ui.theme.AppLook
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.Gold
 import com.rakib.reelix.ui.theme.OnHero
@@ -294,12 +297,17 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
             Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Bg.copy(alpha = maxOf(topAlpha, 0.75f)),
-                            Bg.copy(alpha = maxOf(topAlpha, 0f)),
-                        ),
-                    ),
+                    if (AppLook.palette.light) {
+                        // Light mode: a solid bar, so the tabs never sit on top of a busy picture.
+                        SolidColor(Bg.copy(alpha = maxOf(topAlpha, 0.96f)))
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                Bg.copy(alpha = maxOf(topAlpha, 0.8f)),
+                                Bg.copy(alpha = maxOf(topAlpha, 0f)),
+                            ),
+                        )
+                    },
                 )
                 .statusBarsPadding(),
         ) {
@@ -358,7 +366,7 @@ fun Logo() {
         Spacer(Modifier.width(8.dp))
         Text(
             "REELUNE",
-            style = TextStyle(brush = BrandBrush, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp),
+            style = TextStyle(color = TextMain, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp),
         )
     }
 }
@@ -468,7 +476,7 @@ private fun Hero(
                         }
                         Button(
                             onClick = { onOpen(item) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                         ) {
                             Icon(Icons.Filled.Info, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))

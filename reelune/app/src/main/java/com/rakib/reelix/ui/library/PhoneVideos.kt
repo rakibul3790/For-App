@@ -78,6 +78,7 @@ import com.rakib.reelix.player.PlayRequest
 import com.rakib.reelix.player.Playback
 import com.rakib.reelix.ui.Nav
 import com.rakib.reelix.ui.common.BackTopBar
+import com.rakib.reelix.ui.theme.AccentInk
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.Line
@@ -305,7 +306,7 @@ fun PhoneVideosScreen(nav: Nav) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("You allowed only some videos.", color = TextMain, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { request.launch(videoPermissions()) }) { Text("Allow all", color = Accent) }
+                TextButton(onClick = { request.launch(videoPermissions()) }) { Text("Allow all", color = AccentInk) }
             }
         }
 
@@ -462,7 +463,7 @@ private fun VideoTile(context: Context, v: PhoneVideo, onClick: () -> Unit) {
                         .align(Alignment.TopStart)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(Accent.copy(alpha = 0.85f))
+                        .background(Color.Black.copy(alpha = 0.6f))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }

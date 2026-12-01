@@ -27,7 +27,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.rakib.reelix.ui.theme.BrandBrush
+import com.rakib.reelix.ui.theme.AccentInk
+import com.rakib.reelix.ui.theme.AccentSoft
+import com.rakib.reelix.ui.theme.AppLook
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import com.rakib.reelix.ui.theme.Line
 import com.rakib.reelix.ui.theme.TextMain
 import androidx.compose.animation.fadeIn
@@ -104,62 +111,84 @@ private val tabs = listOf(
     Tab(Routes.ME, "Me", R.drawable.nav_me, R.drawable.nav_me_fill),
 )
 
-/** A floating, rounded tab bar. The open tab gets a glowing gradient pill and a filled icon. */
+/**
+ * A floating, fully rounded tab bar. Closed tabs show only an outline icon; the open tab
+ * grows into a soft pill with a filled icon and its name, sliding smoothly between tabs.
+ */
 @Composable
 private fun BottomBar(tabs: List<Tab>, route: String?, onPick: (Tab) -> Unit) {
+    val light = AppLook.palette.light
     Box(
         Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Bg.copy(alpha = 0.92f), Bg)))
             .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .shadow(18.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                .clip(RoundedCornerShape(28.dp))
+                .shadow(
+                    if (light) 14.dp else 10.dp,
+                    RoundedCornerShape(50),
+                    ambientColor = Color.Black.copy(alpha = if (light) 0.18f else 0.6f),
+                    spotColor = Color.Black.copy(alpha = if (light) 0.22f else 0.6f),
+                )
+                .clip(RoundedCornerShape(50))
                 .background(Surface1)
-                .border(1.dp, Line, RoundedCornerShape(28.dp))
+                .border(1.dp, Line.copy(alpha = if (light) 0.6f else 1f), RoundedCornerShape(50))
                 .height(64.dp)
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { tab ->
                 val on = route == tab.route
-                val pillWidth by animateDpAsState(if (on) 52.dp else 32.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "pill")
-                val tint by animateColorAsState(if (on) Color.White else TextDim, label = "tint")
-                val text by animateColorAsState(if (on) TextMain else TextDim, label = "text")
-                Column(
+                val grow by animateFloatAsState(
+                    if (on) 2.1f else 1f,
+                    spring(dampingRatio = 0.8f, stiffness = 420f),
+                    label = "grow",
+                )
+                val fill by animateColorAsState(if (on) AccentSoft else Color.Transparent, tween(220), label = "fill")
+                val tint by animateColorAsState(if (on) AccentInk else TextDim, tween(220), label = "tint")
+                Box(
                     Modifier
-                        .weight(1f)
+                        .weight(grow)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(20.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) { onPick(tab) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
+                    Row(
                         Modifier
-                            .width(pillWidth)
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .then(if (on) Modifier.background(BrandBrush) else Modifier),
-                        contentAlignment = Alignment.Center,
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(fill)
+                            .padding(horizontal = if (on) 16.dp else 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(painterResource(if (on) tab.iconOn else tab.icon), tab.label, tint = tint, modifier = Modifier.size(22.dp))
+                        Icon(
+                            painterResource(if (on) tab.iconOn else tab.icon),
+                            tab.label,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        AnimatedVisibility(
+                            visible = on,
+                            enter = fadeIn(tween(220, delayMillis = 60)) + expandHorizontally(tween(260)),
+                            exit = fadeOut(tween(120)) + shrinkHorizontally(tween(200)),
+                        ) {
+                            Text(
+                                tab.label,
+                                color = tint,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        tab.label,
-                        color = text,
-                        fontSize = 11.sp,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                    )
                 }
             }
         }

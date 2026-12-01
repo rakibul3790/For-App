@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import com.rakib.reelix.R
 import com.rakib.reelix.player.CastController
 import com.rakib.reelix.player.CastDevice
+import com.rakib.reelix.ui.theme.AccentInk
+import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Line
 import com.rakib.reelix.ui.theme.Surface1
@@ -132,7 +134,7 @@ fun CastPicker(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Surface1,
-        icon = { Icon(painterResource(R.drawable.ic_cast), null, tint = Accent) },
+        icon = { Icon(painterResource(R.drawable.ic_cast), null, tint = AccentInk) },
         title = { Text(if (cast.connectedTo != null) "Casting to ${cast.connectedTo}" else "Cast to TV", color = TextMain) },
         text = {
             Column {
@@ -194,7 +196,7 @@ fun CastPicker(
                 TextButton(onClick = {
                     cast.stop()
                     onDismiss()
-                }) { Text("Stop casting", color = Accent) }
+                }) { Text("Stop casting", color = AccentInk) }
             } else {
                 TextButton(onClick = onDismiss) { Text("Close", color = TextDim) }
             }
@@ -233,7 +235,7 @@ fun CastingOverlay(
                         .clickable(onClick = onToggle),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play), if (playing) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(30.dp))
+                    Icon(painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play), if (playing) "Pause" else "Play", tint = OnAccent, modifier = Modifier.size(30.dp))
                 }
                 RoundIcon(R.drawable.ic_forward, "Forward 10 seconds", onForward)
             }

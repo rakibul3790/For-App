@@ -63,6 +63,7 @@ import com.rakib.reelix.ui.common.PosterCard
 import com.rakib.reelix.ui.common.SectionHeader
 import com.rakib.reelix.ui.common.playVideo
 import com.rakib.reelix.ui.common.shareText
+import com.rakib.reelix.ui.theme.AccentInk
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.Gold
@@ -112,7 +113,7 @@ fun MeScreen(nav: Nav) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Accent.copy(alpha = 0.28f), Bg))),
+                    .background(Bg),
             ) {
                 Column(
                     Modifier
@@ -345,7 +346,7 @@ fun AboutDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Surface1,
-        icon = { Icon(Icons.Filled.Star, null, tint = Accent) },
+        icon = { Icon(Icons.Filled.Star, null, tint = AccentInk) },
         title = { Text("Reelune 2.0", color = TextMain) },
         text = {
             Text(
@@ -356,6 +357,6 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK", color = Accent) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK", color = AccentInk) } },
     )
 }

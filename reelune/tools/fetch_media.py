@@ -113,6 +113,44 @@ def sources_of(page):
     return out
 
 
+APP_UA = "Reelune/2.2 (Android; free video player) okhttp/4.12.0"  # what the app sends when it plays
+playable_stats = {"ok": 0, "dropped": 0}
+
+
+def playable(url):
+    """Asks for the first 64 KB the way the app does and checks it is a real video file."""
+    for i in range(3):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": APP_UA, "Range": "bytes=0-65535", "Accept-Encoding": "identity"})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                head = r.read(65536)
+                status = r.status
+            ok = status in (200, 206) and (head[:4] == b"\x1a\x45\xdf\xa3" or head[4:8] == b"ftyp")
+            return ok, f"HTTP {status}" + ("" if ok else " (not a video file)")
+        except Exception as e:  # noqa: BLE001
+            code = getattr(e, "code", None)
+            if code in (403, 404, 410):
+                return False, f"HTTP {code}"
+            if i == 2:
+                return False, str(code or e)[:80]
+            time.sleep(2 + i * 3)
+    return False, "unknown"
+
+
+def keep_playable(src):
+    """Only keeps the copies that really open, so the app never tries a broken link first."""
+    good = []
+    for s in src:
+        ok, why = playable(s["url"])
+        if ok:
+            good.append(s)
+            playable_stats["ok"] += 1
+        else:
+            playable_stats["dropped"] += 1
+            log(f"   - {s['label']} copy left out: {why}")
+    return good
+
+
 def meta_of(page):
     info = (page.get("videoinfo") or [{}])[0]
     em = info.get("extmetadata") or {}
@@ -192,8 +230,9 @@ def resolve_item(item, tid, featured):
     if not page:
         return None
     m = meta_of(page)
-    src = sources_of(page)
+    src = keep_playable(sources_of(page))
     if not src:
+        log("   - no copy opened, left out")
         return None
     thumb = f"thumbs/{tid}.jpg" if save_thumb(m["thumbUrl"], os.path.join(THUMBS, f"{tid}.jpg")) else None
     wide = None

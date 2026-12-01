@@ -72,7 +72,14 @@ import coil.compose.AsyncImage
 import com.rakib.reelix.R
 import com.rakib.reelix.SL
 import com.rakib.reelix.ui.Nav
-import com.rakib.reelix.ui.theme.BrandBrush
+import com.rakib.reelix.ui.theme.OnAccent
+import com.rakib.reelix.ui.theme.AccentInk
+import com.rakib.reelix.ui.theme.AccentSoft
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import com.rakib.reelix.data.DownloadJob
 import com.rakib.reelix.data.MyVideo
 import com.rakib.reelix.ui.common.SectionHeader
@@ -222,35 +229,50 @@ fun DownloadsScreen(nav: Nav) {
         context.toast("Downloading \"$title\"")
     }
 
+    var tab by remember { mutableIntStateOf(0) } // 0 = Downloads, 1 = My videos
+    val unfinished = history.filter { it.unfinished }
+
     LazyColumn(
         Modifier
             .fillMaxSize()
             .background(Bg),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
     ) {
+        // ---------- title and quick actions ----------
         item(key = "head") {
-            Column(
+            Row(
                 Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp),
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "Library",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TextMain,
-                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-                )
-                Text(
-                    "Continue watching, videos on your phone, downloads and saved links.",
-                    color = TextDim,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Text("Library", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = TextMain, modifier = Modifier.weight(1f))
+                IconButton(onClick = { picker.launch(arrayOf("video/*")) }) {
+                    Icon(painterResource(R.drawable.ic_folder), "Open a video from this phone", tint = TextMain, modifier = Modifier.size(22.dp))
+                }
+                IconButton(onClick = { showAdd = true }) {
+                    Icon(Icons.Filled.Add, "Add a video link", tint = TextMain)
+                }
             }
         }
-        // "Continue watching" lives here, so Home stays clean.
-        val unfinished = history.filter { it.unfinished }
+
+        item(key = "tiles") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                QuickTile(painterResource(R.drawable.ic_phone), "Phone", "All videos", Modifier.weight(1f), nav::phoneVideos)
+                QuickTile(painterResource(R.drawable.ic_download), "Offline", "${files.size} saved", Modifier.weight(1f)) { tab = 0 }
+                QuickTile(painterResource(R.drawable.ic_replay), "History", "${history.size} watched", Modifier.weight(1f), nav::history)
+            }
+        }
+
+        // ---------- continue watching ----------
         if (unfinished.isNotEmpty()) item(key = "continue") {
-            Column(Modifier.padding(top = 12.dp)) {
+            Column {
                 SectionHeader("Continue watching", onSeeAll = nav::history)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -266,35 +288,39 @@ fun DownloadsScreen(nav: Nav) {
                 }
             }
         }
-        item(key = "head2") {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Spacer(Modifier.height(14.dp))
-                PhoneVideosCard(onClick = nav::phoneVideos)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = { showAdd = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add a link")
-                    }
-                    OutlinedButton(
-                        onClick = { picker.launch(arrayOf("video/*")) },
-                        border = BorderStroke(1.dp, Line),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) { Text("Open from phone", color = TextMain) }
+
+        // ---------- Downloads / My videos switch ----------
+        item(key = "switch") {
+            Row(
+                Modifier
+                    .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 6.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Surface1)
+                    .border(1.dp, Line, RoundedCornerShape(12.dp))
+                    .padding(4.dp),
+            ) {
+                listOf("Downloads (${files.size + jobs.size})", "My videos (${myVideos.size})").forEachIndexed { i, label ->
+                    val on = tab == i
+                    Text(
+                        label,
+                        color = if (on) TextMain else TextDim,
+                        fontSize = 14.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (on) Surface2 else Color.Transparent)
+                            .clickable { tab = i }
+                            .padding(vertical = 9.dp),
+                    )
                 }
             }
         }
 
-        // ---------- running downloads ----------
-        if (jobs.isNotEmpty()) {
-            item(key = "running-head") { SectionHeader("Downloading") }
+        if (tab == 0) {
+            // running downloads first
             items(jobs, key = { "job-${it.id}" }) { job ->
                 val p = progress[job.id]
                 val fraction = if (p != null && p.total > 0) p.done.toFloat() / p.total else 0f
@@ -304,17 +330,18 @@ fun DownloadsScreen(nav: Nav) {
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Surface1)
-                        .padding(12.dp),
+                        .border(1.dp, Line, RoundedCornerShape(12.dp))
+                        .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(job.title, color = TextMain, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(job.title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(8.dp))
                         LinearProgressIndicator(
                             progress = { fraction },
                             color = Accent,
                             trackColor = Surface2,
-                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
                         )
                         Spacer(Modifier.height(6.dp))
                         val text = when {
@@ -324,7 +351,7 @@ fun DownloadsScreen(nav: Nav) {
                             p.total > 0 -> "${Formatter.formatShortFileSize(context, p.done)} of ${Formatter.formatShortFileSize(context, p.total)}  •  ${(fraction * 100).toInt()}%"
                             else -> Formatter.formatShortFileSize(context, p.done)
                         }
-                        Text(text, color = TextDim, style = MaterialTheme.typography.labelSmall)
+                        Text(text, color = TextDim, fontSize = 12.sp)
                     }
                     IconButton(onClick = {
                         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -333,58 +360,52 @@ fun DownloadsScreen(nav: Nav) {
                     }) { Icon(Icons.Filled.Close, "Cancel", tint = TextDim) }
                 }
             }
-        }
-
-        // ---------- downloaded files ----------
-        item(key = "files-head") { SectionHeader("Downloaded (${files.size})") }
-        if (files.isEmpty()) {
-            item(key = "files-empty") {
-                Text(
-                    "Nothing downloaded yet. Tap Download on a free title or a saved link to watch it offline.",
-                    color = TextDim,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        } else {
-            items(files, key = { "file-${it.absolutePath}" }) { f ->
-                VideoRow(
-                    image = f,
-                    title = f.nameWithoutExtension,
-                    subtitle = "${Formatter.formatShortFileSize(context, f.length())}  •  Offline",
-                    onPlay = { context.playVideo(Uri.fromFile(f).toString(), f.nameWithoutExtension, "Downloaded") },
-                    trailing = listOf(RowAction(Icons.Filled.Delete, "Delete") { deleteFile = f }),
-                )
-            }
-        }
-
-        // ---------- saved links / files ----------
-        item(key = "mine-head") { SectionHeader("My Videos (${myVideos.size})") }
-        if (myVideos.isEmpty()) {
-            item(key = "mine-empty") {
-                Text(
-                    "Add a link to a video you own, or open one from this phone. Saved videos stay here.",
-                    color = TextDim,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        } else {
-            items(myVideos, key = { "mine-${it.id}" }) { v ->
-                val actions = buildList {
-                    if (!v.isLocal) add(RowAction(Icons.Filled.KeyboardArrowDown, "Download") { download(v.uri, v.title) })
-                    add(RowAction(Icons.Filled.Delete, "Remove") { scope.launch { SL.prefs.removeVideo(v.id) } })
+            if (files.isEmpty() && jobs.isEmpty()) {
+                item(key = "files-empty") {
+                    EmptyState(
+                        painterResource(R.drawable.ic_download),
+                        "No downloads yet",
+                        "Tap Download on a free title or a saved link to watch it without internet.",
+                    )
                 }
-                VideoRow(
-                    image = if (v.isLocal) v.uri else null,
-                    title = v.title,
-                    subtitle = if (v.isLocal) "On this phone" else Uri.parse(v.uri).host ?: "Link",
-                    onPlay = { context.playVideo(v.uri, v.title, if (v.isLocal) "From this phone" else "My link") },
-                    trailing = actions,
-                )
+            } else {
+                items(files, key = { "file-${it.absolutePath}" }) { f ->
+                    VideoRow(
+                        image = f,
+                        title = f.nameWithoutExtension,
+                        subtitle = "${Formatter.formatShortFileSize(context, f.length())}  •  Offline",
+                        onPlay = { context.playVideo(Uri.fromFile(f).toString(), f.nameWithoutExtension, "Downloaded") },
+                        trailing = listOf(RowAction(Icons.Filled.Delete, "Delete") { deleteFile = f }),
+                    )
+                }
+            }
+        } else {
+            if (myVideos.isEmpty()) {
+                item(key = "mine-empty") {
+                    EmptyState(
+                        painterResource(R.drawable.ic_open),
+                        "Nothing saved yet",
+                        "Add a link to a video you own, or open one from this phone. It stays here.",
+                        action = "Add a link",
+                        onAction = { showAdd = true },
+                    )
+                }
+            } else {
+                items(myVideos, key = { "mine-${it.id}" }) { v ->
+                    val actions = buildList {
+                        if (!v.isLocal) add(RowAction(Icons.Filled.KeyboardArrowDown, "Download") { download(v.uri, v.title) })
+                        add(RowAction(Icons.Filled.Delete, "Remove") { scope.launch { SL.prefs.removeVideo(v.id) } })
+                    }
+                    VideoRow(
+                        image = if (v.isLocal) v.uri else null,
+                        title = v.title,
+                        subtitle = if (v.isLocal) "On this phone" else Uri.parse(v.uri).host ?: "Link",
+                        onPlay = { context.playVideo(v.uri, v.title, if (v.isLocal) "From this phone" else "My link") },
+                        trailing = actions,
+                    )
+                }
             }
         }
-
     }
 
     if (showAdd) {
@@ -413,37 +434,72 @@ fun DownloadsScreen(nav: Nav) {
                     scope.launch { SL.prefs.removeHistory(Uri.fromFile(toDelete).toString()) }
                     deleteFile = null
                     refresh++
-                }) { Text("Delete", color = Accent) }
+                }) { Text("Delete", color = AccentInk) }
             },
             dismissButton = { TextButton(onClick = { deleteFile = null }) { Text("Cancel", color = TextDim) } },
         )
     }
 }
 
+/** A small square shortcut card: soft icon, name and a count. */
 @Composable
-private fun PhoneVideosCard(onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(BrandBrush)
+private fun QuickTile(icon: Painter, title: String, note: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Surface1)
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 14.dp),
     ) {
         Box(
             Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.2f)),
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(AccentSoft),
             contentAlignment = Alignment.Center,
-        ) { Icon(painterResource(R.drawable.ic_phone), null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Phone videos", color = Color.White, style = MaterialTheme.typography.titleMedium)
-            Text("Browse and play every video on this phone", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+        ) { Icon(icon, null, tint = AccentInk, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.height(12.dp))
+        Text(title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(note, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** What an empty list shows: a quiet icon, one line of title, one of help, and maybe one action. */
+@Composable
+private fun EmptyState(icon: Painter, title: String, text: String, action: String? = null, onAction: () -> Unit = {}) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 40.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(Surface1)
+                .border(1.dp, Line, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = TextDim, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.height(14.dp))
+        Text(title, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(text, color = TextDim, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+        if (action != null) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                action,
+                color = OnAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Accent)
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            )
         }
-        Icon(painterResource(R.drawable.ic_forward_arrow), null, tint = Color.White)
     }
 }
 
@@ -464,9 +520,9 @@ private fun VideoRow(
     ) {
         Box(
             Modifier
-                .width(128.dp)
+                .width(132.dp)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(Surface2),
             contentAlignment = Alignment.Center,
         ) {

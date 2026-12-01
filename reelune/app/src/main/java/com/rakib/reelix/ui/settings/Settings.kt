@@ -68,6 +68,7 @@ import com.rakib.reelix.ui.common.BackTopBar
 import com.rakib.reelix.ui.common.openLink
 import com.rakib.reelix.ui.common.toast
 import com.rakib.reelix.ui.me.AboutDialog
+import com.rakib.reelix.ui.theme.AccentInk
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.Good
@@ -373,7 +374,7 @@ fun SettingsScreen(nav: Nav) {
                         context.toast(c.done)
                     }
                     confirm = null
-                }) { Text(c.action, color = Accent) }
+                }) { Text(c.action, color = AccentInk) }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel", color = TextDim) } },
         )
