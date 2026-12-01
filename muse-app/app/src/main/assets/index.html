@@ -1,303 +1,1217 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Muse Agent — Autonomous Agent</title>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>CineVerse</title>
 <style>
-:root{--fs:100%;--text:#0f172a;--muted:#64748b;--accent:#6d28d9;--accent-soft:#ede9fe;--green:#16a34a;--glass:rgba(255,255,255,.62);--glass2:rgba(255,255,255,.85);--border:rgba(255,255,255,.7);--shadow:0 8px 32px rgba(15,23,42,.10)}
-[data-theme="dark"]{--text:#f1f5f9;--muted:#94a3b8;--accent:#a78bfa;--accent-soft:#312e81;--glass:rgba(30,41,59,.55);--glass2:rgba(30,41,59,.78);--border:rgba(255,255,255,.14);--shadow:0 8px 32px rgba(0,0,0,.35)}
-*{box-sizing:border-box}
-html{font-size:var(--fs)}
-body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--text);min-height:100vh;padding-bottom:108px;
-background:linear-gradient(160deg,#eef2ff 0%,#f8fafc 45%,#fdf2f8 100%);background-attachment:fixed;transition:background .4s,color .3s}
-[data-theme="dark"] body{background:linear-gradient(160deg,#0f172a 0%,#1e1b4b 55%,#0f172a 100%)}
-.blob{position:fixed;border-radius:50%;filter:blur(70px);opacity:.5;pointer-events:none;z-index:0}
-.b1{width:280px;height:280px;background:#c7d2fe;top:-80px;right:-60px}
-.b2{width:240px;height:240px;background:#fbcfe8;bottom:20%;left:-80px}
-[data-theme="dark"] .b1{background:#4c1d95;opacity:.45}
-[data-theme="dark"] .b2{background:#831843;opacity:.35}
-header{position:sticky;top:0;z-index:20;margin:12px 12px 0;border-radius:20px;background:var(--glass);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid var(--border);box-shadow:var(--shadow);padding:12px 14px;display:flex;align-items:center;gap:12px}
-.avatar{width:44px;height:44px;border-radius:16px;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.25rem;flex-shrink:0;box-shadow:0 6px 16px rgba(109,40,217,.35)}
-.ht{flex:1;min-width:0}.ht h1{margin:0;font-size:1.12rem;letter-spacing:-.02em}.ht p{margin:3px 0 0;font-size:.78rem;color:var(--muted);display:flex;align-items:center;gap:6px}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.18);animation:pulse 2s infinite}
-@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.25)}}
-.iconbtn{width:40px;height:40px;border-radius:14px;border:1px solid var(--border);background:var(--glass2);color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .15s}
-.iconbtn:active{transform:scale(.92)}
-.iconbtn svg{width:20px;height:20px}
-main{position:relative;z-index:1;max-width:640px;margin:0 auto;padding:14px 14px 0}
-.tab{display:none}.tab.active{display:block;animation:fadeUp .35s ease both}
-@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
-.glass{background:var(--glass);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow);padding:18px;margin-bottom:14px;animation:fadeUp .4s ease both}
-.glass h2{margin:0 0 6px;font-size:1.08rem;letter-spacing:-.02em}
-.glass p{margin:6px 0;color:var(--muted);font-size:.9rem;line-height:1.55}
-.pill{display:inline-flex;align-items:center;gap:6px;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:5px 11px;font-size:.72rem;font-weight:700;letter-spacing:.02em}
-.hero-title{font-size:1.45rem;line-height:1.25;margin:10px 0 4px;letter-spacing:-.03em}
-#messages{display:flex;flex-direction:column;gap:10px;margin:14px 0}
-.msg{max-width:88%;padding:12px 14px;border-radius:18px;font-size:.95rem;line-height:1.55;white-space:pre-wrap;word-break:break-word;animation:fadeUp .3s ease both}
-.msg.user{align-self:flex-end;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border-bottom-right-radius:6px;box-shadow:0 6px 16px rgba(109,40,217,.25)}
-.msg.agent{align-self:flex-start;background:var(--glass2);border:1px solid var(--border);backdrop-filter:blur(16px);border-bottom-left-radius:6px}
-.msg small{display:block;opacity:.65;font-size:.72rem;margin-top:6px}
-.quick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
-.qcard{border:1px solid var(--border);background:var(--glass2);border-radius:18px;padding:14px;text-align:left;cursor:pointer;color:var(--text);transition:transform .18s,box-shadow .18s}
-.qcard:active{transform:scale(.97)}
-.qcard svg{width:22px;height:22px;stroke:var(--accent);margin-bottom:8px}
-.qcard b{display:block;font-size:.9rem}.qcard span{font-size:.78rem;color:var(--muted);line-height:1.4;display:block;margin-top:3px}
-.inputrow{display:flex;gap:8px;align-items:center;background:var(--glass2);border:1px solid var(--border);backdrop-filter:blur(20px);border-radius:999px;padding:6px 6px 6px 16px;box-shadow:var(--shadow)}
-.inputrow input{flex:1;border:0;outline:0;background:transparent;color:var(--text);font-size:1rem;min-width:0}
-.cbtn{width:42px;height:42px;border-radius:50%;border:0;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:transform .15s}
-.cbtn:active{transform:scale(.9)}
-.cbtn svg{width:20px;height:20px}
-.mic{background:#fef3c7;color:#92400e}.mic.on{background:#f59e0b;color:#fff}
-.send{background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;box-shadow:0 6px 14px rgba(109,40,217,.35)}
-.plan{border:1.5px dashed var(--accent);border-radius:16px;padding:13px;margin-top:9px}
-.plan ol{margin:8px 0 8px 18px;padding:0;font-size:.9rem;line-height:1.65}
-.plan .tools{font-size:.8rem;color:var(--muted)}
-.btn{border:0;border-radius:999px;padding:11px 18px;font-size:.92rem;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;box-shadow:0 6px 14px rgba(109,40,217,.28);transition:transform .15s}
-.btn:active{transform:scale(.96)}
-.btn.ghost{background:var(--glass2);color:var(--text);border:1px solid var(--border);box-shadow:none}
-.btn.small{padding:8px 14px;font-size:.84rem}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.row input[type=text]{flex:1;min-width:140px;border:1px solid var(--border);background:var(--glass2);color:var(--text);border-radius:12px;padding:11px 12px;font-size:.95rem;outline:0}
-.task{display:flex;gap:10px;align-items:flex-start;padding:12px 2px;border-bottom:1px solid var(--border)}
-.task:last-child{border-bottom:0}
-.task input{width:20px;height:20px;margin-top:2px;accent-color:#7c3aed}
-.task.done span{text-decoration:line-through;opacity:.55}
-.task small{display:block;color:var(--muted);font-size:.78rem;margin-top:3px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.svc{border:1px solid var(--border);background:var(--glass2);border-radius:18px;padding:15px}
-.svc b{font-size:.92rem}.svc p{margin:5px 0 10px;font-size:.8rem;color:var(--muted);line-height:1.45}
-.status{font-size:.74rem;font-weight:700;color:var(--muted)}
-.status.on{color:var(--green)}
-.seg{display:flex;border:1px solid var(--border);border-radius:999px;overflow:hidden;background:var(--glass2)}
-.seg button{flex:1;border:0;background:transparent;color:var(--text);padding:11px 6px;font-size:.88rem;cursor:pointer}
-.seg button.on{background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff}
-input[type=range]{width:100%;accent-color:#7c3aed}
-select{width:100%;border:1px solid var(--border);background:var(--glass2);color:var(--text);border-radius:12px;padding:11px;font-size:.95rem}
-nav{position:fixed;left:12px;right:12px;bottom:12px;z-index:20;max-width:616px;margin:0 auto;background:var(--glass);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid var(--border);border-radius:24px;box-shadow:var(--shadow);display:flex;padding:6px}
-nav button{flex:1;border:0;background:none;color:var(--muted);font-size:.68rem;font-weight:600;padding:7px 2px;cursor:pointer;display:flex;flex-direction:column;gap:4px;align-items:center;border-radius:16px;transition:background .2s,color .2s}
-nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-nav button.on{color:var(--accent);background:var(--accent-soft)}
-footer{position:relative;z-index:1;color:var(--muted);font-size:.76rem;text-align:center;padding:6px 18px;line-height:1.5}
-.note{font-size:.82rem;color:var(--muted);line-height:1.5}
-@media(max-width:380px){.grid{grid-template-columns:1fr}.quick{grid-template-columns:1fr 1fr}}
+:root{
+  --bg:#0a0a0e; --bg2:#121218; --card:#17171f; --card2:#1e1e28;
+  --line:#262633; --text:#f5f5f7; --muted:#a7a7b5; --faint:#6d6d7d;
+  --accent:#ff8a00; --accent2:#ffb347; --red:#ff4757; --green:#2ed573;
+  --radius:14px; --nav-h:64px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  overflow-x:hidden;}
+body{display:flex;flex-direction:column;height:100dvh;}
+#scrollRoot{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;min-height:0;}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;min-height:40px;}
+input,select{font-family:inherit;min-height:44px;}
+img{display:block;max-width:100%;}
+::-webkit-scrollbar{width:0;height:0;}
+h1,h2,h3,p{margin:0;}
+
+/* ---------- App header ---------- */
+.appbar{position:sticky;top:0;z-index:40;background:rgba(10,10,14,.92);backdrop-filter:blur(14px);
+  padding:10px 14px 8px;border-bottom:1px solid rgba(255,255,255,.04);}
+.brandrow{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+.logo{font-size:24px;font-weight:900;letter-spacing:.3px;}
+.logo span{color:var(--accent);}
+.premium-chip{margin-left:auto;background:linear-gradient(135deg,#ffb347,#ff8a00);color:#1a1206;
+  font-weight:800;font-size:12px;padding:0 14px;border-radius:999px;min-height:36px;display:flex;align-items:center;gap:6px;}
+.searchbar{display:flex;align-items:center;gap:8px;background:var(--card2);border:1px solid var(--line);
+  border-radius:999px;padding:0 16px;min-height:46px;width:100%;text-align:left;color:var(--muted);font-size:14px;}
+.searchbar svg{flex:0 0 auto;}
+.hometabs{display:flex;gap:8px;padding:12px 14px 2px;overflow-x:auto;scrollbar-width:none;}
+.htab{flex:0 0 auto;padding:0 18px;min-height:38px;border-radius:999px;background:var(--card);
+  border:1px solid var(--line);color:var(--muted);font-weight:700;font-size:13.5px;}
+.htab.active{background:var(--accent);border-color:var(--accent);color:#161006;}
+
+/* ---------- Hero ---------- */
+.hero{position:relative;margin:12px 14px 4px;border-radius:18px;overflow:hidden;min-height:300px;
+  display:flex;align-items:flex-end;box-shadow:0 12px 32px rgba(0,0,0,.5);}
+.hero-bg{position:absolute;inset:0;}
+.hero-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 30%,rgba(10,10,14,.94) 92%),
+  linear-gradient(90deg,rgba(10,10,14,.55),transparent 60%);}
+.hero-body{position:relative;padding:18px;z-index:2;width:100%;}
+.hero-tag{display:inline-block;background:var(--accent);color:#161006;font-size:11px;font-weight:900;
+  padding:4px 10px;border-radius:6px;letter-spacing:.6px;text-transform:uppercase;margin-bottom:8px;}
+.hero-title{font-size:27px;font-weight:900;line-height:1.12;text-shadow:0 2px 14px rgba(0,0,0,.6);}
+.hero-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px;color:#e8e8ee;font-size:13px;}
+.hero-meta .star{color:var(--accent2);font-weight:800;}
+.hero-actions{display:flex;gap:10px;}
+.btn-play{background:var(--accent);color:#161006;font-weight:900;font-size:15px;border-radius:10px;
+  padding:0 22px;min-height:46px;display:flex;align-items:center;gap:8px;}
+.btn-ghost{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);color:#fff;font-weight:700;
+  font-size:14px;border-radius:10px;padding:0 16px;min-height:46px;display:flex;align-items:center;gap:7px;backdrop-filter:blur(6px);}
+.hero-dots{position:absolute;right:16px;bottom:18px;display:flex;gap:6px;z-index:3;}
+.hero-dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.35);display:block;}
+.hero-dots i.on{background:var(--accent);width:20px;border-radius:99px;}
+
+/* ---------- Rails ---------- */
+.section{margin-top:22px;}
+.sec-head{display:flex;align-items:center;justify-content:space-between;padding:0 14px;margin-bottom:12px;}
+.sec-head h2{font-size:18px;font-weight:800;}
+.sec-head button{color:var(--accent);font-size:13px;font-weight:700;min-height:36px;padding:0 4px;}
+.rail{display:flex;gap:12px;overflow-x:auto;padding:2px 14px 6px;scroll-snap-type:x proximity;scrollbar-width:none;}
+.rail .pcard{scroll-snap-align:start;}
+.pcard{flex:0 0 auto;width:118px;text-align:left;padding:0;min-height:0;}
+.pcard .poster{width:118px;height:172px;}
+.pcard h3{font-size:13px;font-weight:700;line-height:1.25;margin-top:7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.pcard .sub{font-size:11.5px;color:var(--muted);margin-top:2px;display:flex;gap:6px;align-items:center;}
+.pcard .sub b{color:var(--accent2);font-weight:700;}
+.poster{position:relative;border-radius:12px;overflow:hidden;display:flex;align-items:flex-end;
+  box-shadow:0 6px 18px rgba(0,0,0,.45);background:#222;}
+.poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+.poster .ptitle{position:relative;padding:10px;font-size:15px;font-weight:900;line-height:1.15;color:#fff;
+  text-shadow:0 2px 10px rgba(0,0,0,.75);z-index:2;}
+.poster .pgrad{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 40%,rgba(0,0,0,.72));}
+.poster .badge{position:absolute;top:8px;left:8px;z-index:3;background:rgba(0,0,0,.65);color:var(--accent2);
+  font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:6px;}
+.poster .badge.hot{background:var(--red);color:#fff;}
+.top10 .pcard{width:132px;}
+.top10wrap{display:flex;align-items:flex-end;}
+.topnum{font-size:92px;font-weight:900;line-height:.78;color:transparent;-webkit-text-stroke:3px var(--accent);
+  margin-right:-16px;z-index:2;font-style:italic;}
+.top10 .poster{width:118px;height:172px;}
+
+/* ---------- Views ---------- */
+.view{display:none;}
+.view.active{display:block;}
+.pagehead{padding:18px 14px 6px;display:flex;align-items:center;gap:10px;}
+.pagehead h1{font-size:24px;font-weight:900;}
+.pagehead p{color:var(--muted);font-size:13px;margin-top:3px;}
+
+/* ---------- Short TV ---------- */
+.shorts-feed{height:calc(100dvh - var(--nav-h) - env(safe-area-inset-bottom));overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;}
+.short-item{height:100%;scroll-snap-align:start;position:relative;display:flex;align-items:flex-end;overflow:hidden;}
+.short-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35),transparent 30%,transparent 55%,rgba(0,0,0,.92));}
+.short-body{position:relative;z-index:2;padding:20px 16px 26px;width:100%;}
+.short-body h2{font-size:24px;font-weight:900;line-height:1.15;}
+.short-meta{color:#ddd;font-size:13px;margin:8px 0 6px;display:flex;gap:10px;flex-wrap:wrap;}
+.short-body p{color:#cfcfda;font-size:13.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:14px;}
+.short-actions{display:flex;gap:10px;}
+.short-side{position:absolute;right:12px;bottom:110px;z-index:3;display:flex;flex-direction:column;gap:16px;align-items:center;}
+.side-btn{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:#fff;min-height:52px;min-width:52px;justify-content:center;}
+.side-btn .ic{width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);}
+.side-btn.on .ic{background:var(--accent);color:#161006;}
+.short-ep{position:absolute;top:14px;left:14px;z-index:3;background:rgba(0,0,0,.55);padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;}
+
+/* ---------- Browse ---------- */
+.filters{padding:10px 14px 4px;display:flex;flex-direction:column;gap:10px;}
+.filters select{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:14px;width:100%;}
+.frow{display:flex;gap:10px;}
+.frow>*{flex:1;}
+.chiprow{display:flex;gap:8px;overflow-x:auto;padding:4px 14px 2px;scrollbar-width:none;}
+.gchip{flex:0 0 auto;padding:0 15px;min-height:36px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:13px;font-weight:700;}
+.gchip.active{background:var(--accent);color:#161006;border-color:var(--accent);}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 12px;padding:14px;}
+.grid .pcard{width:auto;}
+.grid .pcard .poster{width:100%;height:auto;aspect-ratio:2/3;}
+.result-count{padding:2px 14px 0;color:var(--faint);font-size:12.5px;}
+
+/* ---------- Downloads / Me lists ---------- */
+.dtabs{display:flex;gap:8px;padding:10px 14px 0;}
+.dtab{flex:1;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-weight:800;font-size:14px;min-height:44px;}
+.dtab.active{background:var(--accent);color:#161006;border-color:var(--accent);}
+.dl-item{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px;margin:12px 14px 0;align-items:center;}
+.dl-item .poster{width:56px;height:80px;flex:0 0 auto;}
+.dl-item .poster .ptitle{font-size:9px;padding:6px;}
+.dl-info{flex:1;min-width:0;}
+.dl-info h3{font-size:14.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dl-info .meta{color:var(--muted);font-size:12px;margin-top:3px;}
+.progress{height:6px;background:#2a2a38;border-radius:99px;margin-top:9px;overflow:hidden;}
+.progress i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .4s;}
+.dl-del{color:var(--red);font-weight:700;font-size:13px;padding:0 8px;}
+.dl-play{background:var(--accent);color:#161006;font-weight:800;border-radius:8px;padding:0 14px;font-size:13px;}
+.empty{padding:52px 30px;text-align:center;color:var(--muted);}
+.empty .big{font-size:44px;margin-bottom:10px;}
+.empty h3{color:var(--text);font-size:17px;margin-bottom:6px;}
+.empty p{font-size:13.5px;line-height:1.55;}
+
+/* ---------- Me ---------- */
+.profile{display:flex;gap:14px;align-items:center;padding:16px 14px 4px;}
+.avatar{width:62px;height:62px;border-radius:50%;background:linear-gradient(135deg,#ff8a00,#ff4757);
+  display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;color:#fff;flex:0 0 auto;}
+.profile h2{font-size:19px;font-weight:900;}
+.profile p{color:var(--muted);font-size:13px;margin-top:2px;}
+.premium-banner{margin:14px;border-radius:16px;padding:18px;background:linear-gradient(120deg,#3a2403,#7a4a00 55%,#b26a00);position:relative;overflow:hidden;}
+.premium-banner h3{font-size:18px;font-weight:900;color:#ffe1ae;}
+.premium-banner p{color:#ffd9a0;font-size:13px;margin:6px 0 12px;line-height:1.5;}
+.premium-banner button{background:#fff;color:#7a4a00;font-weight:900;border-radius:9px;padding:0 18px;font-size:14px;}
+.menu{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);margin:12px 14px 0;overflow:hidden;}
+.menu button,.menu .mrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:4px 16px;min-height:52px;font-size:15px;font-weight:600;border-bottom:1px solid var(--line);}
+.menu button:last-child,.menu .mrow:last-child{border-bottom:none;}
+.menu .arr{margin-left:auto;color:var(--faint);}
+.menu .val{margin-left:auto;color:var(--muted);font-size:13px;font-weight:600;}
+.switch{margin-left:auto;position:relative;width:50px;height:28px;flex:0 0 auto;}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;}
+.switch .tr{position:absolute;inset:0;background:#33333f;border-radius:99px;transition:.2s;pointer-events:none;}
+.switch .tr:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s;}
+.switch input:checked + .tr{background:var(--accent);}
+.switch input:checked + .tr:after{left:25px;}
+.hist-item{display:flex;gap:12px;padding:10px 14px;align-items:center;width:100%;text-align:left;}
+.hist-item .poster{width:46px;height:66px;flex:0 0 auto;}
+.hist-item .poster .ptitle{font-size:8px;padding:5px;}
+.hist-item h3{font-size:14px;font-weight:700;}
+.hist-item p{color:var(--muted);font-size:12px;margin-top:2px;}
+
+/* ---------- Bottom nav ---------- */
+.bottomnav{position:relative;flex:0 0 auto;z-index:60;height:calc(var(--nav-h) + env(safe-area-inset-bottom));
+  padding-bottom:env(safe-area-inset-bottom);background:rgba(13,13,18,.96);backdrop-filter:blur(16px);
+  border-top:1px solid var(--line);display:flex;}
+.bottomnav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  color:var(--faint);font-size:11px;font-weight:700;min-height:var(--nav-h);}
+.bottomnav button.active{color:var(--accent);}
+.bottomnav svg{display:block;}
+
+/* ---------- Overlay pages ---------- */
+.overlay{position:fixed;inset:0;z-index:80;background:var(--bg);overflow-y:auto;display:none;padding-bottom:34px;}
+.overlay.open{display:block;}
+.ov-head{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 12px;
+  background:linear-gradient(180deg,rgba(10,10,14,.95),rgba(10,10,14,.75) 70%,transparent);}
+.backbtn{width:42px;height:42px;min-height:42px;border-radius:50%;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;flex:0 0 auto;}
+.ov-head h2{font-size:17px;font-weight:800;}
+
+/* Search */
+.searchbox{display:flex;gap:10px;padding:6px 14px 4px;align-items:center;}
+.searchbox .wrap{flex:1;display:flex;align-items:center;gap:8px;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 14px;}
+.searchbox input{flex:1;background:none;border:none;outline:none;color:var(--text);font-size:15px;min-height:46px;}
+.searchbox input::placeholder{color:var(--faint);}
+.cancelbtn{color:var(--accent);font-weight:700;padding:0 6px;}
+.hotlist{padding:6px 14px;}
+.hotrow{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:6px 2px;min-height:48px;}
+.hotrow .rank{font-size:19px;font-weight:900;width:26px;color:var(--faint);font-style:italic;}
+.hotrow .rank.top{color:var(--accent);}
+.hotrow h3{font-size:15px;font-weight:700;}
+.hotrow p{color:var(--muted);font-size:12px;}
+.histchips{display:flex;flex-wrap:wrap;gap:8px;padding:4px 14px;}
+.histchip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 14px;font-size:13px;color:var(--text);min-height:38px;display:flex;align-items:center;gap:7px;}
+.clearhist{color:var(--red);font-size:13px;font-weight:700;padding:0 4px;}
+
+/* Detail */
+.detail-backdrop{height:300px;position:relative;display:flex;align-items:flex-end;}
+.detail-backdrop .shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,14,.25),transparent 35%,var(--bg) 97%);}
+.detail-top{position:absolute;top:0;left:0;right:0;display:flex;padding:12px;z-index:4;}
+.detail-top .sp{flex:1;}
+.detail-main{padding:0 16px;margin-top:-64px;position:relative;z-index:3;display:flex;gap:14px;}
+.detail-main .poster{width:112px;height:164px;flex:0 0 auto;}
+.detail-main .poster .ptitle{font-size:13px;}
+.detail-info{padding-top:70px;}
+.detail-info h1{font-size:22px;font-weight:900;line-height:1.15;}
+.meta-line{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-top:8px;font-size:13px;color:var(--muted);}
+.meta-line .star{color:var(--accent2);font-weight:800;font-size:14px;}
+.genre-pill{background:var(--card2);border:1px solid var(--line);padding:4px 10px;border-radius:999px;font-size:11.5px;color:#ddd;}
+.detail-actions{display:flex;gap:8px;padding:18px 16px 0;}
+.detail-actions .btn-play{flex:1;justify-content:center;}
+.icon-actions{display:flex;justify-content:space-around;padding:16px 20px 2px;}
+.icon-actions button{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);min-width:64px;}
+.icon-actions .ic{width:46px;height:46px;border-radius:50%;background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:#fff;}
+.icon-actions button.on .ic{background:var(--accent);color:#161006;border-color:var(--accent);}
+.icon-actions button.on{color:var(--accent2);}
+.synopsis{padding:14px 16px 0;color:#d6d6e0;font-size:14px;line-height:1.65;}
+.castrail{display:flex;gap:14px;overflow-x:auto;padding:2px 16px 6px;scrollbar-width:none;}
+.cast{text-align:center;width:66px;flex:0 0 auto;}
+.cast .face{width:62px;height:62px;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:19px;color:#fff;}
+.cast h4{font-size:11.5px;font-weight:700;margin-top:6px;line-height:1.25;}
+.cast p{font-size:10.5px;color:var(--faint);}
+.seasonrow{display:flex;gap:8px;padding:2px 16px 8px;overflow-x:auto;scrollbar-width:none;}
+.ep-item{display:flex;gap:12px;margin:0 16px 10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;align-items:center;width:calc(100% - 32px);text-align:left;}
+.ep-thumb{width:104px;height:62px;border-radius:8px;flex:0 0 auto;position:relative;display:flex;align-items:center;justify-content:center;color:#fff;}
+.ep-item h4{font-size:13.5px;font-weight:700;line-height:1.3;}
+.ep-item p{color:var(--muted);font-size:11.5px;margin-top:3px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.review{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 16px 10px;}
+.review .rhead{display:flex;gap:10px;align-items:center;margin-bottom:7px;}
+.review .face{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:14px;color:#fff;flex:0 0 auto;}
+.review h4{font-size:13.5px;font-weight:800;}
+.review .stars{color:var(--accent2);font-size:12px;}
+.review p{color:#cfcfda;font-size:13px;line-height:1.55;}
+
+/* Player */
+.player-wrap{background:#000;}
+.player-wrap video{width:100%;aspect-ratio:16/9;background:#000;display:block;}
+.pcontrols{padding:14px 16px 0;}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;background:#33333f;outline:none;min-height:30px;padding:0;}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--accent);cursor:pointer;}
+.time-row{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:2px;}
+.transport{display:flex;align-items:center;justify-content:center;gap:14px;padding:8px 0 4px;}
+.transport .big{width:62px;height:62px;border-radius:50%;background:var(--accent);color:#161006;display:flex;align-items:center;justify-content:center;}
+.transport .small{width:48px;height:48px;border-radius:50%;background:var(--card2);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:800;}
+.pselects{display:flex;gap:10px;padding:12px 16px 0;}
+.pselects label{flex:1;font-size:11.5px;color:var(--muted);font-weight:700;display:block;}
+.pselects select{width:100%;margin-top:6px;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:0 10px;font-size:13.5px;}
+.now-playing{padding:16px 16px 0;}
+.now-playing h2{font-size:19px;font-weight:900;}
+.now-playing p{color:var(--muted);font-size:13px;margin-top:4px;line-height:1.5;}
+
+/* Premium */
+.plan{margin:12px 16px 0;border:2px solid var(--line);background:var(--card);border-radius:16px;padding:18px;position:relative;text-align:left;width:calc(100% - 32px);}
+.plan.sel{border-color:var(--accent);}
+.plan .save{position:absolute;top:-11px;right:16px;background:var(--accent);color:#161006;font-size:11px;font-weight:900;padding:4px 10px;border-radius:99px;}
+.plan h3{font-size:17px;font-weight:900;}
+.plan .price{font-size:26px;font-weight:900;color:var(--accent2);margin:6px 0 2px;}
+.plan .price small{font-size:13px;color:var(--muted);font-weight:600;}
+.plan ul{margin:10px 0 0;padding:0;list-style:none;}
+.plan li{color:#d6d6e0;font-size:13.5px;padding:4px 0 4px 24px;position:relative;}
+.plan li:before{content:"✓";position:absolute;left:0;color:var(--green);font-weight:900;}
+.subscribe{margin:18px 16px 0;width:calc(100% - 32px);background:var(--accent);color:#161006;font-weight:900;font-size:16px;border-radius:12px;min-height:52px;}
+.perk{display:flex;gap:12px;padding:10px 16px;align-items:flex-start;}
+.perk .ic{width:42px;height:42px;border-radius:12px;background:var(--card2);display:flex;align-items:center;justify-content:center;flex:0 0 auto;color:var(--accent2);}
+.perk h4{font-size:14.5px;font-weight:800;}
+.perk p{color:var(--muted);font-size:12.5px;margin-top:2px;line-height:1.45;}
+
+/* Sheet + toast */
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:90;display:none;}
+.sheet-bg.open{display:block;}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:95;background:var(--bg2);border-radius:20px 20px 0 0;
+  padding:20px 18px calc(20px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .28s;display:none;}
+.sheet.show{display:block;}
+.sheet.open{transform:translateY(0);}
+.sheet h3{font-size:17px;font-weight:900;margin-bottom:6px;}
+.sheet p{color:var(--muted);font-size:13px;margin-bottom:14px;}
+.sheet .opt{width:100%;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);
+  border-radius:12px;padding:6px 16px;margin-bottom:10px;font-size:15px;font-weight:700;min-height:52px;text-align:left;}
+.sheet .opt small{margin-left:auto;color:var(--muted);font-weight:600;}
+.toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + 22px);transform:translateX(-50%) translateY(20px);z-index:120;
+  background:#23232e;border:1px solid var(--line);color:#fff;padding:12px 20px;border-radius:999px;font-size:13.5px;font-weight:700;
+  opacity:0;pointer-events:none;transition:.25s;max-width:88vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5);}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+.sync-note{margin:10px 14px 0;font-size:12px;color:var(--faint);display:none;align-items:center;gap:7px;}
+.sync-note.show{display:flex;}
+.sync-note .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:0 0 auto;}
+@media (min-width:760px){
+  .grid{grid-template-columns:repeat(5,1fr);}
+  .hero{min-height:380px;}
+  .pcard{width:140px;} .pcard .poster{width:140px;height:204px;}
+  .shorts-feed{max-width:430px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line);}
+  .overlay{max-width:860px;left:50%;transform:translateX(-50%);border-left:1px solid var(--line);border-right:1px solid var(--line);}
+}
 </style>
 </head>
-<body data-theme="light">
-<div class="blob b1"></div><div class="blob b2"></div>
-<header>
-  <div class="avatar">M</div>
-  <div class="ht"><h1>Muse Agent</h1><p><span class="dot"></span>Online · Autonomous · v1.1</p></div>
-  <button class="iconbtn" id="themeBtn" aria-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></button>
-</header>
+<body>
+<main id="scrollRoot">
 
-<main>
-  <!-- CHAT / HOME -->
-  <section class="tab active" id="tab-chat">
-    <div class="glass">
-      <span class="pill">Manus · OpenClaw style</span>
-      <h2 class="hero-title">What should I do<br>for you today?</h2>
-      <p>I make a plan first, show the steps and tools, then work only after you approve — and I remember everything.</p>
+<!-- ================= HOME ================= -->
+<div class="view active" id="view-home">
+  <div class="appbar">
+    <div class="brandrow">
+      <div class="logo">Cine<span>Verse</span></div>
+      <button class="premium-chip" onclick="openPremium()">&#128081; Go Premium</button>
     </div>
-    <div id="messages">
-      <div class="msg agent">Hello, I am Muse Agent.<small>Autonomous agent · plan first, act after approval</small></div>
-    </div>
-    <div class="quick">
-      <button class="qcard" data-q="IELTS plan বানাও"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><b>IELTS plan</b><span>20-week plan, mocks &amp; reminders</span></button>
-      <button class="qcard" data-q="Research করো"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><b>Research</b><span>Sources, summary in Bengali</span></button>
-      <button class="qcard" data-q="একটা পোস্ট লেখো"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><b>Write a post</b><span>Shorts, Reels &amp; captions</span></button>
-      <button class="qcard" data-q="আমার ফাইলগুলো সাজাও"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><b>Organise files</b><span>Group, rename, clean up</span></button>
-    </div>
-    <div class="inputrow">
-      <input id="cmd" type="text" placeholder="Command লেখো…" autocomplete="off">
-      <button class="cbtn mic" id="micBtn" title="Voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg></button>
-      <button class="cbtn send" id="sendBtn" title="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button>
-    </div>
-    <p class="note" style="text-align:center;margin-top:12px">V1.1 — interface only. Voice uses your phone's speech recognition when available.</p>
-  </section>
+    <button class="searchbar" onclick="openSearch()">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a7a7b5" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      Search movies, shows, anime...
+    </button>
+  </div>
+  <div class="hometabs" id="homeTabs">
+    <button class="htab active" data-tab="all">All</button>
+    <button class="htab" data-tab="movie">Movies</button>
+    <button class="htab" data-tab="tv">TV Shows</button>
+    <button class="htab" data-tab="anime">Anime</button>
+  </div>
+  <div class="sync-note" id="syncNote"><span class="dot"></span><span id="syncText">Online catalog synced</span></div>
+  <div class="hero" id="hero"></div>
+  <div id="homeRails"></div>
+  <div style="height:18px"></div>
+</div>
 
-  <!-- TASKS -->
-  <section class="tab" id="tab-tasks">
-    <div class="glass">
-      <h2>Tasks &amp; Plans</h2>
-      <p id="progressText">0 of 0 done</p>
-      <div class="row"><input id="taskInput" type="text" placeholder="Add a task…"><button class="btn small" id="addTaskBtn">Add</button></div>
-    </div>
-    <div class="glass" id="taskList"><p>No tasks yet. Approve a plan in Chat and it will appear here.</p></div>
-    <div class="glass"><h2>How I work</h2><p>1. Understand your command<br>2. Make a step-by-step plan<br>3. Show tools needed<br>4. Wait for your approval<br>5. Do the work, then report back</p></div>
-  </section>
+<!-- ================= SHORT TV ================= -->
+<div class="view" id="view-shorts">
+  <div class="shorts-feed" id="shortsFeed"></div>
+</div>
 
-  <!-- MEMORY -->
-  <section class="tab" id="tab-memory">
-    <div class="glass">
-      <h2>Memory</h2>
-      <p>I remember what you tell me, so you do not have to repeat it. Saved only on this phone in V1 — and updated every time you connect a service.</p>
-      <div class="row"><input id="memInput" type="text" placeholder="Remember: I prefer…"><button class="btn small" id="addMemBtn">Save</button></div>
+<!-- ================= BROWSE ================= -->
+<div class="view" id="view-browse">
+  <div class="pagehead"><div><h1>Browse</h1><p>Find something great to watch</p></div></div>
+  <div class="chiprow" id="browseGenres"></div>
+  <div class="filters">
+    <div class="frow">
+      <select id="fType" aria-label="Type">
+        <option value="all">All Types</option><option value="movie">Movies</option>
+        <option value="tv">TV Shows</option><option value="anime">Anime</option><option value="short">Short TV</option>
+      </select>
+      <select id="fYear" aria-label="Year">
+        <option value="all">All Years</option><option value="2020">2020s</option>
+        <option value="2010">2010s</option><option value="2000">2000s</option><option value="old">Before 2000</option>
+      </select>
     </div>
-    <div class="glass" id="memList"><p>No memories saved yet.</p></div>
-  </section>
+    <div class="frow">
+      <select id="fRating" aria-label="Minimum rating">
+        <option value="0">Any Rating</option><option value="7">7.0 &amp; up</option>
+        <option value="8">8.0 &amp; up</option><option value="8.5">8.5 &amp; up</option><option value="9">9.0 &amp; up</option>
+      </select>
+      <select id="fSort" aria-label="Sort by">
+        <option value="popular">Most Popular</option><option value="rating">Highest Rated</option>
+        <option value="newest">Newest First</option><option value="oldest">Oldest First</option><option value="az">A to Z</option>
+      </select>
+    </div>
+  </div>
+  <p class="result-count" id="browseCount"></p>
+  <div class="grid" id="browseGrid"></div>
+</div>
 
-  <!-- CONNECT -->
-  <section class="tab" id="tab-connect">
-    <div class="glass">
-      <h2>Connect</h2>
-      <p>Tap <b>Connect</b> — the official sign-in page opens in your phone browser. Sign in there, come back and tap <b>I connected</b>. The status stays saved and Memory updates.</p>
-      <p class="note">Fixed in v1.1: the app now hands external pages to your browser, so Connect no longer fails inside the app. No password is ever typed inside this app.</p>
-    </div>
-    <div class="grid" id="connectGrid"></div>
-  </section>
+<!-- ================= DOWNLOADS ================= -->
+<div class="view" id="view-downloads">
+  <div class="pagehead"><div><h1>Downloads</h1><p>Watch offline, anytime</p></div></div>
+  <div class="dtabs">
+    <button class="dtab active" id="dtabIng" onclick="setDlTab('ing')">Downloading</button>
+    <button class="dtab" id="dtabDone" onclick="setDlTab('done')">Downloaded</button>
+  </div>
+  <div id="dlList"></div>
+</div>
 
-  <!-- SETTINGS -->
-  <section class="tab" id="tab-settings">
-    <div class="glass">
-      <h2>Appearance</h2>
-      <p>Theme</p>
-      <div class="seg" id="themeSeg"><button data-t="light">Light</button><button data-t="dark">Dark</button><button data-t="system">System</button></div>
-      <p style="margin-top:14px">Text size: <b id="sizeVal">100%</b></p>
-      <input type="range" id="sizeRange" min="85" max="130" step="5" value="100">
+<!-- ================= ME ================= -->
+<div class="view" id="view-me">
+  <div class="pagehead"><div><h1>Me</h1></div></div>
+  <div class="profile">
+    <div class="avatar">G</div>
+    <div><h2>Guest User</h2><p id="planLine">Free Plan &middot; Tap Premium to upgrade</p></div>
+  </div>
+  <div class="premium-banner">
+    <h3>CineVerse Premium</h3>
+    <p>4K quality, zero ads, offline downloads and early access to new releases.</p>
+    <button onclick="openPremium()">Upgrade Now</button>
+  </div>
+  <div class="section">
+    <div class="sec-head"><h2>My List</h2><button onclick="showView('browse')">Browse</button></div>
+    <div id="myListWrap"></div>
+  </div>
+  <div class="section">
+    <div class="sec-head"><h2>Watch History</h2><button onclick="clearHistory()">Clear</button></div>
+    <div id="historyWrap"></div>
+  </div>
+  <div class="section">
+    <div class="sec-head"><h2>Settings</h2></div>
+    <div class="menu">
+      <div class="mrow"><span>Autoplay Next Episode</span>
+        <label class="switch"><input type="checkbox" id="setAutoplay"><span class="tr"></span></label></div>
+      <div class="mrow"><span>Subtitles On by Default</span>
+        <label class="switch"><input type="checkbox" id="setSubs"><span class="tr"></span></label></div>
+      <div class="mrow"><span>Download on Wi-Fi Only</span>
+        <label class="switch"><input type="checkbox" id="setWifi"><span class="tr"></span></label></div>
+      <div class="mrow"><span>Default Playback Quality</span>
+        <span class="val"><select id="setQuality" style="background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;min-height:38px;padding:0 8px;">
+          <option value="720p">720p HD</option><option value="1080p">1080p Full HD</option><option value="480p">480p</option>
+        </select></span></div>
+      <button onclick="clearDownloads()"><span>Clear All Downloads</span><span class="arr">&#8250;</span></button>
+      <button onclick="toast('CineVerse v1.0.0 &middot; Static offline build')"><span>About CineVerse</span><span class="val">v1.0.0</span></button>
     </div>
-    <div class="glass">
-      <h2>Language</h2>
-      <select id="langSel"><option value="en">English (app)</option><option value="bn">বাংলা (chat)</option><option value="both">English + বাংলা</option></select>
-      <p>Chat understands Bengali and English. App menus stay in English in V1.</p>
+  </div>
+  <div style="height:16px"></div>
+</div>
+
+<!-- ================= SEARCH OVERLAY ================= -->
+<div class="overlay" id="ov-search">
+  <div class="ov-head">
+    <button class="backbtn" onclick="closeOverlay('ov-search')" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2>Search</h2>
+  </div>
+  <div class="searchbox">
+    <div class="wrap">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a7a7b5" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input id="searchInput" type="text" placeholder="Search titles or people..." autocomplete="off">
     </div>
-    <div class="glass">
-      <h2>About</h2>
-      <p>Muse Agent v1.1 — Autonomous Agent interface<br>Mobile-first · Liquid glass · Works offline · No account needed<br>Next: real tools, real connections, real execution.</p>
-      <div class="row"><button class="btn ghost small" id="resetBtn">Reset all local data</button></div>
+    <button class="cancelbtn" onclick="closeOverlay('ov-search')">Cancel</button>
+  </div>
+  <div id="searchHome">
+    <div id="historyBlock">
+      <div class="sec-head" style="margin-top:14px;"><h2 style="font-size:16px;">Search History</h2><button class="clearhist" onclick="clearSearchHistory()">Clear All</button></div>
+      <div class="histchips" id="histChips"></div>
     </div>
-  </section>
+    <div class="sec-head" style="margin-top:18px;"><h2 style="font-size:16px;">Hot Search</h2></div>
+    <div class="hotlist" id="hotList"></div>
+  </div>
+  <div id="searchResults" style="display:none;">
+    <div class="hometabs" style="padding-left:14px;">
+      <button class="htab active" data-stab="title">Movies &amp; Shows</button>
+      <button class="htab" data-stab="people">People</button>
+    </div>
+    <div id="searchGridWrap"><div class="grid" id="searchGrid"></div></div>
+    <div id="peopleWrap" style="display:none;"></div>
+  </div>
+</div>
+
+<!-- ================= DETAIL OVERLAY ================= -->
+<div class="overlay" id="ov-detail"><div id="detailContent"></div></div>
+
+<!-- ================= PLAYER OVERLAY ================= -->
+<div class="overlay" id="ov-player" style="background:#050507;">
+  <div class="ov-head" style="background:rgba(5,5,7,.9);">
+    <button class="backbtn" onclick="closePlayer()" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2 id="playerHeadTitle">Player</h2>
+  </div>
+  <div class="player-wrap">
+    <video id="videoEl" playsinline preload="metadata" crossorigin="anonymous">
+      <track id="trackEn" kind="subtitles" label="English" srclang="en">
+      <track id="trackEs" kind="subtitles" label="Spanish" srclang="es">
+    </video>
+  </div>
+  <div class="pcontrols">
+    <input type="range" id="seekBar" min="0" max="1000" value="0" aria-label="Seek">
+    <div class="time-row"><span id="timeCur">0:00</span><span id="timeDur">0:00</span></div>
+    <div class="transport">
+      <button class="small" id="btnSpeed2" onclick="cycleSpeed()">1x</button>
+      <button class="small" onclick="skip(-10)" aria-label="Back 10 seconds">-10s</button>
+      <button class="big" id="btnPlay" onclick="togglePlay()" aria-label="Play or pause">
+        <svg id="playIcon" width="26" height="26" viewBox="0 0 24 24" fill="#161006"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button class="small" onclick="skip(10)" aria-label="Forward 10 seconds">+10s</button>
+      <button class="small" onclick="toggleMute()" id="btnMute">Vol</button>
+    </div>
+  </div>
+  <div class="pselects">
+    <label>Playback Speed
+      <select id="selSpeed"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x Normal</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+    </label>
+    <label>Quality
+      <select id="selQuality"><option value="480p">480p</option><option value="720p" selected>720p HD</option><option value="1080p">1080p Full HD</option></select>
+    </label>
+    <label>Subtitles
+      <select id="selSubs"><option value="off">Off</option><option value="en">English</option><option value="es">Spanish</option></select>
+    </label>
+  </div>
+  <div class="now-playing">
+    <h2 id="npTitle"></h2>
+    <p id="npMeta"></p>
+    <p style="margin-top:8px;">Preview playback uses official preview and demo clips only.</p>
+  </div>
+  <div id="playerEpWrap"></div>
+</div>
+
+<!-- ================= PREMIUM OVERLAY ================= -->
+<div class="overlay" id="ov-premium">
+  <div class="ov-head">
+    <button class="backbtn" onclick="closeOverlay('ov-premium')" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2>CineVerse Premium</h2>
+  </div>
+  <div style="padding:8px 16px 0;">
+    <h1 style="font-size:24px;font-weight:900;line-height:1.25;">Watch more.<br>Interrupt less.</h1>
+    <p style="color:var(--muted);font-size:14px;margin-top:8px;line-height:1.55;">Unlock the full CineVerse experience with one simple plan.</p>
+  </div>
+  <div style="margin-top:14px;">
+    <div class="perk"><div class="ic">&#9654;</div><div><h4>4K Ultra HD Streaming</h4><p>The sharpest picture on every screen, with HDR support.</p></div></div>
+    <div class="perk"><div class="ic">&#11015;</div><div><h4>Unlimited Downloads</h4><p>Save movies and full seasons to watch completely offline.</p></div></div>
+    <div class="perk"><div class="ic">&#128683;</div><div><h4>Zero Ads</h4><p>No interruptions before, during or after your shows.</p></div></div>
+    <div class="perk"><div class="ic">&#128241;</div><div><h4>4 Devices at Once</h4><p>Stream on your phone, tablet, TV and laptop together.</p></div></div>
+  </div>
+  <div id="planList">
+    <button class="plan" data-plan="Weekly" data-price="$2.99 / week" onclick="selectPlan(this)">
+      <h3>Weekly</h3><div class="price">$2.99<small> / week</small></div>
+      <ul><li>Full catalog access</li><li>720p HD quality</li><li>1 device</li></ul>
+    </button>
+    <button class="plan sel" data-plan="Monthly" data-price="$6.99 / month" onclick="selectPlan(this)">
+      <span class="save">MOST POPULAR</span>
+      <h3>Monthly</h3><div class="price">$6.99<small> / month</small></div>
+      <ul><li>Full catalog access</li><li>1080p Full HD quality</li><li>Offline downloads</li><li>2 devices</li></ul>
+    </button>
+    <button class="plan" data-plan="Yearly" data-price="$49.99 / year" onclick="selectPlan(this)">
+      <span class="save">SAVE 40%</span>
+      <h3>Yearly</h3><div class="price">$49.99<small> / year</small></div>
+      <ul><li>Full catalog access</li><li>4K Ultra HD quality</li><li>Offline downloads</li><li>4 devices</li><li>Early access to new releases</li></ul>
+    </button>
+  </div>
+  <button class="subscribe" id="btnSubscribe" onclick="subscribe()">Subscribe &middot; $6.99 / month</button>
+  <p style="text-align:center;color:var(--faint);font-size:12px;padding:14px 30px 0;line-height:1.55;">Cancel anytime. This demo stores your plan choice on this device only — no real payment is taken.</p>
+</div>
+
 </main>
-<footer>Muse Agent · v1.1 — test this install, then tell me the next command.</footer>
 
-<nav>
-  <button data-tab="chat" class="on"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Chat</button>
-  <button data-tab="tasks"><svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Tasks</button>
-  <button data-tab="memory"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 1 7 7c0 2.4-1.2 4-2.5 5.5-.9 1-1.5 2-1.5 3.5h-6c0-1.5-.6-2.5-1.5-3.5C6.2 13 5 11.4 5 9a7 7 0 0 1 7-7z"/><path d="M9 21h6"/></svg>Memory</button>
-  <button data-tab="connect"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>Connect</button>
-  <button data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
+<!-- ================= BOTTOM NAV ================= -->
+<nav class="bottomnav" id="bottomNav">
+  <button data-nav="home" class="active" onclick="showView('home')">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>Home</button>
+  <button data-nav="shorts" onclick="showView('shorts')">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 8.5l5 3.5-5 3.5z" fill="currentColor" stroke="none"/></svg>Short TV</button>
+  <button data-nav="browse" onclick="showView('browse')">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>Browse</button>
+  <button data-nav="downloads" onclick="showView('downloads')">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5"/><path d="M4 19h16"/></svg>Downloads</button>
+  <button data-nav="me" onclick="showView('me')">
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.6 4.2-5.4 7.5-5.4s6.1 1.8 7.5 5.4"/></svg>Me</button>
 </nav>
 
+<!-- Download quality sheet -->
+<div class="sheet-bg" id="sheetBg" onclick="closeSheet()"></div>
+<div class="sheet" id="sheet">
+  <h3 id="sheetTitle">Download</h3>
+  <p>Choose a quality. Higher quality uses more storage.</p>
+  <button class="opt" onclick="startDownload('480p')">480p <small>~350 MB</small></button>
+  <button class="opt" onclick="startDownload('720p')">720p HD <small>~800 MB</small></button>
+  <button class="opt" onclick="startDownload('1080p')">1080p Full HD <small>~1.6 GB</small></button>
+  <button class="opt" onclick="closeSheet()" style="justify-content:center;color:var(--muted);">Cancel</button>
+</div>
+
+<div class="toast" id="toast"></div>
 <script>
-const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
-const store={
- get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}},
- set(k,v){localStorage.setItem(k,JSON.stringify(v))}
-};
-let tasks=store.get('ma_tasks',[
- {t:'Test this app on your phone',d:'Open every tab, try dark mode and Connect',done:false},
- {t:'Tell Muse the next command',d:'After install, decide the first real job',done:false}
-]);
-let mems=store.get('ma_mems',['Prefers Bengali chat, English app menus','September 2027 study abroad — China 3+2 AI route']);
-let connected=store.get('ma_connected',{});
-const services=[
- ['Google Drive','Files, docs and backups','https://drive.google.com/'],
- ['Gmail','Read and draft email','https://mail.google.com/'],
- ['Google Calendar','Meetings and reminders','https://calendar.google.com/'],
- ['Google Docs','Notes and documents','https://docs.google.com/'],
- ['GitHub','Code, repos and APK builds','https://github.com/login'],
- ['Vercel','Web apps and hosting','https://vercel.com/login'],
- ['YouTube','Videos and Shorts','https://www.youtube.com/'],
- ['Facebook','Posts and pages','https://www.facebook.com/login'],
- ['Instagram','Reels and posts','https://www.instagram.com/accounts/login/'],
- ['Spotify','Music and podcasts','https://accounts.spotify.com/login']
+/* ============================================================
+   CineVerse — static, self-contained build.
+   Works offline from a seed catalog; enriches with the public
+   iTunes RSS top-movies feed and the TVMaze API when online.
+   ============================================================ */
+
+/* Seed catalog: [title, type, year, rating, runtime(min), genres, synopsis, cast, hue] */
+var SEED_RAW = [
+["Dune: Part Two","movie",2024,8.6,166,"Sci-Fi|Adventure|Action","Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.","Timothee Chalamet|Zendaya|Rebecca Ferguson|Austin Butler",28],
+["Oppenheimer","movie",2023,8.3,180,"Drama|History|Thriller","The story of J. Robert Oppenheimer and the creation of the atomic bomb during World War II.","Cillian Murphy|Emily Blunt|Matt Damon|Robert Downey Jr.",18],
+["John Wick: Chapter 4","movie",2023,7.7,169,"Action|Thriller|Crime","John Wick uncovers a path to defeating the High Table, but must face a new enemy with powerful alliances across the globe.","Keanu Reeves|Donnie Yen|Bill Skarsgard|Ian McShane",350],
+["Spider-Man: Across the Spider-Verse","movie",2023,8.6,140,"Animation|Action|Adventure","Miles Morales catapults across the Multiverse, where he encounters a team of Spider-People charged with protecting its existence.","Shameik Moore|Hailee Steinfeld|Oscar Isaac",265],
+["The Batman","movie",2022,7.8,176,"Crime|Action|Drama","Batman ventures into Gotham City's underworld when a sadistic killer leaves behind a trail of cryptic clues.","Robert Pattinson|Zoe Kravitz|Paul Dano|Colin Farrell",210],
+["Top Gun: Maverick","movie",2022,8.2,130,"Action|Drama","After thirty years, Maverick is still pushing the envelope as a top naval aviator, training a new squad of graduates for an impossible mission.","Tom Cruise|Miles Teller|Jennifer Connelly|Val Kilmer",200],
+["Avatar: The Way of Water","movie",2022,7.6,192,"Sci-Fi|Adventure|Action","Jake Sully and Neytiri have formed a family on Pandora. When an ancient threat resurfaces, they must fight a difficult war against the humans.","Sam Worthington|Zoe Saldana|Sigourney Weaver|Kate Winslet",190],
+["Joker","movie",2019,8.4,122,"Crime|Drama|Thriller","A mentally troubled stand-up comedian embarks on a downward spiral that leads to the creation of an iconic villain.","Joaquin Phoenix|Robert De Niro|Zazie Beetz",275],
+["Avengers: Endgame","movie",2019,8.4,181,"Action|Adventure|Drama","After the devastating events of Infinity War, the Avengers assemble once more to reverse Thanos' actions and restore balance to the universe.","Robert Downey Jr.|Chris Evans|Scarlett Johansson|Mark Ruffalo",255],
+["Inception","movie",2010,8.8,148,"Sci-Fi|Action|Thriller","A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O.","Leonardo DiCaprio|Joseph Gordon-Levitt|Elliot Page|Tom Hardy",215],
+["Interstellar","movie",2014,8.7,169,"Sci-Fi|Drama|Adventure","A team of explorers travel through a wormhole in space in an attempt to ensure humanity's survival.","Matthew McConaughey|Anne Hathaway|Jessica Chastain",205],
+["The Dark Knight","movie",2008,9.0,152,"Action|Crime|Drama","Batman raises the stakes in his war on crime, but the Joker, a criminal mastermind, plunges Gotham into anarchy.","Christian Bale|Heath Ledger|Aaron Eckhart|Michael Caine",225],
+["Parasite","movie",2019,8.5,132,"Thriller|Drama|Comedy","Greed and class discrimination threaten the newly formed symbiotic relationship between the wealthy Park family and the destitute Kim clan.","Song Kang-ho|Lee Sun-kyun|Cho Yeo-jeong",130],
+["Titanic","movie",1997,7.9,194,"Romance|Drama","A seventeen-year-old aristocrat falls in love with a kind but poor artist aboard the luxurious, ill-fated R.M.S. Titanic.","Leonardo DiCaprio|Kate Winslet|Billy Zane",200],
+["The Shawshank Redemption","movie",1994,9.3,142,"Drama|Crime","Imprisoned for a crime he did not commit, banker Andy Dufresne forms an unlikely friendship and finds hope and redemption.","Tim Robbins|Morgan Freeman|Bob Gunton",160],
+["Pulp Fiction","movie",1994,8.9,154,"Crime|Thriller","The lives of two mob hitmen, a boxer, a gangster's wife and a pair of diner bandits intertwine in four tales of violence and redemption.","John Travolta|Samuel L. Jackson|Uma Thurman|Bruce Willis",15],
+["The Godfather","movie",1972,9.2,175,"Crime|Drama","The aging patriarch of an organized crime dynasty transfers control of his clandestine empire to his reluctant youngest son.","Marlon Brando|Al Pacino|James Caan",35],
+["Forrest Gump","movie",1994,8.8,142,"Drama|Romance","The presidencies of Kennedy and Johnson, Vietnam, Watergate and other history unfold from the perspective of an Alabama man with an extraordinary life.","Tom Hanks|Robin Wright|Gary Sinise",95],
+["Fight Club","movie",1999,8.8,139,"Drama|Thriller","An insomniac office worker and a devil-may-care soap maker form an underground fight club that evolves into something far more dangerous.","Brad Pitt|Edward Norton|Helena Bonham Carter",340],
+["The Matrix","movie",1999,8.7,136,"Sci-Fi|Action","A computer hacker learns from mysterious rebels about the true nature of his reality and his role in the war against its controllers.","Keanu Reeves|Laurence Fishburne|Carrie-Anne Moss",120],
+["Gladiator","movie",2000,8.5,155,"Action|Drama|Adventure","A former Roman General sets out to exact vengeance against the corrupt emperor who murdered his family and sent him into slavery.","Russell Crowe|Joaquin Phoenix|Connie Nielsen",40],
+["Whiplash","movie",2014,8.5,106,"Drama|Music","A promising young drummer enrolls at a cut-throat music conservatory where his mentor will stop at nothing to realize a student's potential.","Miles Teller|J.K. Simmons|Melissa Benoist",45],
+["Coco","movie",2017,8.4,105,"Animation|Family|Fantasy","Aspiring musician Miguel journeys to the stunning Land of the Dead to find his idol and unlock his family's real history.","Anthony Gonzalez|Gael Garcia Bernal|Benjamin Bratt",25],
+["Deadpool & Wolverine","movie",2024,7.7,128,"Action|Comedy|Sci-Fi","Wade Wilson is offered a place in the Marvel Cinematic Universe by the Time Variance Authority, and recruits a variant of Wolverine to save his universe.","Ryan Reynolds|Hugh Jackman|Emma Corrin",355],
+["Inside Out 2","movie",2024,7.6,96,"Animation|Family|Comedy","Riley enters puberty and brand-new, more complex emotions take over Headquarters, throwing Joy and the team into chaos.","Amy Poehler|Maya Hawke|Kensington Tallman",280],
+["Kung Fu Panda 4","movie",2024,7.1,94,"Animation|Action|Comedy","Po must train a new Dragon Warrior while facing a wicked sorceress who can summon villains from his past.","Jack Black|Awkwafina|Viola Davis",130],
+["Godzilla x Kong: The New Empire","movie",2024,7.0,115,"Action|Sci-Fi|Adventure","Godzilla and Kong unite against a colossal undiscovered threat hidden deep within Hollow Earth.","Rebecca Hall|Brian Tyree Henry|Dan Stevens",320],
+["Breaking Bad","tv",2008,9.5,49,"Crime|Drama|Thriller","A chemistry teacher diagnosed with terminal cancer turns to making methamphetamine to secure his family's future.","Bryan Cranston|Aaron Paul|Anna Gunn",140],
+["Stranger Things","tv",2016,8.7,51,"Drama|Sci-Fi|Horror","When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces and one strange little girl.","Millie Bobby Brown|Finn Wolfhard|David Harbour",350],
+["The Last of Us","tv",2023,8.8,55,"Drama|Sci-Fi|Action","Twenty years after a fungal outbreak destroys civilization, a hardened survivor is hired to smuggle a 14-year-old girl out of an oppressive quarantine zone.","Pedro Pascal|Bella Ramsey|Anna Torv",95],
+["Wednesday","tv",2022,8.5,45,"Comedy|Fantasy|Mystery","Wednesday Addams investigates a monstrous mystery at Nevermore Academy while mastering her emerging psychic ability.","Jenna Ortega|Gwendoline Christie|Emma Myers",265],
+["Squid Game","tv",2021,8.0,55,"Drama|Thriller|Action","Hundreds of cash-strapped players accept a strange invitation to compete in children's games for a tempting prize — with deadly high stakes.","Lee Jung-jae|Park Hae-soo|Jung Ho-yeon",345],
+["Game of Thrones","tv",2011,9.2,57,"Drama|Fantasy|Action","Nine noble families wage war for control of the mythical land of Westeros, while an ancient enemy returns after being dormant for millennia.","Emilia Clarke|Kit Harington|Peter Dinklage",215],
+["The Office","tv",2005,9.0,22,"Comedy","A mockumentary on a group of typical office workers at Dunder Mifflin, where the workday consists of ego clashes and inappropriate behavior.","Steve Carell|Rainn Wilson|John Krasinski",45],
+["Friends","tv",1994,8.9,22,"Comedy|Romance","Six young friends living in Manhattan rely on each other to get through the complications of life and love.","Jennifer Aniston|Courteney Cox|Lisa Kudrow|Matt LeBlanc",50],
+["Money Heist","tv",2017,8.2,50,"Crime|Drama|Thriller","A criminal mastermind known as The Professor plans the biggest heist in recorded history: printing billions of euros inside the Royal Mint of Spain.","Ursula Corbero|Alvaro Morte|Pedro Alonso",0],
+["The Witcher","tv",2019,8.0,60,"Fantasy|Action|Drama","Geralt of Rivia, a mutated monster-hunter for hire, struggles to find his place in a world where people often prove more wicked than beasts.","Henry Cavill|Anya Chalotra|Freya Allan",230],
+["Loki","tv",2021,8.2,52,"Sci-Fi|Fantasy|Drama","The mercurial villain Loki resumes his role as the God of Mischief, stepping out of his brother's shadow to help fix the timeline he helped break.","Tom Hiddleston|Owen Wilson|Sophia Di Martino",150],
+["The Boys","tv",2019,8.7,60,"Action|Drama|Sci-Fi","A group of vigilantes sets out to take down corrupt superheroes who abuse their superpowers.","Karl Urban|Jack Quaid|Antony Starr",200],
+["House of the Dragon","tv",2022,8.4,60,"Drama|Fantasy|Action","The Targaryen dynasty at the height of its power begins a slow, fiery decline as rival claims to the Iron Throne tear the family apart.","Matt Smith|Emma D'Arcy|Olivia Cooke",20],
+["Peaky Blinders","tv",2013,8.8,60,"Crime|Drama","A notorious gang in 1919 Birmingham, England, is led by the fierce Tommy Shelby, a crime boss set on moving up in the world no matter the cost.","Cillian Murphy|Tom Hardy|Helen McCrory",210],
+["Dark","tv",2017,8.7,53,"Sci-Fi|Thriller|Mystery","A missing child sets four families on a frantic hunt for answers, unearthing a mind-bending mystery that spans three generations.","Louis Hofmann|Lisa Vicari|Maja Schone",240],
+["Naruto","anime",2002,8.7,23,"Animation|Action|Adventure","Naruto Uzumaki, a mischievous adolescent ninja, struggles as he searches for recognition and dreams of becoming the Hokage.","Junko Takeuchi|Maile Flanagan|Kate Higgins",35],
+["One Piece","anime",1999,8.9,24,"Animation|Action|Adventure","Monkey D. Luffy sails with his Straw Hat crew across the Grand Line in search of the legendary One Piece treasure.","Mayumi Tanaka|Kazuya Nakai|Akemi Okamura",200],
+["Attack on Titan","anime",2013,9.1,24,"Animation|Action|Drama","After his hometown is destroyed, young Eren Jaeger vows to cleanse the earth of the giant humanoid Titans that have brought humanity to the brink of extinction.","Yuki Kaji|Trina Nishimura|Marina Inoue",10],
+["Demon Slayer","anime",2019,8.6,23,"Animation|Action|Fantasy","After his family is slaughtered by demons, Tanjiro Kamado joins the Demon Slayer Corps to avenge them and cure his sister Nezuko.","Natsuki Hanae|Akari Kito|Hiro Shimono",350],
+["Jujutsu Kaisen","anime",2020,8.5,24,"Animation|Action|Fantasy","High school student Yuji Itadori joins a secret organization of Jujutsu Sorcerers to eliminate powerful curses after swallowing a cursed talisman.","Junya Enoki|Yuma Uchida|Asami Seto",260],
+["Death Note","anime",2006,8.9,23,"Animation|Crime|Mystery","A high school student discovers a supernatural notebook that allows him to kill anyone by writing their name in it, and a genius detective races to stop him.","Mamoru Miyano|Kappei Yamaguchi|Noriko Hidaka",270],
+["Fullmetal Alchemist: Brotherhood","anime",2009,9.1,24,"Animation|Action|Adventure","Two brothers search for the Philosopher's Stone after an attempt to revive their deceased mother goes wrong and leaves them in damaged physical forms.","Romi Park|Rie Kugimiya|Shin-ichiro Miki",45],
+["Dragon Ball Z","anime",1989,8.8,24,"Animation|Action|Adventure","Goku and his friends defend Earth against an ever-growing roster of powerful villains, from alien warlords to androids and magical beings.","Masako Nozawa|Sean Schemmel|Christopher Sabat",30],
+["Chainsaw Man","anime",2022,8.4,24,"Animation|Action|Horror","Denji, a teenage devil hunter in debt, makes a contract with his chainsaw devil dog Pochita and is reborn as Chainsaw Man.","Kikunosuke Toya|Tomori Kusunoki|Shogo Sakata",15],
+["Spy x Family","anime",2022,8.3,24,"Animation|Comedy|Action","A spy, an assassin and a telepath come together as a fake family, each hiding their true identity from the others.","Takuya Eguchi|Atsumi Tanezaki|Saori Hayami",330],
+["Your Name","anime",2016,8.4,106,"Animation|Romance|Fantasy","Two teenagers share a profound, magical connection upon discovering they are swapping bodies, and race to meet each other in person.","Ryunosuke Kamiki|Mone Kamishiraishi|Ryo Narita",205],
+["Spirited Away","anime",2001,8.6,125,"Animation|Family|Fantasy","During her family's move to the suburbs, a sullen 10-year-old girl wanders into a world ruled by gods, witches and spirits.","Rumi Hiiragi|Miyu Irino|Mari Natsuki",170],
+["The CEO's Secret Bride","short",2024,7.4,2,"Romance|Drama","A contract marriage with a cold billionaire CEO turns into real love, one secret at a time.","Ava Collins|Ryan Mitchell",330],
+["Love in 60 Seconds","short",2024,7.1,2,"Romance|Comedy","Two strangers keep meeting for exactly one minute a day — and every minute changes everything.","Emma Lawson|Noah Bennett",345],
+["Reborn Rich Heiress","short",2023,7.6,2,"Drama|Revenge","Betrayed in her past life, an heiress wakes up ten years younger with every memory intact and a plan for revenge.","Sophia Reed|Liam Carter",280],
+["My Boss, My Secret Love","short",2024,7.2,2,"Romance|Drama","An office assistant hides her identity from the boss who broke her heart in high school.","Mia Thompson|Ethan Wright",300],
+["The Billionaire's Hidden Twins","short",2023,7.5,2,"Romance|Drama","Five years after one night changed everything, she returns to the city with twins — and runs straight into their father.","Olivia Grant|Lucas Hayes",265],
+["Falling for the Rival","short",2024,7.0,2,"Romance|Comedy","Two competing food truck owners are forced to share one lot, one kitchen and far too many late nights.","Chloe Adams|James Parker",20],
+["Married by Mistake","short",2023,7.3,2,"Romance|Comedy","A paperwork mix-up marries two total strangers, and neither wants to be the first to file for divorce.","Lily Morgan|Henry Brooks",40],
+["The Bodyguard's Daughter","short",2024,7.7,2,"Action|Romance","Hired to protect a mayor's daughter, a former soldier finds the biggest threat is how much he cares.","Grace Nolan|Owen Fisher",210]
 ];
-function saveAll(){store.set('ma_tasks',tasks);store.set('ma_mems',mems);store.set('ma_connected',connected)}
-function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function renderTasks(){
- const el=$('#taskList'); const done=tasks.filter(x=>x.done).length;
- $('#progressText').textContent=done+' of '+tasks.length+' done';
- if(!tasks.length){el.innerHTML='<p>No tasks yet.</p>';return}
- el.innerHTML=tasks.map((x,i)=>'<div class="task"><input type="checkbox" data-i="'+i+'" '+(x.done?'checked':'')+'><div><span>'+esc(x.t)+'</span><small>'+esc(x.d||'')+'</small></div><button class="btn ghost small" data-del="'+i+'" style="margin-left:auto">Remove</button></div>').join('');
- el.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=()=>{tasks[+c.dataset.i].done=c.checked;saveAll();renderTasks()});
- el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{tasks.splice(+b.dataset.del,1);saveAll();renderTasks()});
-}
-function renderMems(){
- const el=$('#memList');
- if(!mems.length){el.innerHTML='<p>No memories saved yet.</p>';return}
- el.innerHTML=mems.map((m,i)=>'<div class="task"><div><span>'+esc(m)+'</span></div><button class="btn ghost small" data-del="'+i+'" style="margin-left:auto">Remove</button></div>').join('');
- el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{mems.splice(+b.dataset.del,1);saveAll();renderMems()});
-}
-function openExternal(url){
- // A real link click goes through the Android WebViewClient, which now
- // opens http(s) in the phone browser. window.open() alone failed there.
- const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
-}
-function renderConnect(){
- $('#connectGrid').innerHTML=services.map(s=>{
-  const on=!!connected[s[0]];
-  return '<div class="svc"><b>'+s[0]+'</b><p>'+s[1]+'</p><div class="row"><span class="status '+(on?'on':'')+'">'+(on?'● Connected':'○ Not connected')+'</span>'+(on?'<button class="btn ghost small" data-svc="'+s[0]+'" style="margin-left:auto">Disconnect</button>':'<button class="btn small" data-svc="'+s[0]+'" style="margin-left:auto">Connect</button>')+'</div><p style="margin:8px 0 0">'+(on?'Connected — saved on this phone, memory updated.':'Tap Connect — official sign-in page opens in your browser.')+'</p>'+(!on?'<div class="row" style="margin-top:8px"><button class="btn ghost small" data-done="'+s[0]+'">I connected ✓</button></div>':'')+'</div>'
- }).join('');
- $$('#connectGrid [data-svc]').forEach(b=>b.onclick=()=>{
-  const n=b.dataset.svc, s=services.find(x=>x[0]===n);
-  if(connected[n]){delete connected[n];mems=mems.filter(m=>!m.startsWith('Connected '+n));saveAll();renderConnect();renderMems();return}
-  openExternal(s[2]);
-  addAgent('Opening the official '+n+' sign-in page in your browser. Sign in there, come back here and tap “I connected” — then I will remember it. I never ask for your password inside this app.');
- });
- $$('#connectGrid [data-done]').forEach(b=>b.onclick=()=>{
-  const n=b.dataset.done;
-  connected[n]=true;
-  const line='Connected '+n+' on '+new Date().toLocaleDateString();
-  if(!mems.includes(line))mems.push(line);
-  saveAll();renderConnect();renderMems();
-  addAgent('✓ '+n+' connected and saved. Memory updated — I will remember this next time.');
- });
-}
-function addUser(t){$('#messages').insertAdjacentHTML('beforeend','<div class="msg user">'+esc(t)+'</div>');scrollChat()}
-function addAgent(t){$('#messages').insertAdjacentHTML('beforeend','<div class="msg agent">'+t+'<small>Muse Agent · plan first, act after approval</small></div>');scrollChat()}
-function scrollChat(){window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}
-function planFor(q){
- const l=q.toLowerCase();
- let steps,tools;
- if(l.includes('ielts')||l.includes('ইংরেজি')){steps=['Check your current level and target (Overall 6.5)','Make a 20-week plan: basics → modules → mocks','Set daily 3–4 hour routine with reminders','Track mock scores weekly'];tools='Calendar · Memory · Tasks'}
- else if(l.includes('research')||l.includes('রিসার্চ')){steps=['Understand the exact question','Search trusted sources and collect links','Compare and summarise in Bengali','Save sources and next steps'];tools='Web search · Memory · Tasks'}
- else if(l.includes('পোস্ট')||l.includes('post')||l.includes('লেখো')){steps=['Pick topic, audience and tone','Draft in Bengali / English','Check facts and shorten for Shorts/Reels','Save draft for your approval'];tools='Memory · Tasks'}
- else if(l.includes('ফাইল')||l.includes('file')){steps=['List what you have (Drive / phone)','Group by topic and date','Rename clearly, remove duplicates','Report what changed'];tools='Google Drive · Tasks'}
- else{steps=['Understand your command: “'+esc(q)+'”','Break it into small steps','List the tools and access needed','Ask your approval, then do it step by step'];tools='Chat · Tasks · Memory'}
- return '<div class="plan"><b>My plan</b><ol>'+steps.map(s=>'<li>'+s+'</li>').join('')+'</ol><div class="tools">Tools: '+tools+' · Nothing runs until you approve.</div><div class="row" style="margin-top:10px"><button class="btn small" onclick="approvePlan(this)">Approve &amp; add to Tasks</button><button class="btn ghost small" onclick="this.closest(\'.msg\').remove()">Change plan</button></div></div>';
-}
-window.approvePlan=function(btn){
- const plan=btn.closest('.plan'); const items=[...plan.querySelectorAll('li')].map(li=>li.textContent);
- items.forEach(s=>tasks.push({t:s,d:'From approved plan',done:false}));
- saveAll();renderTasks();btn.textContent='Added to Tasks';btn.disabled=true;
- addAgent('Done — '+items.length+' steps added to Tasks. This is V1, so I show the plan and save it. Real execution comes next, after you test this install.');
-};
-function sendCmd(){
- const v=$('#cmd').value.trim(); if(!v)return;
- $('#cmd').value='';addUser(v);
- addAgent('Got it. Here is how I would do it:<br>'+planFor(v));
-}
-$('#sendBtn').onclick=sendCmd;
-$('#cmd').addEventListener('keydown',e=>{if(e.key==='Enter')sendCmd()});
-$$('.qcard').forEach(c=>c.onclick=()=>{$('#cmd').value=c.dataset.q;sendCmd()});
-$('#addTaskBtn').onclick=()=>{const v=$('#taskInput').value.trim();if(!v)return;tasks.push({t:v,d:'Added manually',done:false});$('#taskInput').value='';saveAll();renderTasks()};
-$('#addMemBtn').onclick=()=>{const v=$('#memInput').value.trim();if(!v)return;mems.push(v);$('#memInput').value='';saveAll();renderMems()};
-$('#micBtn').onclick=function(){
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){alert('Voice is not available in this browser. Type your command instead.');return}
- const r=new SR();r.lang='bn-BD';r.interimResults=false;const btn=this;btn.classList.add('on');
- r.onresult=e=>{$('#cmd').value=e.results[0][0].transcript;btn.classList.remove('on');sendCmd()};
- r.onerror=()=>btn.classList.remove('on');r.onend=()=>btn.classList.remove('on');r.start();
-};
-$$('nav button').forEach(b=>b.onclick=()=>{
- $$('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
- $$('.tab').forEach(t=>t.classList.remove('active'));$('#tab-'+b.dataset.tab).classList.add('active');window.scrollTo(0,0);
+
+var DEMO_VIDEOS = [
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4",
+"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4"
+];
+
+var EP_TITLES = ["The Beginning","Dark Secrets","The Turning Point","No Way Back","Hidden Truths","The Betrayal","Rising Storm","Breaking Point","The Reckoning","New Horizons","Fractures","The Long Night","Endgame","Aftermath"];
+var EP_DESCS = ["A discovery changes everything and sets events in motion.","Old loyalties are tested as a new threat emerges.","A plan goes wrong and forces an impossible choice.","Secrets from the past resurface at the worst possible moment.","An uneasy alliance forms under pressure.","The truth comes out, and nothing will be the same again.","Tensions boil over in a confrontation long in the making.","Hope fades as the enemy gains the upper hand."];
+var REVIEW_TEXTS = [
+["An absolute standout. The pacing never lets up and the performances are superb from start to finish.",5],
+["Great storytelling with real emotional weight. I was hooked from the first ten minutes.",5],
+["Visually stunning and genuinely moving. Easily one of the best things I have watched this year.",5],
+["Strong cast, tight script and a finale that sticks the landing. Highly recommended.",4],
+["A few slow patches in the middle, but the payoff is more than worth it.",4],
+["The kind of title you finish and immediately want to talk about with someone.",5],
+["Solid entertainment with a memorable score and excellent world-building.",4],
+["Not perfect, but the highs far outweigh the lows. A very easy recommendation.",4]];
+var REVIEWERS = ["MovieFan92","Sarah K.","CinephileMax","Jordan Lee","Priya S.","Tom Becker","Alicia R.","Ken Watanabe","FilmBuff_07","Nora H."];
+
+/* ---------- State (localStorage) ---------- */
+function lsGet(k, d){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
+function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+var myList = lsGet('cv_mylist', []);
+var watchHistory = lsGet('cv_history', []);
+var downloads = lsGet('cv_downloads', []);
+var searchHistory = lsGet('cv_search', []);
+var settings = Object.assign({autoplay:true, subs:false, wifi:true, quality:'720p'}, lsGet('cv_settings', {}));
+var premium = lsGet('cv_premium', null);
+
+var catalog = [];
+var byId = {};
+function regItem(it){ if(!byId[it.id]){ byId[it.id]=it; catalog.push(it); } }
+SEED_RAW.forEach(function(r, i){
+  regItem({ id:'seed'+i, title:r[0], type:r[1], year:r[2], rating:r[3], runtime:r[4],
+    genres:r[5].split('|'), synopsis:r[6], cast:r[7].split('|'), hue:r[8], img:null,
+    video:DEMO_VIDEOS[i % DEMO_VIDEOS.length], pop:(r[3]*10) - i*0.35 });
 });
-function applyTheme(m){
- let t=m; if(m==='system')t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
- document.body.dataset.theme=t;
- $$('#themeSeg button').forEach(x=>x.classList.toggle('on',x.dataset.t===m));
- store.set('ma_theme',m);
+
+/* ---------- Helpers ---------- */
+function $(s){ return document.querySelector(s); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function grad(h, a, b){ return 'background:linear-gradient(150deg,hsl('+h+',72%,'+(a||30)+'%),hsl('+((h+45)%360)+',78%,'+(b||13)+'%));'; }
+function initials(name){ return name.split(' ').map(function(w){return w[0];}).slice(0,2).join('').toUpperCase(); }
+function typeLabel(t){ return t==='movie'?'Movie':t==='tv'?'TV Series':t==='anime'?'Anime':'Short Drama'; }
+function fmtRuntime(it){ if(it.type==='movie'||it.type==='anime'&&it.runtime>40){ var h=Math.floor(it.runtime/60), m=it.runtime%60; return h>0? h+'h '+m+'m' : m+'m'; } return it.runtime+' min/ep'; }
+function hashCode(s){ var h=0; for(var i=0;i<s.length;i++){ h=(h*31 + s.charCodeAt(i))|0; } return Math.abs(h); }
+var toastTimer=null;
+function toast(msg){ var t=$('#toast'); t.innerHTML=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(function(){ t.classList.remove('show'); },2400); }
+function posterHTML(it, badge){
+  var inner = it.img ? '<img src="'+esc(it.img)+'" alt="'+esc(it.title)+' poster" loading="lazy" onerror="this.remove()">'
+                     : '<div class="ptitle">'+esc(it.title)+'</div>';
+  var b = badge ? '<span class="badge'+(badge==='HOT'?' hot':'')+'">'+badge+'</span>' : '';
+  return '<div class="poster" style="'+grad(it.hue)+'"><div class="pgrad"></div>'+b+inner+'</div>';
 }
-let theme=store.get('ma_theme','light');applyTheme(theme);
-$('#themeBtn').onclick=()=>applyTheme(document.body.dataset.theme==='dark'?'light':'dark');
-$$('#themeSeg button').forEach(b=>b.onclick=()=>applyTheme(b.dataset.t));
-function applySize(v){document.documentElement.style.setProperty('--fs',v+'%');$('#sizeVal').textContent=v+'%';store.set('ma_size',v)}
-let sz=store.get('ma_size',100);$('#sizeRange').value=sz;applySize(sz);
-$('#sizeRange').oninput=e=>applySize(+e.target.value);
-$('#langSel').value=store.get('ma_lang','both');$('#langSel').onchange=e=>store.set('ma_lang',e.target.value);
-$('#resetBtn').onclick=()=>{if(confirm('Delete all tasks, memories and connections saved in this app?')){localStorage.clear();location.reload()}};
-renderTasks();renderMems();renderConnect();
+function cardHTML(it, badge){
+  return '<button class="pcard" onclick="openDetail(\''+it.id+'\')">'+posterHTML(it, badge)+
+    '<h3>'+esc(it.title)+'</h3><div class="sub"><b>&#9733; '+it.rating.toFixed(1)+'</b><span>'+it.year+'</span><span>'+typeLabel(it.type)+'</span></div></button>';
+}
+function railHTML(title, items, cls, badgeFn){
+  if(!items.length) return '';
+  var cards = items.map(function(it, i){
+    if(cls==='top10'){ return '<div class="top10wrap"><span class="topnum">'+(i+1)+'</span>'+cardHTML(it)+'</div>'; }
+    return cardHTML(it, badgeFn ? badgeFn(it, i) : null);
+  }).join('');
+  return '<div class="section'+(cls?' '+cls:'')+'"><div class="sec-head"><h2>'+title+'</h2><button onclick="showView(\'browse\')">See All</button></div><div class="rail">'+cards+'</div></div>';
+}
+function inMyList(id){ return myList.indexOf(id) >= 0; }
+function toggleMyList(id){
+  var i = myList.indexOf(id);
+  if(i>=0){ myList.splice(i,1); toast('Removed from My List'); } else { myList.push(id); toast('Added to My List'); }
+  lsSet('cv_mylist', myList); renderMe();
+  var b = $('#actList'); if(b && currentDetail===id){ b.classList.toggle('on', inMyList(id)); }
+  document.querySelectorAll('[data-shortlist="'+id+'"]').forEach(function(el){ el.classList.toggle('on', inMyList(id)); });
+}
+function addHistory(it, epLabel){
+  watchHistory = watchHistory.filter(function(h){ return h.id!==it.id; });
+  watchHistory.unshift({id:it.id, ep:epLabel||'', at:Date.now()});
+  watchHistory = watchHistory.slice(0,30); lsSet('cv_history', watchHistory); renderMe();
+}
+
+/* ---------- Navigation ---------- */
+var currentView='home';
+function showView(name){
+  currentView=name;
+  document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('active'); });
+  $('#view-'+name).classList.add('active');
+  document.querySelectorAll('#bottomNav button').forEach(function(b){ b.classList.toggle('active', b.dataset.nav===name); });
+  var sr = document.getElementById('scrollRoot'); if(sr) sr.scrollTop = 0;
+  if(name==='me') renderMe();
+  if(name==='downloads') renderDownloads();
+  if(name==='browse') renderBrowse();
+}
+function openOverlay(id){ $('#'+id).classList.add('open'); $('#'+id).scrollTop=0; }
+function closeOverlay(id){ $('#'+id).classList.remove('open'); if(id==='ov-player'){ var v=$('#videoEl'); v.pause(); } }
+
+/* ---------- Home ---------- */
+var homeTab='all', heroIdx=0, heroTimer=null;
+function homePool(){
+  if(homeTab==='all') return catalog.filter(function(it){ return it.type!=='short'; });
+  return catalog.filter(function(it){ return it.type===homeTab; });
+}
+function renderHero(){
+  var pool = homePool().slice().sort(function(a,b){ return b.rating-a.rating; }).slice(0,5);
+  if(!pool.length) return;
+  heroIdx = heroIdx % pool.length;
+  var it = pool[heroIdx];
+  $('#hero').innerHTML =
+    '<div class="hero-bg" style="'+grad(it.hue,26,10)+'">'+(it.img?'<img src="'+esc(it.img)+'" alt="" style="width:100%;height:100%;object-fit:cover;opacity:.55" onerror="this.remove()">':'')+'</div>'+
+    '<div class="hero-shade"></div>'+
+    '<div class="hero-body"><span class="hero-tag">#'+(heroIdx+1)+' Spotlight</span>'+
+    '<div class="hero-title">'+esc(it.title)+'</div>'+
+    '<div class="hero-meta"><span class="star">&#9733; '+it.rating.toFixed(1)+'</span><span>'+it.year+'</span><span>'+fmtRuntime(it)+'</span><span>'+it.genres.join(' &middot; ')+'</span></div>'+
+    '<div class="hero-actions"><button class="btn-play" onclick="playTitle(\''+it.id+'\')">&#9654; Play</button>'+
+    '<button class="btn-ghost" onclick="toggleMyList(\''+it.id+'\')">'+(inMyList(it.id)?'&#10003; In My List':'+ My List')+'</button>'+
+    '<button class="btn-ghost" onclick="openDetail(\''+it.id+'\')">Details</button></div></div>'+
+    '<div class="hero-dots">'+pool.map(function(_,i){ return '<i class="'+(i===heroIdx?'on':'')+'"></i>'; }).join('')+'</div>';
+  clearInterval(heroTimer);
+  heroTimer = setInterval(function(){ if(currentView==='home'){ heroIdx=(heroIdx+1)%pool.length; renderHero(); } }, 5200);
+}
+function renderHome(){
+  renderHero();
+  var pool = homePool();
+  var byPop = pool.slice().sort(function(a,b){ return b.pop-a.pop; });
+  var byRate = pool.slice().sort(function(a,b){ return b.rating-a.rating; });
+  var byNew = pool.slice().sort(function(a,b){ return b.year-a.year || b.rating-a.rating; });
+  var html = '';
+  html += railHTML('Trending Now', byPop.slice(0,12), '', function(it,i){ return i<3?'HOT':null; });
+  html += railHTML('Top 10', byRate.slice(0,10), 'top10');
+  html += railHTML('Recommended For You', byRate.slice(3,15));
+  html += railHTML('New Releases', byNew.slice(0,12), '', function(it){ return it.year>=2023?'NEW':null; });
+  if(homeTab==='all' || homeTab==='movie'){
+    html += railHTML('Popular Movies', catalog.filter(function(it){return it.type==='movie';}).sort(function(a,b){return b.pop-a.pop;}).slice(0,12));
+  }
+  if(homeTab==='all' || homeTab==='tv'){
+    html += railHTML('Popular TV Shows', catalog.filter(function(it){return it.type==='tv';}).sort(function(a,b){return b.pop-a.pop;}).slice(0,12));
+  }
+  if(homeTab==='all' || homeTab==='anime'){
+    html += railHTML('Anime Spotlight', catalog.filter(function(it){return it.type==='anime';}).sort(function(a,b){return b.rating-a.rating;}).slice(0,12));
+  }
+  ['Action','Drama','Sci-Fi','Comedy'].forEach(function(g){
+    var items = pool.filter(function(it){ return it.genres.indexOf(g)>=0; }).sort(function(a,b){return b.rating-a.rating;}).slice(0,12);
+    html += railHTML(g+' Picks', items);
+  });
+  $('#homeRails').innerHTML = html || '<div class="empty"><h3>Nothing here yet</h3><p>Try another tab.</p></div>';
+}
+document.querySelectorAll('#homeTabs .htab').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('#homeTabs .htab').forEach(function(x){ x.classList.remove('active'); });
+    b.classList.add('active'); homeTab=b.dataset.tab; heroIdx=0; renderHome();
+  });
+});
+
+/* ---------- Short TV ---------- */
+function renderShorts(){
+  var shorts = catalog.filter(function(it){ return it.type==='short'; });
+  $('#shortsFeed').innerHTML = shorts.map(function(it, idx){
+    var ep = (hashCode(it.id)%40)+12;
+    return '<div class="short-item" style="'+grad(it.hue,30,12)+'">'+
+      '<div class="short-shade"></div><span class="short-ep">EP 1 of '+ep+' &middot; Short Drama</span>'+
+      '<div class="short-side">'+
+        '<button class="side-btn'+(inMyList(it.id)?' on':'')+'" data-shortlist="'+it.id+'" onclick="toggleMyList(\''+it.id+'\')"><span class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg></span>List</button>'+
+        '<button class="side-btn" onclick="openDetail(\''+it.id+'\')"><span class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/></svg></span>Info</button>'+
+        '<button class="side-btn" onclick="shareTitle(\''+it.id+'\')"><span class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg></span>Share</button>'+
+      '</div>'+
+      '<div class="short-body"><h2>'+esc(it.title)+'</h2>'+
+      '<div class="short-meta"><span style="color:var(--accent2);font-weight:800;">&#9733; '+it.rating.toFixed(1)+'</span><span>'+it.year+'</span><span>'+it.genres.join(' &middot; ')+'</span><span>'+ep+' Episodes</span></div>'+
+      '<p>'+esc(it.synopsis)+'</p>'+
+      '<div class="short-actions"><button class="btn-play" onclick="playTitle(\''+it.id+'\', 1)">&#9654; Watch Now</button>'+
+      '<button class="btn-ghost" onclick="openDetail(\''+it.id+'\')">Episodes</button></div></div></div>';
+  }).join('') || '<div class="empty"><h3>No short dramas yet</h3><p>Check back soon.</p></div>';
+}
+
+/* ---------- Browse ---------- */
+var browseGenre='All';
+function allGenres(){
+  var s={}; catalog.forEach(function(it){ it.genres.forEach(function(g){ s[g]=1; }); });
+  return ['All'].concat(Object.keys(s).sort());
+}
+function renderBrowseGenres(){
+  $('#browseGenres').innerHTML = allGenres().map(function(g){
+    return '<button class="gchip'+(g===browseGenre?' active':'')+'" onclick="setBrowseGenre(\''+g+'\')">'+g+'</button>';
+  }).join('');
+}
+function setBrowseGenre(g){ browseGenre=g; renderBrowseGenres(); renderBrowse(); }
+function renderBrowse(){
+  renderBrowseGenres();
+  var type=$('#fType').value, year=$('#fYear').value, minR=parseFloat($('#fRating').value), sort=$('#fSort').value;
+  var items = catalog.filter(function(it){
+    if(browseGenre!=='All' && it.genres.indexOf(browseGenre)<0) return false;
+    if(type!=='all' && it.type!==type) return false;
+    if(year==='2020' && it.year<2020) return false;
+    if(year==='2010' && (it.year<2010||it.year>2019)) return false;
+    if(year==='2000' && (it.year<2000||it.year>2009)) return false;
+    if(year==='old' && it.year>=2000) return false;
+    if(it.rating<minR) return false;
+    return true;
+  });
+  if(sort==='popular') items.sort(function(a,b){return b.pop-a.pop;});
+  if(sort==='rating') items.sort(function(a,b){return b.rating-a.rating;});
+  if(sort==='newest') items.sort(function(a,b){return b.year-a.year;});
+  if(sort==='oldest') items.sort(function(a,b){return a.year-b.year;});
+  if(sort==='az') items.sort(function(a,b){return a.title.localeCompare(b.title);});
+  $('#browseCount').textContent = items.length+' titles found';
+  $('#browseGrid').innerHTML = items.map(function(it){ return cardHTML(it); }).join('') ||
+    '<div class="empty" style="grid-column:1/-1;"><div class="big">&#127916;</div><h3>No titles match</h3><p>Try loosening the filters to see more results.</p></div>';
+}
+['fType','fYear','fRating','fSort'].forEach(function(id){ $('#'+id).addEventListener('change', renderBrowse); });
+</script>
+<script>
+/* ---------- Search ---------- */
+var searchTab='title';
+function openSearch(){ openOverlay('ov-search'); renderSearchHome(); setTimeout(function(){ $('#searchInput').focus(); },80); }
+function renderSearchHome(){
+  var hb = $('#historyBlock');
+  if(searchHistory.length){
+    hb.style.display='block';
+    $('#histChips').innerHTML = searchHistory.map(function(q){
+      return '<button class="histchip" onclick="runSearch(\''+esc(q).replace(/'/g,"\\'")+'\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a7a7b5" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg>'+esc(q)+'</button>';
+    }).join('');
+  } else hb.style.display='none';
+  var hot = catalog.slice().sort(function(a,b){return b.pop-a.pop;}).slice(0,10);
+  $('#hotList').innerHTML = hot.map(function(it,i){
+    return '<button class="hotrow" onclick="openDetail(\''+it.id+'\')"><span class="rank'+(i<3?' top':'')+'">'+(i+1)+'</span><div><h3>'+esc(it.title)+'</h3><p>'+typeLabel(it.type)+' &middot; '+it.year+' &middot; &#9733; '+it.rating.toFixed(1)+'</p></div></button>';
+  }).join('');
+}
+function clearSearchHistory(){ searchHistory=[]; lsSet('cv_search', searchHistory); renderSearchHome(); toast('Search history cleared'); }
+function runSearch(q){ $('#searchInput').value=q; doSearch(q); }
+function doSearch(q){
+  q = (q||'').trim();
+  if(!q){ $('#searchHome').style.display='block'; $('#searchResults').style.display='none'; return; }
+  $('#searchHome').style.display='none'; $('#searchResults').style.display='block';
+  var ql = q.toLowerCase();
+  if(searchTab==='title'){
+    $('#searchGridWrap').style.display='block'; $('#peopleWrap').style.display='none';
+    var items = catalog.filter(function(it){ return it.title.toLowerCase().indexOf(ql)>=0 || it.genres.join(' ').toLowerCase().indexOf(ql)>=0; });
+    $('#searchGrid').innerHTML = items.map(function(it){ return cardHTML(it); }).join('') ||
+      '<div class="empty" style="grid-column:1/-1;"><div class="big">&#128269;</div><h3>No results for &quot;'+esc(q)+'&quot;</h3><p>Check the spelling or try a different title or genre.</p></div>';
+  } else {
+    $('#searchGridWrap').style.display='none'; $('#peopleWrap').style.display='block';
+    var people = {};
+    catalog.forEach(function(it){ it.cast.forEach(function(c){ if(c.toLowerCase().indexOf(ql)>=0){ (people[c]=people[c]||[]).push(it); } }); });
+    var names = Object.keys(people);
+    $('#peopleWrap').innerHTML = names.length ? names.map(function(n){
+      return '<div class="section"><div class="sec-head"><h2 style="font-size:16px;">'+esc(n)+'</h2></div><div class="rail">'+people[n].map(function(it){ return cardHTML(it); }).join('')+'</div></div>';
+    }).join('') : '<div class="empty"><div class="big">&#128100;</div><h3>No people found</h3><p>Try searching for an actor or actress by name.</p></div>';
+  }
+}
+$('#searchInput').addEventListener('input', function(e){ doSearch(e.target.value); });
+$('#searchInput').addEventListener('keydown', function(e){
+  if(e.key==='Enter'){
+    var q = e.target.value.trim();
+    if(q){ searchHistory = [q].concat(searchHistory.filter(function(x){ return x.toLowerCase()!==q.toLowerCase(); })).slice(0,10); lsSet('cv_search', searchHistory); }
+    e.target.blur();
+  }
+});
+document.querySelectorAll('[data-stab]').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('[data-stab]').forEach(function(x){ x.classList.remove('active'); });
+    b.classList.add('active'); searchTab=b.dataset.stab; doSearch($('#searchInput').value);
+  });
+});
+function shareTitle(id){
+  var it = byId[id]; if(!it) return;
+  var text = 'Watch "'+it.title+'" ('+it.year+') on CineVerse — rated '+it.rating.toFixed(1)+'/10.';
+  if(navigator.share){ navigator.share({title:'CineVerse', text:text}).catch(function(){}); }
+  else if(navigator.clipboard){ navigator.clipboard.writeText(text).then(function(){ toast('Title copied — share it anywhere'); }); }
+  else toast(text);
+}
+
+/* ---------- Detail ---------- */
+var currentDetail=null, detailSeason=1;
+function seasonsFor(it){ if(it.type==='movie') return 0; if(it.type==='short') return 1; return (hashCode(it.id)%4)+2; }
+function epsInSeason(it, s){ return it.type==='short' ? 24 : 6 + ((hashCode(it.id+s)%5)); }
+function openDetail(id){
+  var it = byId[id]; if(!it) return;
+  currentDetail=id; detailSeason=1;
+  renderDetail(it);
+  openOverlay('ov-detail');
+}
+function renderDetail(it){
+  var isSeries = it.type!=='movie';
+  var seasons = seasonsFor(it);
+  var reviews = REVIEW_TEXTS.map(function(r, i){
+    var name = REVIEWERS[(hashCode(it.id)+i*3)%REVIEWERS.length];
+    var hue = (hashCode(name)*47)%360;
+    return '<div class="review"><div class="rhead"><div class="face" style="'+grad(hue,45,30)+'">'+initials(name)+'</div><div><h4>'+esc(name)+'</h4><div class="stars">'+'&#9733;'.repeat(r[1])+'&#9734;'.repeat(5-r[1])+'</div></div></div><p>'+r[0]+'</p></div>';
+  }).join('');
+  var similar = catalog.filter(function(x){ return x.id!==it.id && x.genres.some(function(g){ return it.genres.indexOf(g)>=0; }); })
+    .sort(function(a,b){ return b.rating-a.rating; }).slice(0,10);
+  var epHTML='';
+  if(isSeries){
+    var sTabs=''; for(var s=1;s<=seasons;s++){ sTabs += '<button class="gchip'+(s===detailSeason?' active':'')+'" onclick="setSeason('+s+')">Season '+s+'</button>'; }
+    var eps=''; var n = epsInSeason(it, detailSeason);
+    for(var e=1;e<=n;e++){
+      var et = EP_TITLES[(hashCode(it.id+detailSeason+'-'+e))%EP_TITLES.length];
+      var ed = EP_DESCS[(hashCode(it.id+'d'+e))%EP_DESCS.length];
+      eps += '<button class="ep-item" onclick="playTitle(\''+it.id+'\', '+e+', '+detailSeason+')"><span class="ep-thumb" style="'+grad((it.hue+e*22)%360,32,16)+'"><svg width="26" height="26" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></span><span><h4>'+e+'. '+et+'</h4><p>'+ed+' &middot; '+(it.type==='short'?'2 min':it.runtime+' min')+'</p></span></button>';
+    }
+    epHTML = '<div class="section"><div class="sec-head"><h2>Episodes</h2></div><div class="seasonrow">'+sTabs+'</div><div>'+eps+'</div></div>';
+  }
+  $('#detailContent').innerHTML =
+    '<div class="detail-backdrop" style="'+grad(it.hue,26,9)+'">'+(it.img?'<img src="'+esc(it.img)+'" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.5" onerror="this.remove()">':'')+
+      '<div class="shade"></div>'+
+      '<div class="detail-top"><button class="backbtn" onclick="closeOverlay(\'ov-detail\')" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button><span class="sp"></span>'+
+      '<button class="backbtn" onclick="shareTitle(\''+it.id+'\')" aria-label="Share"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg></button></div>'+
+    '</div>'+
+    '<div class="detail-main">'+posterHTML(it)+'<div class="detail-info"><h1>'+esc(it.title)+'</h1>'+
+      '<div class="meta-line"><span class="star">&#9733; '+it.rating.toFixed(1)+'</span><span>/ 10</span></div>'+
+      '<div class="meta-line"><span>'+it.year+'</span><span>&middot;</span><span>'+fmtRuntime(it)+'</span><span>&middot;</span><span>'+typeLabel(it.type)+'</span>'+(isSeries?'<span>&middot;</span><span>'+seasons+' Season'+(seasons>1?'s':'')+'</span>':'')+'</div>'+
+      '<div class="meta-line">'+it.genres.map(function(g){ return '<span class="genre-pill">'+g+'</span>'; }).join('')+'</div>'+
+    '</div></div>'+
+    '<div class="detail-actions"><button class="btn-play" onclick="playTitle(\''+it.id+'\')">&#9654; Play</button>'+
+      '<button class="btn-ghost" style="background:var(--card2);border-color:var(--line);color:#fff;" onclick="playTitle(\''+it.id+'\', 0, 0, true)">&#127916; Trailer</button></div>'+
+    '<div class="icon-actions">'+
+      '<button id="actList" class="'+(inMyList(it.id)?'on':'')+'" onclick="toggleMyList(\''+it.id+'\')"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg></span>My List</button>'+
+      '<button onclick="openDownloadSheet(\''+it.id+'\')"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5"/><path d="M4 19h16"/></svg></span>Download</button>'+
+      '<button onclick="shareTitle(\''+it.id+'\')"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg></span>Share</button>'+
+      '<button onclick="toast(\'Thanks for your feedback\')"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 10v11H4V10h3zm0 0l4.2-7c1.6 0 2.6 1.2 2.3 2.7L12.7 9H19a2 2 0 0 1 2 2.4l-1.2 7A2 2 0 0 1 17.8 20H7"/></svg></span>Like</button>'+
+    '</div>'+
+    '<p class="synopsis">'+esc(it.synopsis)+'</p>'+
+    '<div class="section"><div class="sec-head"><h2>Cast</h2></div><div class="castrail">'+
+      it.cast.map(function(c, ci){ return '<div class="cast"><div class="face" style="'+grad((it.hue+ci*55)%360,48,30)+'">'+initials(c)+'</div><h4>'+esc(c)+'</h4><p>'+(ci===0?'Lead Role':ci===1?'Supporting':'Cast')+'</p></div>'; }).join('')+
+    '</div></div>'+
+    epHTML+
+    '<div class="section"><div class="sec-head"><h2>Reviews</h2></div>'+reviews+'</div>'+
+    railHTML('More Like This', similar);
+  $('#ov-detail').scrollTop = 0;
+}
+function setSeason(s){ detailSeason=s; var it=byId[currentDetail]; if(it) renderDetail(it); }
+
+/* ---------- Player ---------- */
+var playerState = { id:null, ep:1, season:1 };
+var SUB_VTT_EN = 'data:text/vtt;charset=utf-8,' + encodeURIComponent('WEBVTT\n\n00:00.500 --> 00:04.000\n[ Preview clip — CineVerse demo playback ]\n\n00:05.000 --> 00:09.000\nSubtitles are available on full releases with Premium.\n');
+var SUB_VTT_ES = 'data:text/vtt;charset=utf-8,' + encodeURIComponent('WEBVTT\n\n00:00.500 --> 00:04.000\n[ Clip de vista previa — CineVerse ]\n');
+function playTitle(id, ep, season, trailer){
+  var it = byId[id]; if(!it) return;
+  playerState = { id:id, ep: ep||1, season: season||1 };
+  closeOverlay('ov-detail');
+  openOverlay('ov-player');
+  $('#playerHeadTitle').textContent = trailer ? 'Trailer' : 'Now Playing';
+  var v = $('#videoEl');
+  v.src = it.video;
+  v.playbackRate = parseFloat($('#selSpeed').value || '1');
+  $('#selQuality').value = settings.quality || '720p';
+  $('#selSubs').value = settings.subs ? 'en' : 'off';
+  applySubs();
+  var epLabel = it.type==='movie' ? '' : 'S'+playerState.season+' E'+playerState.ep;
+  $('#npTitle').textContent = it.title + (trailer ? ' — Official Trailer' : epLabel ? ' — '+epLabel : '');
+  $('#npMeta').textContent = typeLabel(it.type)+' · '+it.year+' · ★ '+it.rating.toFixed(1)+' · '+it.genres.join(', ');
+  addHistory(it, trailer ? 'Trailer' : epLabel);
+  renderPlayerEpisodes(it);
+  v.play().then(function(){ updatePlayIcon(); }).catch(function(){ updatePlayIcon(); });
+}
+function renderPlayerEpisodes(it){
+  var wrap = $('#playerEpWrap');
+  if(it.type==='movie'){ wrap.innerHTML=''; return; }
+  var n = epsInSeason(it, playerState.season);
+  var html = '<div class="section"><div class="sec-head"><h2>Episodes — Season '+playerState.season+'</h2><button onclick="nextEpisode()">Next Episode &#8250;</button></div>';
+  for(var e=1;e<=n;e++){
+    var et = EP_TITLES[(hashCode(it.id+playerState.season+'-'+e))%EP_TITLES.length];
+    html += '<button class="ep-item" style="'+(e===playerState.ep?'border-color:var(--accent);':'')+'" onclick="playTitle(\''+it.id+'\', '+e+', '+playerState.season+')"><span class="ep-thumb" style="'+grad((it.hue+e*22)%360,32,16)+'"><svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></span><span><h4>'+e+'. '+et+(e===playerState.ep?' &middot; <span style="color:var(--accent2)">Playing</span>':'')+'</h4><p>Season '+playerState.season+' Episode '+e+'</p></span></button>';
+  }
+  wrap.innerHTML = html+'</div>';
+}
+function nextEpisode(){
+  var it = byId[playerState.id]; if(!it) return;
+  var n = epsInSeason(it, playerState.season);
+  if(playerState.ep < n){ playTitle(it.id, playerState.ep+1, playerState.season); }
+  else if(playerState.season < seasonsFor(it)){ playTitle(it.id, 1, playerState.season+1); }
+  else toast('You are on the final episode');
+}
+var video = $('#videoEl');
+function fmtTime(s){ if(!isFinite(s)||s<0) s=0; var m=Math.floor(s/60), ss=Math.floor(s%60); return m+':'+(ss<10?'0':'')+ss; }
+function updatePlayIcon(){ $('#playIcon').innerHTML = video.paused ? '<path d="M8 5v14l11-7z"/>' : '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>'; }
+function togglePlay(){ if(video.paused) video.play(); else video.pause(); }
+function skip(sec){ video.currentTime = Math.max(0, Math.min(video.duration||0, video.currentTime+sec)); }
+function toggleMute(){ video.muted=!video.muted; $('#btnMute').textContent = video.muted?'Mute':'Vol'; if(video.muted) toast('Muted'); }
+function cycleSpeed(){ var rates=[1,1.25,1.5,2,0.5,0.75]; var cur=rates.indexOf(video.playbackRate); var nx=rates[(cur+1)%rates.length]; video.playbackRate=nx; $('#selSpeed').value=String(nx); $('#btnSpeed2').textContent=nx+'x'; }
+function applySubs(){
+  var mode = $('#selSubs').value;
+  try{
+    for(var i=0;i<video.textTracks.length;i++){ video.textTracks[i].mode='disabled'; }
+    if(mode!=='off'){
+      var t = video.textTracks[mode==='en'?0:1];
+      if(t) t.mode='showing';
+    }
+  }catch(e){}
+}
+video.addEventListener('loadedmetadata', function(){
+  $('#trackEn').src = SUB_VTT_EN; $('#trackEs').src = SUB_VTT_ES;
+  $('#timeDur').textContent = fmtTime(video.duration);
+  applySubs();
+});
+video.addEventListener('timeupdate', function(){
+  if(video.duration) $('#seekBar').value = Math.round(video.currentTime/video.duration*1000);
+  $('#timeCur').textContent = fmtTime(video.currentTime);
+});
+video.addEventListener('play', updatePlayIcon);
+video.addEventListener('pause', updatePlayIcon);
+video.addEventListener('ended', function(){
+  var it = byId[playerState.id];
+  if(it && it.type!=='movie' && settings.autoplay){ nextEpisode(); }
+});
+$('#seekBar').addEventListener('input', function(e){ if(video.duration) video.currentTime = video.duration * (e.target.value/1000); });
+$('#selSpeed').addEventListener('change', function(e){ video.playbackRate=parseFloat(e.target.value); $('#btnSpeed2').textContent=e.target.value+'x'; });
+$('#selQuality').addEventListener('change', function(e){
+  var t=video.currentTime, wasPlaying=!video.paused;
+  toast('Quality set to '+e.target.value+' (preview stream)');
+  video.currentTime=t; if(wasPlaying) video.play();
+});
+$('#selSubs').addEventListener('change', applySubs);
+function closePlayer(){ video.pause(); video.removeAttribute('src'); video.load(); closeOverlay('ov-player'); }
+
+/* ---------- Downloads ---------- */
+var dlTab='ing', dlTimer=null, pendingDownloadId=null;
+function openDownloadSheet(id){
+  var existing = downloads.find(function(d){ return d.id===id; });
+  if(existing){ toast(existing.status==='done' ? 'Already downloaded — find it in Downloads' : 'Already in your download queue'); showView('downloads'); return; }
+  pendingDownloadId=id;
+  var it=byId[id];
+  $('#sheetTitle').textContent = 'Download — '+(it?it.title:'');
+  $('#sheetBg').classList.add('open');
+  var sh = $('#sheet'); sh.classList.add('show');
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ sh.classList.add('open'); }); });
+}
+function closeSheet(){
+  $('#sheetBg').classList.remove('open');
+  var sh = $('#sheet'); sh.classList.remove('open');
+  setTimeout(function(){ sh.classList.remove('show'); }, 300);
+}
+function startDownload(quality){
+  var it = byId[pendingDownloadId]; closeSheet(); if(!it) return;
+  downloads.unshift({ id:it.id, quality:quality, progress:0, status:'downloading',
+    size: quality==='1080p'?'1.6 GB':quality==='720p'?'800 MB':'350 MB' });
+  lsSet('cv_downloads', downloads);
+  toast('Download started · '+quality);
+  showView('downloads'); setDlTab('ing'); runDlTicker();
+}
+function runDlTicker(){
+  if(dlTimer) return;
+  dlTimer = setInterval(function(){
+    var active=false, changed=false;
+    downloads.forEach(function(d){
+      if(d.status==='downloading'){ active=true; d.progress=Math.min(100, d.progress + Math.random()*9+3); changed=true;
+        if(d.progress>=100){ d.progress=100; d.status='done'; toast('Download complete'); } }
+    });
+    if(changed){ lsSet('cv_downloads', downloads); if(currentView==='downloads') renderDownloads(); }
+    if(!active){ clearInterval(dlTimer); dlTimer=null; }
+  }, 600);
+}
+function setDlTab(t){
+  dlTab=t;
+  $('#dtabIng').classList.toggle('active', t==='ing');
+  $('#dtabDone').classList.toggle('active', t==='done');
+  renderDownloads();
+}
+function renderDownloads(){
+  var list = downloads.filter(function(d){ return dlTab==='ing' ? d.status==='downloading' : d.status==='done'; });
+  if(!list.length){
+    $('#dlList').innerHTML = '<div class="empty"><div class="big">&#11015;</div><h3>'+(dlTab==='ing'?'Nothing downloading':'No downloads yet')+'</h3><p>'+(dlTab==='ing'?'Downloads you start will show their live progress here.':'Open any title and tap Download to watch it offline.')+'</p></div>';
+    return;
+  }
+  $('#dlList').innerHTML = list.map(function(d){
+    var it = byId[d.id]; if(!it) return '';
+    return '<div class="dl-item">'+posterHTML(it)+'<div class="dl-info"><h3>'+esc(it.title)+'</h3>'+
+      '<div class="meta">'+d.quality+' &middot; '+d.size+' &middot; '+(d.status==='done'?'Downloaded':'Downloading '+Math.floor(d.progress)+'%')+'</div>'+
+      (d.status==='downloading'?'<div class="progress"><i style="width:'+d.progress+'%"></i></div>':'')+
+      '</div>'+(d.status==='done'?'<button class="dl-play" onclick="playTitle(\''+it.id+'\')">Play</button>':'')+
+      '<button class="dl-del" onclick="deleteDownload(\''+d.id+'\')">Delete</button></div>';
+  }).join('');
+}
+function deleteDownload(id){
+  downloads = downloads.filter(function(d){ return d.id!==id; });
+  lsSet('cv_downloads', downloads); renderDownloads(); toast('Download deleted');
+}
+function clearDownloads(){ downloads=[]; lsSet('cv_downloads', downloads); renderDownloads(); toast('All downloads cleared'); }
+
+/* ---------- Premium ---------- */
+var selectedPlan = { name:'Monthly', price:'$6.99 / month' };
+function openPremium(){ openOverlay('ov-premium'); }
+function selectPlan(el){
+  document.querySelectorAll('#planList .plan').forEach(function(p){ p.classList.remove('sel'); });
+  el.classList.add('sel');
+  selectedPlan = { name: el.dataset.plan, price: el.dataset.price };
+  $('#btnSubscribe').innerHTML = 'Subscribe &middot; '+el.dataset.price;
+}
+function subscribe(){
+  premium = { plan:selectedPlan.name, price:selectedPlan.price, at:Date.now() };
+  lsSet('cv_premium', premium);
+  closeOverlay('ov-premium');
+  renderMe();
+  toast('Welcome to CineVerse Premium — '+selectedPlan.name+' plan active');
+}
+
+/* ---------- Me ---------- */
+function renderMe(){
+  $('#planLine').innerHTML = premium ? 'Premium &middot; '+esc(premium.plan)+' Plan' : 'Free Plan &middot; Tap Premium to upgrade';
+  var mine = myList.map(function(id){ return byId[id]; }).filter(Boolean);
+  $('#myListWrap').innerHTML = mine.length
+    ? '<div class="rail">'+mine.map(function(it){ return cardHTML(it); }).join('')+'</div>'
+    : '<div class="empty" style="padding:26px;"><h3>Your list is empty</h3><p>Tap "+ My List" on any title to save it here.</p></div>';
+  $('#historyWrap').innerHTML = watchHistory.length ? watchHistory.map(function(h){
+    var it = byId[h.id]; if(!it) return '';
+    return '<button class="hist-item" onclick="openDetail(\''+it.id+'\')">'+posterHTML(it)+'<span><h3>'+esc(it.title)+'</h3><p>'+(h.ep?esc(h.ep)+' &middot; ':'')+new Date(h.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+' &middot; '+new Date(h.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'</p></span></button>';
+  }).join('') : '<div class="empty" style="padding:26px;"><h3>No watch history yet</h3><p>Titles you play will appear here.</p></div>';
+}
+function clearHistory(){ watchHistory=[]; lsSet('cv_history', watchHistory); renderMe(); toast('Watch history cleared'); }
+function bindSettings(){
+  $('#setAutoplay').checked = !!settings.autoplay;
+  $('#setSubs').checked = !!settings.subs;
+  $('#setWifi').checked = settings.wifi!==false;
+  $('#setQuality').value = settings.quality||'720p';
+  $('#setAutoplay').addEventListener('change', function(e){ settings.autoplay=e.target.checked; lsSet('cv_settings', settings); toast('Autoplay '+(e.target.checked?'on':'off')); });
+  $('#setSubs').addEventListener('change', function(e){ settings.subs=e.target.checked; lsSet('cv_settings', settings); toast('Default subtitles '+(e.target.checked?'on':'off')); });
+  $('#setWifi').addEventListener('change', function(e){ settings.wifi=e.target.checked; lsSet('cv_settings', settings); });
+  $('#setQuality').addEventListener('change', function(e){ settings.quality=e.target.value; lsSet('cv_settings', settings); toast('Default quality: '+e.target.value); });
+}
+
+/* ---------- Live catalog enrichment (online only) ---------- */
+function stripHTML(s){ var d=document.createElement('div'); d.innerHTML=s||''; return (d.textContent||'').trim(); }
+function loadLive(){
+  var done = { itunes:false, tvmaze:false };
+  function note(){
+    if(done.itunes || done.tvmaze){
+      $('#syncNote').classList.add('show');
+      $('#syncText').textContent = 'Online catalog synced · '+catalog.length+' titles available';
+      renderHome(); renderShorts(); renderBrowse(); renderSearchHome(); renderMe();
+    }
+  }
+  try{
+    fetch('https://itunes.apple.com/us/rss/topmovies/limit=40/json').then(function(r){ return r.json(); }).then(function(j){
+      var entries = (j.feed && j.feed.entry) || [];
+      entries.forEach(function(en, i){
+        var title = en['im:name'] && en['im:name'].label; if(!title) return;
+        if(catalog.some(function(x){ return x.title.toLowerCase()===title.toLowerCase(); })) return;
+        var imgs = en['im:image']||[]; var img = imgs.length? imgs[imgs.length-1].label.replace('100x100','600x600') : null;
+        var rel = en['im:releaseDate'] && en['im:releaseDate'].label ? new Date(en['im:releaseDate'].label).getFullYear() : 2023;
+        var genre = (en.category && en.category.attributes && en.category.attributes.label) || 'Drama';
+        regItem({ id:'it'+i+'-'+hashCode(title), title:title, type:'movie', year:rel||2023, rating:7+((hashCode(title)%18)/10),
+          runtime:105+(hashCode(title)%60), genres:[genre], synopsis: stripHTML(en.summary && en.summary.label) || 'A featured title from the iTunes Top Movies chart.',
+          cast:['Featured Cast'], hue: hashCode(title)%360, img:img, video:DEMO_VIDEOS[hashCode(title)%DEMO_VIDEOS.length], pop:60-i });
+      });
+      done.itunes = entries.length>0; note();
+    }).catch(function(){});
+  }catch(e){}
+  try{
+    fetch('https://api.tvmaze.com/shows?page=2').then(function(r){ return r.json(); }).then(function(shows){
+      (shows||[]).slice(0,40).forEach(function(sh, i){
+        if(!sh.name) return;
+        if(catalog.some(function(x){ return x.title.toLowerCase()===sh.name.toLowerCase(); })) return;
+        var anime = (sh.genres||[]).indexOf('Anime')>=0;
+        regItem({ id:'tv'+sh.id, title:sh.name, type: anime?'anime':'tv',
+          year: sh.premiered ? parseInt(sh.premiered.slice(0,4),10) : 2020,
+          rating: (sh.rating && sh.rating.average) || 7.2,
+          runtime: sh.runtime || sh.averageRuntime || 45,
+          genres: (sh.genres && sh.genres.length? sh.genres : ['Drama']),
+          synopsis: stripHTML(sh.summary) || 'A popular series from the TVMaze catalog.',
+          cast:['Series Cast'], hue: hashCode(sh.name)%360,
+          img: sh.image ? (sh.image.original || sh.image.medium) : null,
+          video: DEMO_VIDEOS[hashCode(sh.name)%DEMO_VIDEOS.length], pop: 55-i*0.5 });
+      });
+      done.tvmaze = true; note();
+    }).catch(function(){});
+  }catch(e){}
+}
+
+/* ---------- Init ---------- */
+renderHome();
+renderShorts();
+renderBrowse();
+renderDownloads();
+renderMe();
+bindSettings();
+if(downloads.some(function(d){ return d.status==='downloading'; })) runDlTicker();
+loadLive();
 </script>
 </body>
 </html>
