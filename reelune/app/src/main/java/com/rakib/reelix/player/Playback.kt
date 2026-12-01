@@ -100,6 +100,7 @@ class WatchController(private val context: Context) {
         private set
     var buffered by mutableLongStateOf(0L)
         private set
+    @set:JvmName("updateSpeedState")
     var speed by mutableFloatStateOf(1f)
         private set
     var videoAspect by mutableFloatStateOf(16f / 9f)
