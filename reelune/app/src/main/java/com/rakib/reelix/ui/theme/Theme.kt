@@ -70,6 +70,10 @@ val Accent = Color(0xFFF2B33D)
 val OnAccent = Color(0xFF1C1505)
 /** Kept for older code: the same color, so nothing turns into a blend. */
 val Accent2 = Accent
+
+// Star ratings and success marks.
+val Gold = Accent
+val Good = Color(0xFF2FB874)
 /** Accent for text and icons on a light tint (deeper in light mode so it reads well on white). */
 val AccentInk: Color get() = if (AppLook.palette.light) Color(0xFF8A5A00) else Color(0xFFF5C25E)
 /** A soft fill of the accent, for selected chips and the nav bar's selected tab. */

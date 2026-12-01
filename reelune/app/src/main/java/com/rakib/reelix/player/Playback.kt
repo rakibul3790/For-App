@@ -521,7 +521,20 @@ class WatchController(private val context: Context) {
 
     companion object {
         const val SKIP_MS = 10_000L
-        const val USER_AGENT = "Reelune/2.2 (Android; free video player) okhttp/4.12.0"
+        /** The name the app gives Wikimedia. The build checks which name Wikimedia accepts and stores it in play_ua.txt. */
+        const val DEFAULT_USER_AGENT = "Reelune/2.2 (open-source Android video app; plays Wikimedia Commons videos)"
+        @Volatile
+        var USER_AGENT: String = DEFAULT_USER_AGENT
+            private set
+
+        fun loadUserAgent(context: android.content.Context) {
+            val fromBuild = runCatching {
+                context.assets.open("play_ua.txt").bufferedReader().use { it.readText() }.trim()
+            }.getOrNull()
+            if (!fromBuild.isNullOrBlank() && fromBuild.length < 200 && fromBuild.none { it == '\n' || it == '\r' }) {
+                USER_AGENT = fromBuild
+            }
+        }
         private var chosenQuality = "Auto"
         private val NETWORK_ERRORS = setOf(
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,

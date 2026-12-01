@@ -113,19 +113,63 @@ def sources_of(page):
     return out
 
 
-APP_UA = "Reelune/2.2 (Android; free video player) okhttp/4.12.0"  # what the app sends when it plays
+# Names the app may give Wikimedia when it plays. The first one Wikimedia accepts goes into play_ua.txt,
+# and the app reads that file, so the build and the phone ask the same way.
+APP_UAS = [
+    "Reelune/2.2 (open-source Android video app; plays Wikimedia Commons videos)",
+    UA,
+    "Reelune/2.2 (Android; open-source video app) ExoPlayerLib/1.5.1",
+]
+UA_FILE = os.path.join(ASSETS, "play_ua.txt")
+APP_UA = None          # chosen after the first probe
+CHECK_COPIES = True    # turned off if no name gets in, so a block never empties the catalog
 playable_stats = {"ok": 0, "dropped": 0}
+
+
+def fetch_head(url, ua):
+    req = urllib.request.Request(url, headers={"User-Agent": ua, "Range": "bytes=0-65535", "Accept-Encoding": "identity"})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        return r.status, r.read(65536)
+
+
+def is_video(status, head):
+    return status in (200, 206) and (head[:4] == b"\x1a\x45\xdf\xa3" or head[4:8] == b"ftyp")
+
+
+def probe_ua(urls):
+    """Tries each app name on a few real copies and keeps the first one Wikimedia serves."""
+    global APP_UA, CHECK_COPIES
+    for ua in APP_UAS:
+        for url in urls[:3]:
+            try:
+                status, head = fetch_head(url, ua)
+                ok = is_video(status, head)
+                log(f"UA probe: HTTP {status} {'ok' if ok else 'not a video'} with '{ua}'")
+                if ok:
+                    APP_UA = ua
+                    with open(UA_FILE, "w", encoding="utf-8") as f:
+                        f.write(ua)
+                    return
+            except Exception as e:  # noqa: BLE001
+                code = getattr(e, "code", None)
+                body = ""
+                try:
+                    body = e.read(300).decode("utf-8", "replace").replace("\n", " ")  # type: ignore[attr-defined]
+                except Exception:  # noqa: BLE001
+                    pass
+                log(f"UA probe: {code or str(e)[:60]} with '{ua}' {body[:200]}")
+            time.sleep(1)
+    APP_UA = APP_UAS[0]
+    CHECK_COPIES = False
+    log("UA probe: no name got in from the build machine; copies are kept unchecked and the app uses its default name")
 
 
 def playable(url):
     """Asks for the first 64 KB the way the app does and checks it is a real video file."""
     for i in range(3):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": APP_UA, "Range": "bytes=0-65535", "Accept-Encoding": "identity"})
-            with urllib.request.urlopen(req, timeout=40) as r:
-                head = r.read(65536)
-                status = r.status
-            ok = status in (200, 206) and (head[:4] == b"\x1a\x45\xdf\xa3" or head[4:8] == b"ftyp")
+            status, head = fetch_head(url, APP_UA)
+            ok = is_video(status, head)
             return ok, f"HTTP {status}" + ("" if ok else " (not a video file)")
         except Exception as e:  # noqa: BLE001
             code = getattr(e, "code", None)
@@ -139,6 +183,10 @@ def playable(url):
 
 def keep_playable(src):
     """Only keeps the copies that really open, so the app never tries a broken link first."""
+    if src and APP_UA is None:
+        probe_ua([s["url"] for s in src])
+    if not CHECK_COPIES:
+        return src
     good = []
     for s in src:
         ok, why = playable(s["url"])

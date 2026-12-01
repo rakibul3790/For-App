@@ -39,6 +39,7 @@ object SL {
     }
 
     fun init(app: Application) {
+        WatchController.loadUserAgent(app)
         FreeCatalog.init(app)
         prefs = Prefs(app)
         api = TmdbApi { prefs.apiKey.first() }
