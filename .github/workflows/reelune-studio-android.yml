@@ -1,0 +1,45 @@
+name: Reelune Studio - Android APK
+
+# Runs only when started by hand, so pushing code never spends Actions minutes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: reelune-studio
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build APK
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Show compile errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong" -A3 build.log | head -150 || true
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk reelune-studio.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reelune-studio-apk
+          path: reelune-studio/reelune-studio.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete reelune-studio-latest --yes --cleanup-tag || true
+          gh release create reelune-studio-latest reelune-studio.apk --target "$GITHUB_SHA" --title "Reelune Studio 1.0 (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. The admin app for Reelune. Install reelune-studio.apk and sign in with your Firebase project and admin account."
