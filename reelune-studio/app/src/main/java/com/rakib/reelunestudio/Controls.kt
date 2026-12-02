@@ -62,7 +62,7 @@ private fun hexColor(hex: String): Color? {
 /** One settings page. Changes stay on the phone until Save. */
 @Composable
 fun ControlScreen(section: String) {
-    val name = controlSections.firstOrNull { it.first == section }?.second ?: "Settings"
+    val name = controlSections.firstOrNull { it.id == section }?.title ?: "Settings"
     var c by remember(section, Store.config.contentVersion) { mutableStateOf(Store.config) }
     val changed = c != Store.config
     val saves = section != "account" && section != "announcement" && section != "update"
@@ -291,7 +291,7 @@ private fun UpdateSection() {
             NumberField("Version number", code, { code = it.take(6) }, Modifier.weight(1f))
             Field("Version name", name, { name = it }, Modifier.weight(1f), placeholder = "2.5")
         }
-        Hint("Every app with a lower version number sees the popup. Reelune 2.5 is number 7, so the next build is 8.")
+        Hint("Every app with a lower version number sees the popup. Reelune 2.6 is number 8, so the next build is 9.")
         Field("Download link", url, { url = it })
         Field("What's new", notes, { notes = it }, singleLine = false, minLines = 3)
         SwitchRow("Force the update", force, { force = it }, "The popup can't be closed, so people must update to keep using the app.")
@@ -340,10 +340,9 @@ private fun AnnouncementSection() {
         GoldButton(
             "Send to everyone",
             {
-                Store.saveConfig(
-                    Store.config.copy(announcement = Announcement(true, newId(), title.trim(), message.trim(), image.trim(), button.trim(), link.trim(), notify)),
-                    "Notice sent. Each person sees it once.",
-                )
+                val a = Announcement(true, newId(), title.trim(), message.trim(), image.trim(), button.trim(), link.trim(), notify)
+                Store.rememberNotice(a)
+                Store.saveConfig(Store.config.copy(announcement = a), "Notice sent. Each person sees it once.")
             },
             Modifier.fillMaxWidth(),
             enabled = (title.isNotBlank() || message.isNotBlank()) && !Store.busy,
@@ -351,6 +350,23 @@ private fun AnnouncementSection() {
         Hint("Each person sees a notice once. Sending again shows it again as a new notice.")
         if (cur.on) {
             PlainButton("Take the notice down", { Store.saveConfig(Store.config.copy(announcement = cur.copy(on = false)), "Notice taken down.") }, Modifier.fillMaxWidth())
+        }
+    }
+    if (Store.notices.isNotEmpty()) {
+        Panel {
+            SectionTitle("Sent before")
+            Store.notices.forEach { n ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(n.title.ifBlank { "Untitled" }, color = TextMain, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        if (n.message.isNotBlank()) Text(n.message, color = TextDim, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(onClick = {
+                        title = n.title; message = n.message; image = n.image; button = n.buttonText; link = n.buttonUrl; notify = n.notify
+                        Store.message = "Filled in. Check it, then send."
+                    }) { Text("Use again", color = Gold) }
+                }
+            }
         }
     }
 }
@@ -373,6 +389,10 @@ private fun WebsiteSection(c: AppConfig, set: (AppConfig) -> Unit) {
 private fun AccountSection() {
     var askOut by remember { mutableStateOf(false) }
     Panel {
+        SectionTitle("Look")
+        ThemePicker()
+    }
+    Panel {
         SectionTitle("Connected to")
         Text("Project: ${Store.api.projectId}", color = TextMain)
         Text("Signed in as ${Store.api.email}", color = TextDim)
@@ -380,7 +400,7 @@ private fun AccountSection() {
     PlainButton("Reload everything", { Store.reload(); Store.message = "Reloading..." }, Modifier.fillMaxWidth())
     PlainButton("How it works", { Store.open(Page.Help) }, Modifier.fillMaxWidth())
     PlainButton("Sign out", { askOut = true }, Modifier.fillMaxWidth(), color = Danger)
-    Hint("Reelune Studio 1.0")
+    Hint("Reelune Studio $STUDIO_VERSION")
     if (askOut) Confirm("Sign out?", "You'll need your password to come back in.", "Sign out", { Store.signOut() }) { askOut = false }
 }
 

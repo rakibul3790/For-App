@@ -59,9 +59,11 @@ object Fs {
             else -> JsonObject(mapOf("doubleValue" to JsonPrimitive(e.doubleOrNull ?: 0.0)))
         }
         is JsonArray -> JsonObject(mapOf("arrayValue" to JsonObject(mapOf("values" to JsonArray(e.map { toValue(it) })))))
-        is JsonObject -> JsonObject(mapOf("mapValue" to JsonObject(mapOf("fields" to toFields(e)))))
+        // Inside a document every key is kept, "id" included (nav tabs and announcements need it).
+        is JsonObject -> JsonObject(mapOf("mapValue" to JsonObject(mapOf("fields" to JsonObject(e.mapValues { toValue(it.value) })))))
     }
 
+    /** A whole document: its own "id" is the document's name, so it isn't stored twice. */
     fun toFields(o: JsonObject): JsonObject = JsonObject(o.filterKeys { it != "id" }.mapValues { toValue(it.value) })
 }
 

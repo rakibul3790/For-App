@@ -2,6 +2,7 @@
 
 package com.rakib.reelunestudio
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,10 +46,12 @@ private fun FormPage(
     canSave: Boolean = true,
     onSave: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    extra: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         TopBar(title, onBack = { Store.back() }) {
+            extra()
             TextButton(onClick = onSave, enabled = canSave && !Store.busy) {
                 Text(if (Store.busy) "Saving..." else "Save", color = if (canSave) Gold else TextDim, fontWeight = FontWeight.Bold)
             }
@@ -59,6 +64,7 @@ private fun FormPage(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             content()
+            GoldButton(if (Store.busy) "Saving..." else "Save", onSave, Modifier.fillMaxWidth(), enabled = canSave && !Store.busy)
             if (onDelete != null) {
                 PlainButton("Delete", onDelete, Modifier.fillMaxWidth(), color = Danger)
             }
@@ -112,6 +118,8 @@ fun TitleEditor(id: String?) {
         )
     }
     var askDelete by remember { mutableStateOf(false) }
+    var pasting by remember { mutableStateOf(false) }
+    var pasted by remember { mutableStateOf("") }
 
     val hasVideo = t.video.isNotBlank() || eps.any { it.video.isNotBlank() }
     val canSave = t.title.isNotBlank() && hasVideo
@@ -142,7 +150,15 @@ fun TitleEditor(id: String?) {
         canSave = canSave,
         onSave = ::save,
         onDelete = if (id != null) ({ askDelete = true }) else null,
+        extra = {
+            if (id != null) {
+                IconButton(onClick = { Store.duplicateTitle(old) }, enabled = !Store.busy) {
+                    Icon(StudioIcons.Copy, contentDescription = "Make a copy", tint = TextMain)
+                }
+            }
+        },
     ) {
+        TitlePreview(t, year, minutes, eps.size)
         Panel {
             SectionTitle("About")
             Field("Title", t.title, { t = t.copy(title = it) })
@@ -176,6 +192,12 @@ fun TitleEditor(id: String?) {
             SectionTitle("Video")
             Field("Video link", t.video, { t = t.copy(video = it) }, placeholder = "https://.../movie.mp4")
             LinkCheck(t.video, video = true)
+            val guess = if (t.title.isBlank() && looksLikeLink(t.video)) nameFromLink(t.video) else ""
+            if (guess.isNotBlank()) {
+                TextButton(onClick = { t = t.copy(title = guess) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Use \"$guess\" as the title", color = Gold)
+                }
+            }
             Hint("Use a direct link to an MP4, WebM or M3U8 file. For a series you can leave this empty and add episodes below.")
             Field("Subtitle link (optional)", t.subtitle, { t = t.copy(subtitle = it) }, placeholder = "https://.../subs.vtt")
             if (t.subtitle.isNotBlank()) Field("Subtitle language code", t.subtitleLang, { t = t.copy(subtitleLang = it.trim().take(5)) }, placeholder = "en")
@@ -211,7 +233,10 @@ fun TitleEditor(id: String?) {
                     if (i < eps.lastIndex) Spacer(Modifier.size(4.dp))
                 }
             }
-            PlainButton("Add an episode", { eps = eps + EpDraft() }, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlainButton("Add one", { eps = eps + EpDraft() }, Modifier.weight(1f))
+                PlainButton("Paste many links", { pasting = true }, Modifier.weight(1f))
+            }
         }
 
         Panel {
@@ -245,7 +270,64 @@ fun TitleEditor(id: String?) {
     }
 
     if (askDelete && id != null) {
-        Confirm("Delete \"${t.title}\"?", "It disappears from everyone's app. This can't be undone.", "Delete", { Store.deleteTitle(id) }) { askDelete = false }
+        Confirm("Delete \"${t.title}\"?", "It disappears from everyone's app. You can undo right after.", "Delete", { Store.deleteTitle(id) }) { askDelete = false }
+    }
+    if (pasting) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pasting = false },
+            containerColor = Card,
+            title = { Text("Paste episode links", color = TextMain) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Hint("One episode per line. Just the link, or a name, a | and the link:  Pilot | https://.../ep1.mp4")
+                    Field("Links", pasted, { pasted = it }, singleLine = false, minLines = 5)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val added = pasted.lines().map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { line ->
+                        val name = if ('|' in line) line.substringBefore('|').trim() else ""
+                        val link = if ('|' in line) line.substringAfter('|').trim() else line
+                        if (looksLikeLink(link)) EpDraft(title = name, video = link) else null
+                    }
+                    eps = eps + added
+                    Store.message = if (added.isEmpty()) "No links found in that text." else "Added ${added.size} episodes. Save to keep them."
+                    pasted = ""
+                    pasting = false
+                }) { Text("Add them", color = Gold, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { pasting = false }) { Text("Cancel", color = TextMain) } },
+        )
+    }
+}
+
+/** How the title looks, while editing. */
+@Composable
+private fun TitlePreview(t: Title, year: String, minutes: String, episodes: Int) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+            .background(Card)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Thumb(t.poster.ifBlank { t.banner }, Modifier.width(78.dp), ratio = 2f / 3f, corner = 12)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(t.title.ifBlank { "Untitled" }, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 2)
+            val type = titleTypes.firstOrNull { it.first == t.type }?.second ?: t.type
+            Text(
+                listOfNotNull(type, year.ifBlank { null }, if (episodes > 0) "$episodes episodes" else minutes.ifBlank { null }?.let { "$it min" }).joinToString(" · "),
+                color = TextDim,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Tag(if (t.visible) "Showing" else "Hidden", if (t.visible) Good else Danger)
+                if (t.featured) Tag("Featured", Gold)
+                if (t.kids) Tag("Kids", Good)
+            }
+        }
     }
 }
 

@@ -42,4 +42,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete reelune-studio-latest --yes --cleanup-tag || true
-          gh release create reelune-studio-latest reelune-studio.apk --target "$GITHUB_SHA" --title "Reelune Studio 1.0 (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. The admin app for Reelune. Install reelune-studio.apk and sign in with your Firebase project and admin account."
+          gh release create reelune-studio-latest reelune-studio.apk --target "$GITHUB_SHA" --title "Reelune Studio 1.1 (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. The admin app for Reelune. Install reelune-studio.apk and sign in with your Firebase project and admin account."
