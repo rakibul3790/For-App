@@ -167,6 +167,7 @@ fun SettingsScreen(nav: Nav) {
                 .padding(horizontal = 16.dp),
         ) {
             // ---------- TMDB key ----------
+            if (com.rakib.reelix.data.Remote.features.tmdb) {
             GroupTitle("TMDB API key")
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -261,6 +262,8 @@ fun SettingsScreen(nav: Nav) {
                     Spacer(Modifier.width(6.dp))
                     Text("Your key is stored only on this phone.", color = TextDim, style = MaterialTheme.typography.labelSmall)
                 }
+            }
+
             }
 
             // ---------- profile ----------

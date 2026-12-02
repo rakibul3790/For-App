@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -99,19 +100,52 @@ object Routes {
     const val WATCH = "watch"
     const val PHONE_VIDEOS = "phone_videos"
     fun freeList(kind: FreeKind) = "free/${kind.name}"
+    fun category(id: String) = "cat/$id"
+    const val CATEGORY = "cat/{id}"
     fun details(type: String, id: Int) = "details/$type/$id"
 }
 
 /** A bottom tab: its outline icon, and the filled icon shown when it is open. */
 private data class Tab(val route: String, val label: String, val icon: Int, val iconOn: Int)
 
-private val tabs = listOf(
-    Tab(Routes.HOME, "Home", R.drawable.nav_home, R.drawable.nav_home_fill),
-    Tab(Routes.SHORTS, "Shorts", R.drawable.nav_shorts, R.drawable.nav_shorts_fill),
-    Tab(Routes.EXPLORE, "Explore", R.drawable.nav_explore, R.drawable.nav_explore_fill),
-    Tab(Routes.DOWNLOADS, "Library", R.drawable.nav_library, R.drawable.nav_library_fill),
-    Tab(Routes.ME, "Me", R.drawable.nav_me, R.drawable.nav_me_fill),
+private val builtInTabs = linkedMapOf(
+    "home" to Tab(Routes.HOME, "Home", R.drawable.nav_home, R.drawable.nav_home_fill),
+    "shorts" to Tab(Routes.SHORTS, "Shorts", R.drawable.nav_shorts, R.drawable.nav_shorts_fill),
+    "explore" to Tab(Routes.EXPLORE, "Explore", R.drawable.nav_explore, R.drawable.nav_explore_fill),
+    "library" to Tab(Routes.DOWNLOADS, "Library", R.drawable.nav_library, R.drawable.nav_library_fill),
+    "me" to Tab(Routes.ME, "Me", R.drawable.nav_me, R.drawable.nav_me_fill),
 )
+
+/** Icons Studio can pick for a category tab: outline and filled. */
+private val catIcons = mapOf(
+    "grid" to (R.drawable.ic_grid to R.drawable.ic_grid),
+    "tv" to (R.drawable.ic_tv to R.drawable.ic_tv),
+    "play" to (R.drawable.ic_play to R.drawable.ic_play),
+    "folder" to (R.drawable.ic_folder to R.drawable.ic_folder),
+    "explore" to (R.drawable.nav_explore to R.drawable.nav_explore_fill),
+    "shorts" to (R.drawable.nav_shorts to R.drawable.nav_shorts_fill),
+    "library" to (R.drawable.nav_library to R.drawable.nav_library_fill),
+    "music" to (R.drawable.ic_headphones to R.drawable.ic_headphones),
+    "star" to (R.drawable.ic_stats to R.drawable.ic_stats),
+)
+
+/** The bottom tabs, in the order and with the names set in Reelune Studio. Home is always there. */
+private fun currentTabs(): List<Tab> {
+    val set = com.rakib.reelix.data.Remote.config.nav
+    if (set.isEmpty()) return builtInTabs.values.toList()
+    val list = set.filter { it.visible }.mapNotNull { r ->
+        if (r.id.startsWith("cat:")) {
+            val id = r.id.removePrefix("cat:")
+            val c = com.rakib.reelix.data.Remote.category(id) ?: return@mapNotNull null
+            val (icon, iconOn) = catIcons[r.icon] ?: catIcons.getValue("grid")
+            Tab(Routes.category(id), r.label.ifBlank { c.name }, icon, iconOn)
+        } else {
+            builtInTabs[r.id]?.let { t -> t.copy(label = r.label.ifBlank { t.label }) }
+        }
+    }.distinctBy { it.route }
+    val withHome = if (list.none { it.route == Routes.HOME }) listOf(builtInTabs.getValue("home")) + list else list
+    return withHome.take(6)
+}
 
 /**
  * A floating, fully rounded tab bar. Closed tabs show only an outline icon; the open tab
@@ -221,6 +255,7 @@ class Nav(private val nav: NavHostController) {
     fun shorts() = tab(Routes.SHORTS)
     fun phoneVideos() = nav.navigate(Routes.PHONE_VIDEOS)
     fun freeList(kind: FreeKind) = nav.navigate(Routes.freeList(kind))
+    fun category(id: String) = nav.navigate(Routes.category(id))
     fun watch() {
         if (nav.currentDestination?.route == Routes.WATCH) return // the watch page loads the new video itself
         nav.navigate(Routes.WATCH) {
@@ -243,12 +278,18 @@ fun AppNav() {
     val controller = rememberNavController()
     val nav = Nav(controller)
     val entry by controller.currentBackStackEntryAsState()
-    val route = entry?.destination?.route
+    val pattern = entry?.destination?.route
+    // A category page counts as its own tab, so its address includes the category.
+    val route = if (pattern == Routes.CATEGORY) Routes.category(entry?.arguments?.getString("id").orEmpty()) else pattern
     val profile by SL.prefs.activeProfile.collectAsStateWithLifecycle(null)
     LaunchedEffect(profile?.kids) { KidsMode.on = profile?.kids == true }
     val kids = KidsMode.on
     // Kids profiles get no TMDB browsing tab.
+    val tabs = currentTabs()
     val shownTabs = if (kids) tabs.filter { it.route != Routes.EXPLORE } else tabs
+    // A tab Studio just hid: go back Home instead of staying on a page with no bar.
+    val hiddenTab = builtInTabs.values.map { it.route }.filter { r -> shownTabs.none { it.route == r } }
+    LaunchedEffect(route, shownTabs.size) { if (route != null && route in hiddenTab && route != Routes.HOME) nav.tab(Routes.HOME) }
     LaunchedEffect(kids, route) { if (kids && route == Routes.EXPLORE) nav.tab(Routes.HOME) }
     val showBar = shownTabs.any { it.route == route }
 
@@ -265,6 +306,13 @@ fun AppNav() {
         }
     }
 
+    if (com.rakib.reelix.data.Remote.enabled && com.rakib.reelix.data.Remote.config.maintenance.on) {
+        val m = com.rakib.reelix.data.Remote.config.maintenance
+        com.rakib.reelix.ui.online.MaintenanceScreen(m.title, m.message)
+        return
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Bg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -294,6 +342,13 @@ fun AppNav() {
                 "free/{kind}",
                 arguments = listOf(navArgument("kind") { type = NavType.StringType }),
             ) { e -> FreeListScreen(nav, e.arguments?.getString("kind").orEmpty()) }
+            composable(
+                Routes.CATEGORY,
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) { e ->
+                val id = e.arguments?.getString("id").orEmpty()
+                com.rakib.reelix.ui.online.CategoryScreen(nav, id, asTab = shownTabs.any { it.route == Routes.category(id) })
+            }
             composable(Routes.ME) { MeScreen(nav) }
             composable(Routes.SEARCH) { SearchScreen(nav) }
             composable(Routes.SETTINGS) { SettingsScreen(nav) }
@@ -329,5 +384,7 @@ fun AppNav() {
             }
         }
         }
+    }
+    com.rakib.reelix.ui.online.BackendOverlays()
     }
 }

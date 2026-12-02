@@ -78,7 +78,10 @@ import com.rakib.reelix.R
 import com.rakib.reelix.SL
 import com.rakib.reelix.data.KidsMode
 import com.rakib.reelix.ui.free.freeHeroItem
-import com.rakib.reelix.ui.free.freeTabs
+import com.rakib.reelix.ui.free.currentFreeTabs
+import com.rakib.reelix.data.Remote
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.combine
 import com.rakib.reelix.ui.free.freeRowItems
 import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.BrandBrush
@@ -145,7 +148,8 @@ class HomeViewModel : ViewModel() {
 
     init {
         viewModelScope.launch {
-            SL.prefs.apiKey.collect { key ->
+            // Studio can turn the TMDB part off for everyone.
+            combine(SL.prefs.apiKey, snapshotFlow { Remote.features.tmdb }) { k, allowed -> if (allowed) k else "" }.collect { key ->
                 if (lastKey != null && lastKey != key) data.clear()
                 lastKey = key
                 val had = hasKey
@@ -213,13 +217,16 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
     LaunchedEffect(kids) { if (kids && vm.selected != 0) vm.select(0) }
     // TMDB settings live only in Settings. Without a key, Home shows the free catalog in categories.
     val onFree = kids || !vm.hasKey || vm.selected == 0
-    val freeKind = if (!kids && !vm.hasKey) freeTabs.getOrNull(vm.selected)?.kind else null
+    val freeTabList = currentFreeTabs()
+    val freeTab = if (!kids && !vm.hasKey) freeTabList.getOrNull(vm.selected) else null
+    // Studio removed the open tab: go back to the first one.
+    LaunchedEffect(freeTabList.size) { if (!vm.hasKey && vm.selected >= freeTabList.size) vm.select(0) }
     val tab = if (onFree) null else Feeds.tabs.getOrNull(vm.selected - 1)
     val tabData = if (onFree) null else vm.data[vm.selected]
     val tabTitles = when {
         kids -> listOf("For Kids")
         vm.hasKey -> listOf("Free") + Feeds.tabs.map { it.title }
-        else -> freeTabs.map { it.title }
+        else -> freeTabList.map { it.title }
     }
 
     val solidTop by remember {
@@ -254,7 +261,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
             contentPadding = PaddingValues(bottom = 28.dp + LocalNavBarSpace.current),
         ) {
             if (onFree) {
-                freeHeroItem(freeKind)
+                freeHeroItem(freeTab)
             } else item(key = "hero-${vm.selected}") {
                 Hero(
                     items = tabData?.hero.orEmpty(),
@@ -271,7 +278,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
                 )
             }
 
-            if (onFree) freeRowItems(nav, freeKind, history)
+            if (onFree) freeRowItems(nav, freeTab, history)
 
             val genres = tabData?.genres.orEmpty()
             val genreType = tab?.genreType
@@ -305,8 +312,12 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
 
             item(key = "footer") {
                 Text(
-                    if (onFree) "Free titles are public domain or Creative Commons and stream from Wikimedia Commons."
-                    else "Movie and show data from TMDB. Reelune is not endorsed or certified by TMDB.",
+                    when {
+                        !onFree -> "Movie and show data from TMDB. Reelune is not endorsed or certified by TMDB."
+                        Remote.config.footer.isNotBlank() -> Remote.config.footer
+                        Remote.config.builtInCatalog -> "Free titles are public domain or Creative Commons and stream from Wikimedia Commons."
+                        else -> ""
+                    },
                     color = TextDim.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp),
@@ -340,7 +351,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
             ) {
                 Logo(barText)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = nav::search) { Icon(Icons.Filled.Search, "Search", tint = barText) }
+                if (Remote.features.search) IconButton(onClick = nav::search) { Icon(Icons.Filled.Search, "Search", tint = barText) }
                 IconButton(onClick = nav::settings) { Icon(Icons.Filled.Settings, "Settings", tint = barText) }
             }
             Row(
@@ -385,7 +396,7 @@ fun Logo(textColor: Color = TextMain) {
         Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(30.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            "REELUNE",
+            Remote.config.appTitle.ifBlank { "REELUNE" },
             style = TextStyle(color = textColor, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp),
         )
     }

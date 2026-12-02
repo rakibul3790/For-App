@@ -19,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.rakib.reelix.data.PlayerLook
+import com.rakib.reelix.data.Remote
+import com.rakib.reelix.ui.online.BackendWorker
 
 /** App-wide objects. */
 object SL {
@@ -41,6 +43,7 @@ object SL {
 
     fun init(app: Application) {
         WatchController.loadUserAgent(app)
+        Remote.init(app)
         FreeCatalog.init(app)
         prefs = Prefs(app)
         api = TmdbApi { prefs.apiKey.first() }
@@ -51,6 +54,13 @@ object SL {
         appScope.launch { prefs.wifiOnly.collect { PlayerLook.wifiOnly = it } }
         // New free titles from the latest build, without installing a new APK.
         appScope.launch(Dispatchers.IO) { FreeCatalog.refresh(app, http) }
+        // Titles, categories, look and announcements from Reelune Studio.
+        refreshBackend(app)
+        BackendWorker.schedule(app)
+    }
+
+    fun refreshBackend(context: android.content.Context) {
+        appScope.launch(Dispatchers.IO) { Remote.refresh(context.applicationContext, http) }
     }
 }
 

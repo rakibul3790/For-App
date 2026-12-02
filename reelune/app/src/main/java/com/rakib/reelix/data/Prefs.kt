@@ -226,7 +226,9 @@ class Prefs(private val context: Context) {
     suspend fun setKidsPin(pin: String) = context.store.edit { it[K.kidsGate] = pin.filter(Char::isDigit).take(4) }
 
     // ----- light or dark look -----
-    val themeMode: Flow<String> = data.map { it[K.theme] ?: "dark" }.distinctUntilChanged()
+    val themeMode: Flow<String> = data.map { it[K.theme] ?: Remote.config.defaultTheme.ifBlank { "dark" } }.distinctUntilChanged()
+    /** The look the person picked, or null if they never picked one (then Studio's default is used). */
+    val themeModeSet: Flow<String?> = data.map { it[K.theme] }.distinctUntilChanged()
     suspend fun setThemeMode(mode: String) = context.store.edit { it[K.theme] = mode }
 
     // ----- subtitle look: size 0..3, color 0 white / 1 yellow / 2 cyan, box behind the text -----

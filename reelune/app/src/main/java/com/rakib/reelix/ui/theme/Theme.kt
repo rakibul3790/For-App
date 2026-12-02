@@ -16,6 +16,8 @@ import android.app.Activity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -54,6 +56,18 @@ val LightPalette = Palette(
 /** The look in use. Screens read the colors below, so a switch repaints the whole app. */
 object AppLook {
     var palette by mutableStateOf(DarkPalette)
+    /** The brand color. Reelune Studio can change it; gold until it does. */
+    var accent by mutableStateOf(DefaultAccent)
+}
+
+val DefaultAccent = Color(0xFFF2B33D)
+
+/** "#RRGGBB" from Studio, or null if it isn't a color. */
+fun parseHex(hex: String?): Color? {
+    val h = hex?.trim()?.removePrefix("#") ?: return null
+    if (h.length != 6 && h.length != 8) return null
+    val v = h.toLongOrNull(16) ?: return null
+    return if (h.length == 6) Color(0xFF000000 or v) else Color(v)
 }
 
 val Bg: Color get() = AppLook.palette.bg
@@ -65,22 +79,36 @@ val TextDim: Color get() = AppLook.palette.textDim
 /** Text on the big banner, which fades into the page color. */
 val OnHero: Color get() = if (AppLook.palette.light) AppLook.palette.textMain else Color.White
 /** The one brand color: a warm cinema gold. Everything uses it flat, with no color blends. */
-val Accent = Color(0xFFF2B33D)
-/** Text and icons placed on top of the gold (dark, so they read well). */
-val OnAccent = Color(0xFF1C1505)
+val Accent: Color get() = AppLook.accent
+/** Text and icons placed on top of the brand color: dark on light colors, white on dark ones. */
+val OnAccent: Color get() = if (AppLook.accent.luminance() > 0.45f) Color(0xFF1C1505) else Color.White
 /** Kept for older code: the same color, so nothing turns into a blend. */
-val Accent2 = Accent
+val Accent2: Color get() = Accent
 
 // Star ratings and success marks.
-val Gold = Accent
+val Gold: Color get() = Accent
 val Good = Color(0xFF2FB874)
 /** Accent for text and icons on a light tint (deeper in light mode so it reads well on white). */
-val AccentInk: Color get() = if (AppLook.palette.light) Color(0xFF8A5A00) else Color(0xFFF5C25E)
+val AccentInk: Color
+    get() = if (AppLook.accent == DefaultAccent) {
+        if (AppLook.palette.light) Color(0xFF8A5A00) else Color(0xFFF5C25E)
+    } else if (AppLook.palette.light) {
+        lerp(AppLook.accent, Color.Black, 0.45f)
+    } else {
+        lerp(AppLook.accent, Color.White, 0.15f)
+    }
 /** A soft fill of the accent, for selected chips and the nav bar's selected tab. */
-val AccentSoft: Color get() = if (AppLook.palette.light) Color(0xFFFBEFD6) else Color(0xFF33291A)
+val AccentSoft: Color
+    get() = if (AppLook.accent == DefaultAccent) {
+        if (AppLook.palette.light) Color(0xFFFBEFD6) else Color(0xFF33291A)
+    } else if (AppLook.palette.light) {
+        lerp(AppLook.accent, Color.White, 0.82f)
+    } else {
+        lerp(AppLook.accent, Color(0xFF07080E), 0.78f)
+    }
 
 /** The brand fill. A flat color (no gradient), so buttons look clean. */
-val BrandBrush: Brush = SolidColor(Accent)
+val BrandBrush: Brush get() = SolidColor(Accent)
 
 private fun schemeFor(p: Palette) = if (p.light) {
     lightColorScheme(
@@ -163,5 +191,7 @@ fun ReeluneTheme(mode: String = "dark", content: @Composable () -> Unit) {
             bars.isAppearanceLightNavigationBars = palette.light
         }
     }
+    val accent = parseHex(com.rakib.reelix.data.Remote.config.accent) ?: DefaultAccent
+    if (AppLook.accent != accent) AppLook.accent = accent
     MaterialTheme(colorScheme = schemeFor(palette), typography = type, content = content)
 }

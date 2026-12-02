@@ -47,8 +47,11 @@ data class FreeEpisode(
     val license: String = "",
     val thumb: String? = null,
     val sources: List<FreeSource> = emptyList(),
+    /** A direct video link added in Reelune Studio (instead of a Commons file). */
+    val link: String = "",
+    val thumbUrl: String? = null,
 ) {
-    val image: String get() = thumb?.let(::asset) ?: Commons.thumb(file)
+    val image: String get() = thumbUrl ?: thumb?.let(::asset) ?: if (file.isBlank()) "" else Commons.thumb(file)
 }
 
 @Serializable
@@ -72,12 +75,21 @@ data class FreeTitle(
     val thumb: String? = null,
     val wide: String? = null,
     val sources: List<FreeSource> = emptyList(),
+    // ---- Titles added by link in Reelune Studio ----
+    val link: String = "",
+    val thumbUrl: String? = null,
+    val wideUrl: String? = null,
+    val cats: List<String> = emptyList(),
+    val subUrl: String? = null,
+    val subLang: String = "en",
+    val rating: Double = 0.0,
+    val online: Boolean = false,
 ) {
     val isSeries: Boolean get() = episodes.isNotEmpty()
 
     /** Pictures ship inside the app, so they show at once, even offline. */
-    val image: String get() = thumb?.let(::asset) ?: Commons.thumb(file)
-    val wideImage: String get() = wide?.let(::asset) ?: thumb?.let(::asset) ?: Commons.thumb(file, 960)
+    val image: String get() = thumbUrl ?: thumb?.let(::asset) ?: if (file.isBlank()) (wideUrl ?: "") else Commons.thumb(file)
+    val wideImage: String get() = wideUrl ?: wide?.let(::asset) ?: thumbUrl ?: thumb?.let(::asset) ?: if (file.isBlank()) "" else Commons.thumb(file, 960)
     val meta: String
         get() = listOfNotNull(
             year.takeIf { it > 0 }?.toString(),
@@ -86,10 +98,15 @@ data class FreeTitle(
         ).joinToString(" • ")
 
     fun fileFor(episode: Int): String = episodes.getOrNull(episode)?.file ?: file
-    fun imageFor(episode: Int): String = episodes.getOrNull(episode)?.image ?: image
+    fun imageFor(episode: Int): String = episodes.getOrNull(episode)?.image?.takeIf { it.isNotBlank() } ?: image
+
+    /** The direct link of this title or episode, when it was added by link. */
+    fun linkFor(episode: Int): String = episodes.getOrNull(episode)?.link?.takeIf { it.isNotBlank() } ?: link
 
     /** Every copy Commons has of this video, smallest first. */
     fun sourcesFor(episode: Int): List<FreeSource> {
+        val direct = linkFor(episode)
+        if (direct.isNotBlank()) return listOf(FreeSource("Original", 720, direct))
         val ep = episodes.getOrNull(episode)
         val list = if (ep != null) ep.sources else sources
         return list.ifEmpty { Commons.guessSources(fileFor(episode)) }
@@ -161,8 +178,19 @@ object FreeCatalog {
      * Filled from the catalog that ships inside the app (checked against Commons when the app was built),
      * or from a newer copy the app downloaded from the latest build.
      */
-    var titles: List<FreeTitle> by mutableStateOf(emptyList())
+    private var builtin: List<FreeTitle> by mutableStateOf(emptyList())
+
+    /** Titles added by link in Reelune Studio (the online backend). */
+    var onlineTitles: List<FreeTitle> by mutableStateOf(emptyList())
         private set
+
+    /** Everything: Studio titles first, then the built-in free catalog (unless Studio turned it off). */
+    val titles: List<FreeTitle>
+        get() = if (Remote.config.builtInCatalog) onlineTitles + builtin else onlineTitles
+
+    fun setOnline(list: List<FreeTitle>) {
+        onlineTitles = list
+    }
 
     /** Where each build publishes its catalog, so new free titles reach the app without a new APK. */
     private const val REMOTE = "https://github.com/rakibul3790/For-App/releases/download/reelune-latest/catalog.json"
@@ -184,7 +212,7 @@ object FreeCatalog {
     }
 
     fun init(context: Context) {
-        if (titles.isNotEmpty()) return
+        if (builtin.isNotEmpty()) return
         val bundled = try {
             context.assets.open("catalog.json").bufferedReader().use { parse(it.readText()) }
         } catch (e: Exception) {
@@ -198,7 +226,7 @@ object FreeCatalog {
         } catch (e: Exception) {
             emptyList()
         }
-        titles = if (cached.size >= bundled.size && cached.isNotEmpty()) cached else bundled
+        builtin = if (cached.size >= bundled.size && cached.isNotEmpty()) cached else bundled
     }
 
     /** Fetches the newest catalog in the background. New titles show at once; nothing changes if it fails. */
@@ -210,10 +238,10 @@ object FreeCatalog {
                 val text = r.body?.string() ?: return
                 if (text.length > 5_000_000) return
                 val list = parse(text)
-                if (list.size < 5 || list.size < titles.size) return
+                if (list.size < 5 || list.size < builtin.size) return
                 java.io.File(context.filesDir, CACHE).writeText(text)
                 val fixed = fixThumbs(context, list)
-                if (fixed.map { it.id } != titles.map { it.id }) titles = fixed
+                if (fixed.map { it.id } != builtin.map { it.id }) builtin = fixed
             }
         } catch (e: Exception) {
             // Offline or the release has no catalog yet: keep what we have.
@@ -250,7 +278,12 @@ object FreeCatalog {
     }
 
     /** Address used as the history key and for "Continue watching". */
-    fun keyFor(title: FreeTitle, episode: Int): String = Commons.original(title.fileFor(episode))
+    fun keyFor(title: FreeTitle, episode: Int): String =
+        title.linkFor(episode).takeIf { it.isNotBlank() } ?: Commons.original(title.fileFor(episode))
+
+    /** The web page to share for a title: its Commons page, or its own link. */
+    fun shareLink(title: FreeTitle, episode: Int): String =
+        title.linkFor(episode).takeIf { it.isNotBlank() } ?: Commons.page(title.fileFor(episode))
 }
 
 /** On while a Kids profile is in use. Screens hide everything that isn't kid-friendly. */

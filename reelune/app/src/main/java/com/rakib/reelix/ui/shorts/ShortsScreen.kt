@@ -198,7 +198,7 @@ fun ShortsScreen() {
                                 }
                             },
                             onDoubleTap = {
-                                scope.launch { if (Commons.original(t.file) !in liked) SL.prefs.toggleLike(Commons.original(t.file)) }
+                                scope.launch { if (com.rakib.reelix.data.FreeCatalog.keyFor(t, 0) !in liked) SL.prefs.toggleLike(com.rakib.reelix.data.FreeCatalog.keyFor(t, 0)) }
                             },
                         )
                     },
@@ -263,7 +263,7 @@ fun ShortsScreen() {
                 }
 
                 // right side actions
-                val key = Commons.original(t.file)
+                val key = com.rakib.reelix.data.FreeCatalog.keyFor(t, 0)
                 val isLiked = key in liked
                 Column(
                     Modifier
@@ -277,7 +277,7 @@ fun ShortsScreen() {
                     }
                     SideAction(painterResource(R.drawable.ic_comment), "Comments", false) { Playback.playFree(t) }
                     SideAction(rememberVectorPainter(Icons.Filled.Share), "Share", false) {
-                        context.shareText("Watch \"${t.title}\" free: ${Commons.page(t.file)}")
+                        context.shareText("Watch \"${t.title}\" free: ${com.rakib.reelix.data.FreeCatalog.shareLink(t, 0)}")
                     }
                     SideAction(painterResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume), if (muted) "Muted" else "Sound", muted) {
                         muted = !muted

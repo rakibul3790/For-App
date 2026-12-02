@@ -100,6 +100,7 @@ import com.rakib.reelix.R
 import com.rakib.reelix.SL
 import com.rakib.reelix.data.PlayerLook
 import com.rakib.reelix.data.Comment
+import com.rakib.reelix.data.Remote
 import com.rakib.reelix.data.Commons
 import com.rakib.reelix.data.CommonsInfo
 import com.rakib.reelix.ui.free.lengthLabel
@@ -281,7 +282,7 @@ fun WatchScreen(nav: Nav) {
             onSettings = { qualityOnly = false; showSettings = true },
             onQuality = { qualityOnly = true; showSettings = true },
             topActions = {
-                if (cast.available) {
+                if (cast.available && Remote.features.cast) {
                     IconButton(onClick = { showCast = true }) {
                         Icon(painterResource(R.drawable.ic_cast), "Cast to TV", tint = if (cast.connectedTo != null) Accent else Color.White)
                     }
@@ -407,7 +408,7 @@ private fun WatchDetails(
     val ep = free?.episodes?.getOrNull(episode)
     val isLike = request.uri in liked
 
-    LaunchedEffect(file) { info = if (file != null) CommonsInfo.load(file) else null }
+    LaunchedEffect(file) { info = if (file != null && file.isNotBlank()) CommonsInfo.load(file) else null }
 
     // re-read when tracks change, so the audio and subtitle line stays true
     val audioLabel = remember(controller.tracksVersion) {
@@ -514,26 +515,26 @@ private fun WatchDetails(
                     ActionPill(painterResource(R.drawable.ic_audio), "Audio & subtitles") { onOpenSettings() }
                 }
                 if (free != null && file != null) {
-                    item {
+                    if (Remote.features.share) item {
                         ActionPill(rememberVectorPainter(Icons.Filled.Share), "Share") {
-                            context.shareText("Watch \"${request.title}\" free: ${Commons.page(file)}")
+                            context.shareText("Watch \"${request.title}\" free: ${com.rakib.reelix.data.FreeCatalog.shareLink(free, episode)}")
                         }
                     }
-                    item {
+                    if (Remote.features.downloads) item {
                         ActionPill(painterResource(R.drawable.ic_download), "Download") {
                             queueDownload(context, downloadUrl(free, episode), if (ep != null) "${request.title} - ${ep.title}" else request.title)
                         }
                     }
-                    if (free.episodes.size > 1) {
+                    if (free.episodes.size > 1 && Remote.features.downloads) {
                         item {
                             ActionPill(painterResource(R.drawable.ic_download), "Download all ${free.episodes.size}") { seasonAsk = true }
                         }
                     }
                 } else if (request.uri.startsWith("http")) {
-                    item {
+                    if (Remote.features.share) item {
                         ActionPill(rememberVectorPainter(Icons.Filled.Share), "Share link") { context.shareText(request.uri) }
                     }
-                    item {
+                    if (Remote.features.downloads) item {
                         ActionPill(painterResource(R.drawable.ic_download), "Download") {
                             queueDownload(context, request.uri, request.title)
                         }
@@ -688,6 +689,7 @@ private fun WatchDetails(
         }
 
         // ---------- comments ----------
+        if (Remote.features.comments) {
         item(key = "c-head") { SectionTitle("Comments", "${comments.size}") }
         item(key = "c-input") {
             Column(Modifier.padding(horizontal = 16.dp)) {
@@ -748,6 +750,8 @@ private fun WatchDetails(
                     Icon(Icons.Filled.Close, "Delete comment", tint = TextDim, modifier = Modifier.size(16.dp))
                 }
             }
+        }
+
         }
 
         // ---------- more to watch ----------
@@ -827,7 +831,7 @@ private fun EpisodeChip(number: Int, playing: Boolean, onClick: () -> Unit) {
 private fun downloadUrl(free: com.rakib.reelix.data.FreeTitle, episode: Int): String {
     val all = free.sourcesFor(episode).filter { it.label != "Original" }
     val pick = all.firstOrNull { it.height == 480 } ?: all.filter { it.height < 480 }.maxByOrNull { it.height } ?: all.firstOrNull()
-    return pick?.url ?: Commons.transcode(free.fileFor(episode), 480)
+    return pick?.url ?: free.linkFor(episode).takeIf { it.isNotBlank() } ?: Commons.transcode(free.fileFor(episode), 480)
 }
 
 /** Asks before saving every episode, with a Wi-Fi only choice. */
@@ -1115,7 +1119,7 @@ private fun PlayerSettingsBody(
             SheetRow(painterResource(R.drawable.ic_speed), "Playback speed", speedLabel(controller.speed)) { page = SettingsPage.Speed }
             SheetRow(painterResource(R.drawable.ic_aspect), "Video size", resizeLabels[resizeMode]) { page = SettingsPage.Size }
             SheetRow(painterResource(R.drawable.ic_sleep), "Sleep timer", controller.sleepLabel() ?: "Off") { page = SettingsPage.Sleep }
-            SwitchRow(painterResource(R.drawable.ic_headphones), "Audio only", "Keeps playing with the screen off", PlayerLook.audioOnly) { on ->
+            if (Remote.features.audioOnly) SwitchRow(painterResource(R.drawable.ic_headphones), "Audio only", "Keeps playing with the screen off", PlayerLook.audioOnly) { on ->
                 controller.setAudioOnly(on)
                 if (on) context.toast("Audio only: you can turn the screen off")
             }

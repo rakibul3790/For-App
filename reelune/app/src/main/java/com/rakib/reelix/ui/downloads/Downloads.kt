@@ -278,7 +278,7 @@ fun DownloadsScreen(nav: Nav) {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                QuickTile(painterResource(R.drawable.ic_phone), "Phone", "All videos", Modifier.weight(1f), nav::phoneVideos)
+                if (com.rakib.reelix.data.Remote.features.phoneVideos) QuickTile(painterResource(R.drawable.ic_phone), "Phone", "All videos", Modifier.weight(1f), nav::phoneVideos)
                 QuickTile(painterResource(R.drawable.ic_download), "Offline", "${files.size} saved", Modifier.weight(1f)) { tab = 0 }
                 QuickTile(painterResource(R.drawable.ic_replay), "History", "${history.size} watched", Modifier.weight(1f), nav::history)
             }

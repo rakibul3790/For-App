@@ -59,6 +59,10 @@ import com.rakib.reelix.R
 import com.rakib.reelix.data.FreeCatalog
 import com.rakib.reelix.data.FreeKind
 import com.rakib.reelix.data.FreeTitle
+import com.rakib.reelix.data.Remote
+import com.rakib.reelix.ui.common.openLink
+import com.rakib.reelix.ui.online.StyledCard
+import com.rakib.reelix.ui.online.categoryRow
 import com.rakib.reelix.data.WatchEntry
 import com.rakib.reelix.player.Playback
 import com.rakib.reelix.ui.Nav
@@ -79,7 +83,7 @@ import com.rakib.reelix.ui.theme.TextMain
 import kotlinx.coroutines.delay
 
 /** The free categories shown as tabs on Home. A null kind is "For You", a mix of everything. */
-data class FreeTab(val title: String, val kind: FreeKind?)
+data class FreeTab(val title: String, val kind: FreeKind?, val catId: String? = null)
 
 val freeTabs = listOf(
     FreeTab("For You", null),
@@ -90,12 +94,71 @@ val freeTabs = listOf(
     FreeTab("Docs", FreeKind.Documentary),
 )
 
+/**
+ * The Home tabs: "For You", then the categories Studio marked as tabs, then the built-in kinds
+ * that have something to show (unless Studio turned those off).
+ */
+fun currentFreeTabs(): List<FreeTab> {
+    val cfg = Remote.config
+    val cats = Remote.categories.filter { it.asTab }.map { FreeTab(it.name, null, it.id) }
+    val kinds = if (cfg.builtInTabs) freeTabs.drop(1).filter { t -> t.kind != null && FreeCatalog.of(t.kind).isNotEmpty() } else emptyList()
+    return listOf(freeTabs[0]) + cats + kinds
+}
+
+/** One slide of the big banner: a title, or a banner made in Studio. */
+private data class HeroSlide(
+    val key: String,
+    val image: String,
+    val title: String,
+    val meta: String,
+    val line: String,
+    val playLabel: String,
+    val free: Boolean,
+    val onClick: (android.content.Context) -> Unit,
+)
+
+private fun FreeTitle.slide() = HeroSlide(
+    key = id,
+    image = wideImage,
+    title = title,
+    meta = meta,
+    line = genres.take(3).joinToString("  •  "),
+    playLabel = if (isSeries) "Play episode 1" else "Play",
+    free = !online,
+    onClick = { Playback.playFree(this) },
+)
+
 /** The banner at the top of a free tab. */
-fun LazyListScope.freeHeroItem(kind: FreeKind? = null) {
-    item(key = "free-hero-${kind?.name ?: "all"}") {
-        val list = if (kind == null) FreeCatalog.featured
-        else FreeCatalog.of(kind).sortedByDescending { it.featured }.take(6)
-        FreeHero(list)
+fun LazyListScope.freeHeroItem(tab: FreeTab? = null) {
+    val kind = tab?.kind
+    val cat = tab?.catId
+    item(key = "free-hero-${cat ?: kind?.name ?: "all"}") {
+        val cfg = Remote.config
+        val slides: List<HeroSlide> = when {
+            cat != null -> Remote.titlesIn(cat).sortedByDescending { it.featured }.take(6).map { it.slide() }
+            kind != null -> FreeCatalog.of(kind).sortedByDescending { it.featured }.take(6).map { it.slide() }
+            cfg.heroSource == "off" -> emptyList()
+            cfg.heroSource == "banners" && Remote.banners.isNotEmpty() -> Remote.banners.map { b ->
+                val target = FreeCatalog.byId("o_${b.titleId}")
+                HeroSlide(
+                    key = "banner-${b.id}",
+                    image = b.image,
+                    title = b.title.ifBlank { target?.title.orEmpty() },
+                    meta = target?.meta.orEmpty(),
+                    line = b.subtitle,
+                    playLabel = if (target != null) (if (target.isSeries) "Play episode 1" else "Play") else "Open",
+                    free = false,
+                    onClick = { ctx ->
+                        when {
+                            target != null -> Playback.playFree(target)
+                            b.link.isNotBlank() -> ctx.openLink(b.link)
+                        }
+                    },
+                )
+            }
+            else -> FreeCatalog.featured.map { it.slide() }
+        }
+        if (slides.isNotEmpty()) FreeHero(slides) else Spacer(Modifier.statusBarsPadding().height(110.dp))
     }
 }
 
@@ -125,16 +188,21 @@ private val genreGroups = listOf(
 )
 
 /** The rows of a free tab. */
-fun LazyListScope.freeRowItems(nav: Nav, kind: FreeKind? = null, history: List<WatchEntry> = emptyList()) {
-    if (kind == null) {
+fun LazyListScope.freeRowItems(nav: Nav, tab: FreeTab? = null, history: List<WatchEntry> = emptyList()) {
+    val kind = tab?.kind
+    val catId = tab?.catId
+    val cfg = Remote.config
+    if (kind == null && catId == null) {
         // "Because you watched": more like the free title watched last.
         val last = history.asSequence().mapNotNull { FreeCatalog.byKey(it.key)?.first }.firstOrNull { FreeKind.Short !in it.kinds || it.isSeries }
-        if (last != null) {
+        if (last != null && cfg.features.becauseYouWatched) {
             val more = FreeCatalog.related(last).take(12)
             if (more.size >= 2) freeRow("free-because-${last.id}", "Because you watched ${last.title}", more, null)
         }
+        // Rows for the categories made in Studio, in their order.
+        Remote.categories.filter { it.onHome }.forEach { c -> categoryRow(nav, c) }
         val shorts = FreeCatalog.of(FreeKind.Short)
-        if (shorts.isNotEmpty()) item(key = "free-shorts") {
+        if (shorts.isNotEmpty() && cfg.features.shortsRow) item(key = "free-shorts") {
             Column {
                 SectionHeader("Shorts", onSeeAll = nav::shorts)
                 LazyRow(
@@ -145,34 +213,44 @@ fun LazyListScope.freeRowItems(nav: Nav, kind: FreeKind? = null, history: List<W
                 }
             }
         }
-        listOf(FreeKind.Movie, FreeKind.Series, FreeKind.Anime, FreeKind.Classic, FreeKind.Documentary).forEach { k ->
-            freeRow("free-${k.name}", k.label, FreeCatalog.of(k).sortedByDescending { it.featured }) { nav.freeList(k) }
+        if (cfg.builtInRows) {
+            listOf(FreeKind.Movie, FreeKind.Series, FreeKind.Anime, FreeKind.Classic, FreeKind.Documentary).forEach { k ->
+                freeRow("free-${k.name}", k.label, FreeCatalog.of(k).sortedByDescending { it.featured }) { nav.freeList(k) }
+            }
         }
-        genreGroups.forEach { (name, set) ->
-            val list = FreeCatalog.visible.filter { t -> FreeKind.Short !in t.kinds && t.genres.any { it in set } }
-            if (list.size >= 3) freeRow("free-g-$name", name, list, null)
+        if (cfg.genreRows) {
+            genreGroups.forEach { (name, set) ->
+                val list = FreeCatalog.visible.filter { t -> FreeKind.Short !in t.kinds && t.genres.any { it in set } }
+                if (list.size >= 3) freeRow("free-g-$name", name, list, null)
+            }
         }
     } else {
-        val all = FreeCatalog.of(kind)
-        genreGroups.forEach { (name, set) ->
+        val all = if (catId != null) Remote.titlesIn(catId) else FreeCatalog.of(kind ?: FreeKind.Movie)
+        val label = if (catId != null) tab?.title.orEmpty() else (kind ?: FreeKind.Movie).label
+        val style = catId?.let { Remote.category(it)?.style } ?: "wide"
+        if (cfg.genreRows) genreGroups.forEach { (name, set) ->
             val list = all.filter { t -> t.genres.any { it in set } }
-            if (list.size >= 2 && list.size < all.size) freeRow("free-$kind-g-$name", name, list, null)
+            if (list.size >= 2 && list.size < all.size) freeRow("free-${catId ?: kind}-g-$name", name, list, null)
         }
-        if (all.isNotEmpty()) item(key = "free-$kind-all-head") {
-            SectionHeader("All ${kind.label.lowercase()}", onSeeAll = { nav.freeList(kind) })
+        if (all.isNotEmpty()) item(key = "free-${catId ?: kind}-all-head") {
+            SectionHeader(
+                "All ${label.lowercase()}",
+                onSeeAll = { if (catId != null) nav.category(catId) else nav.freeList(kind ?: FreeKind.Movie) },
+            )
         }
-        items(all.chunked(2), key = { row -> "free-$kind-all-${row.first().id}" }) { row ->
+        val perRow = if (style == "poster") 3 else 2
+        items(all.chunked(perRow), key = { row -> "free-${catId ?: kind}-all-${row.first().id}" }) { row ->
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                row.forEach { t -> Box(Modifier.weight(1f)) { FreeWideCard(t) { Playback.playFree(t) } } }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                row.forEach { t -> Box(Modifier.weight(1f)) { StyledCard(style, t, inRow = false) { Playback.playFree(t) } } }
+                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        if (all.isEmpty()) item(key = "free-$kind-empty") {
+        if (all.isEmpty()) item(key = "free-${catId ?: kind}-empty") {
             Text(
                 "Nothing here for this profile yet.",
                 color = TextDim,
@@ -185,7 +263,8 @@ fun LazyListScope.freeRowItems(nav: Nav, kind: FreeKind? = null, history: List<W
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FreeHero(items: List<FreeTitle>) {
+private fun FreeHero(items: List<HeroSlide>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     if (items.isEmpty()) return
     val pager = rememberPagerState(pageCount = { items.size })
     LaunchedEffect(pager, items.size) {
@@ -204,9 +283,9 @@ private fun FreeHero(items: List<FreeTitle>) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clickable { Playback.playFree(t) },
+                    .clickable { t.onClick(context) },
             ) {
-                AsyncImage(t.wideImage, t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(t.image, t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -228,8 +307,8 @@ private fun FreeHero(items: List<FreeTitle>) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FreePill()
-                        Text(t.meta, color = OnHero.copy(alpha = 0.85f), fontSize = 13.sp)
+                        if (t.free) FreePill()
+                        if (t.meta.isNotBlank()) Text(t.meta, color = OnHero.copy(alpha = 0.85f), fontSize = 13.sp)
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -241,17 +320,17 @@ private fun FreeHero(items: List<FreeTitle>) {
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(t.genres.take(3).joinToString("  •  "), color = OnHero.copy(alpha = 0.8f), fontSize = 13.sp)
+                    if (t.line.isNotBlank()) Text(t.line, color = OnHero.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 2, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(
-                            onClick = { Playback.playFree(t) },
+                            onClick = { t.onClick(context) },
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (t.isSeries) "Play episode 1" else "Play", fontWeight = FontWeight.Bold)
+                            Text(t.playLabel, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

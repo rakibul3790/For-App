@@ -293,7 +293,15 @@ class WatchController(private val context: Context) {
         val attempt = attempts.getOrNull(attemptIndex) ?: return
         val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
         val free = r.free
-        if (!onlineSubsOff && free != null) {
+        if (!onlineSubsOff && free != null && free.subUrl != null) {
+            val su = free.subUrl
+            subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(su))
+                .setMimeType(mimeFor(su))
+                .setLanguage(free.subLang)
+                .setLabel(free.subLang.uppercase())
+                .build()
+        }
+        if (!onlineSubsOff && free != null && free.subUrl == null) {
             val file = free.fileFor(r.episode)
             free.subs.forEach { s ->
                 subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(Commons.subtitle(file, s.lang)))
@@ -314,6 +322,11 @@ class WatchController(private val context: Context) {
         val item = MediaItem.Builder()
             .setUri(attempt.url)
             .setSubtitleConfigurations(subs)
+            .apply {
+                val u = attempt.url.lowercase()
+                if (u.contains(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
+                else if (u.contains(".mpd")) setMimeType(MimeTypes.APPLICATION_MPD)
+            }
             .build()
         player.setMediaItem(item, startAt)
         player.prepare()

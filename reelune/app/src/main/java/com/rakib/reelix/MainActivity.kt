@@ -28,14 +28,21 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        val startMode = runBlocking { SL.prefs.themeMode.first() }
+        val startMode = runBlocking { SL.prefs.themeModeSet.first() }
         setContent {
-            val mode by SL.prefs.themeMode.collectAsState(initial = startMode)
+            val picked by SL.prefs.themeModeSet.collectAsState(initial = startMode)
+            val mode = picked ?: com.rakib.reelix.data.Remote.config.defaultTheme.ifBlank { "dark" }
             ReeluneTheme(mode) {
                 AppNav()
             }
         }
         if (savedInstanceState == null) openFrom(intent)
+    }
+
+    /** Back in the app: pick up anything new from Reelune Studio (at most once a minute). */
+    override fun onStart() {
+        super.onStart()
+        SL.refreshBackend(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
