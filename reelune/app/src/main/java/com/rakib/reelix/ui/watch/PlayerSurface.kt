@@ -84,6 +84,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.rakib.reelix.data.PlayerLook
+import androidx.media3.ui.CaptionStyleCompat
+import android.util.TypedValue
 import com.rakib.reelix.R
 import com.rakib.reelix.player.WatchController
 import com.rakib.reelix.ui.theme.Accent
@@ -219,9 +222,45 @@ fun PlayerSurface(
             update = { view ->
                 if (view.player !== c.player) view.player = c.player
                 view.resizeMode = resizeModeOf(resizeMode)
+                // In audio-only mode the screen may turn off while the sound keeps going.
+                view.keepScreenOn = !PlayerLook.audioOnly
+                // Subtitle look from the player settings: size, color and an optional dark box.
+                view.subtitleView?.apply {
+                    setApplyEmbeddedStyles(false)
+                    setApplyEmbeddedFontSizes(false)
+                    setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, PlayerLook.sizeSp[PlayerLook.subSize.coerceIn(0, 3)])
+                    setStyle(
+                        CaptionStyleCompat(
+                            PlayerLook.colorArgb[PlayerLook.subColor.coerceIn(0, 2)],
+                            if (PlayerLook.subBox) 0xB3000000.toInt() else android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                            if (PlayerLook.subBox) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                            android.graphics.Color.BLACK,
+                            null,
+                        ),
+                    )
+                    setBottomPaddingFraction(0.06f)
+                }
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (PlayerLook.audioOnly) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 24.dp)) {
+                    Icon(painterResource(R.drawable.ic_headphones), null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(40.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text("Audio only", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Sound keeps playing with the screen off",
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
 
         // ---------- touch layer ----------
         Box(

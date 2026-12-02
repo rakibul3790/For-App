@@ -31,7 +31,9 @@ import com.rakib.reelix.data.Commons
 import com.rakib.reelix.data.FreeCatalog
 import com.rakib.reelix.data.FreeTitle
 import com.rakib.reelix.data.Img
+import com.rakib.reelix.data.PlayerLook
 import com.rakib.reelix.data.WatchEntry
+import com.rakib.reelix.ui.widget.ContinueWidget
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -486,10 +488,35 @@ class WatchController(private val context: Context) {
             duration = d,
         )
         SL.appScope.launch { SL.prefs.saveProgress(entry) }
+        ContinueWidget.remember(context, entry, finished)
+    }
+
+    /** Sound only: switch the picture off and keep playing with the screen off. */
+    fun setAudioOnly(on: Boolean) {
+        PlayerLook.audioOnly = on
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, on)
+            .build()
+        player.setWakeMode(if (on) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
+        if (on) {
+            AudioService.onStopPressed = {
+                player.pause()
+                setAudioOnly(false)
+            }
+            AudioService.start(context, request?.title ?: "Reelune")
+        } else {
+            AudioService.onStopPressed = null
+            AudioService.stop(context)
+        }
     }
 
     fun release() {
         saveProgress()
+        if (PlayerLook.audioOnly) {
+            PlayerLook.audioOnly = false
+            AudioService.onStopPressed = null
+            AudioService.stop(context)
+        }
         player.release()
     }
 

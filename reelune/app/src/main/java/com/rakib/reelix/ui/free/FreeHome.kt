@@ -1,5 +1,6 @@
 package com.rakib.reelix.ui.free
 
+import com.rakib.reelix.ui.LocalNavBarSpace
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +59,7 @@ import com.rakib.reelix.R
 import com.rakib.reelix.data.FreeCatalog
 import com.rakib.reelix.data.FreeKind
 import com.rakib.reelix.data.FreeTitle
+import com.rakib.reelix.data.WatchEntry
 import com.rakib.reelix.player.Playback
 import com.rakib.reelix.ui.Nav
 import com.rakib.reelix.ui.common.BackTopBar
@@ -65,6 +67,7 @@ import com.rakib.reelix.ui.common.SectionHeader
 import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.Accent2
+import com.rakib.reelix.ui.theme.AppLook
 import com.rakib.reelix.ui.theme.Bg
 import com.rakib.reelix.ui.theme.BrandBrush
 import com.rakib.reelix.ui.theme.Gold
@@ -122,8 +125,14 @@ private val genreGroups = listOf(
 )
 
 /** The rows of a free tab. */
-fun LazyListScope.freeRowItems(nav: Nav, kind: FreeKind? = null) {
+fun LazyListScope.freeRowItems(nav: Nav, kind: FreeKind? = null, history: List<WatchEntry> = emptyList()) {
     if (kind == null) {
+        // "Because you watched": more like the free title watched last.
+        val last = history.asSequence().mapNotNull { FreeCatalog.byKey(it.key)?.first }.firstOrNull { FreeKind.Short !in it.kinds || it.isSeries }
+        if (last != null) {
+            val more = FreeCatalog.related(last).take(12)
+            if (more.size >= 2) freeRow("free-because-${last.id}", "Because you watched ${last.title}", more, null)
+        }
         val shorts = FreeCatalog.of(FreeKind.Short)
         if (shorts.isNotEmpty()) item(key = "free-shorts") {
             Column {
@@ -203,7 +212,7 @@ private fun FreeHero(items: List<FreeTitle>) {
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Bg.copy(alpha = 0.6f),
+                                0f to (if (AppLook.palette.light) Color.Black.copy(alpha = 0.35f) else Bg.copy(alpha = 0.6f)),
                                 0.25f to Color.Transparent,
                                 0.5f to Color.Transparent,
                                 0.8f to Bg.copy(alpha = 0.88f),
@@ -402,7 +411,7 @@ fun FreeListScreen(nav: Nav, kindName: String) {
         )
         LazyVerticalGrid(
             columns = GridCells.Adaptive(160.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp + LocalNavBarSpace.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
@@ -460,7 +469,7 @@ fun FreeExplore() {
         )
         LazyVerticalGrid(
             columns = GridCells.Adaptive(160.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp + LocalNavBarSpace.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),

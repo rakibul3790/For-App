@@ -18,6 +18,8 @@ import com.rakib.reelix.player.Playback
 import com.rakib.reelix.ui.AppNav
 import com.rakib.reelix.ui.theme.ReeluneTheme
 import com.rakib.reelix.ui.watch.PipBridge
+import com.rakib.reelix.ui.common.playVideo
+import com.rakib.reelix.ui.widget.ContinueWidget
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +52,16 @@ class MainActivity : ComponentActivity() {
 
     /** "Play with Reelune" from a file manager, gallery or browser. */
     private fun openFrom(intent: Intent?) {
+        if (intent?.action == ContinueWidget.ACTION_RESUME) {
+            val key = intent.getStringExtra(ContinueWidget.EXTRA_KEY) ?: return
+            playVideo(
+                uri = key,
+                title = intent.getStringExtra(ContinueWidget.EXTRA_TITLE) ?: "Video",
+                subtitle = intent.getStringExtra(ContinueWidget.EXTRA_SUBTITLE) ?: "",
+                image = intent.getStringExtra(ContinueWidget.EXTRA_IMAGE),
+            )
+            return
+        }
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
         val name = displayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Video"

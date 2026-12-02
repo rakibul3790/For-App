@@ -157,17 +157,76 @@ object Commons {
 object FreeCatalog {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
-    /** Filled from the catalog that ships inside the app (checked against Commons when the app was built). */
-    var titles: List<FreeTitle> = emptyList()
+    /**
+     * Filled from the catalog that ships inside the app (checked against Commons when the app was built),
+     * or from a newer copy the app downloaded from the latest build.
+     */
+    var titles: List<FreeTitle> by mutableStateOf(emptyList())
         private set
+
+    /** Where each build publishes its catalog, so new free titles reach the app without a new APK. */
+    private const val REMOTE = "https://github.com/rakibul3790/For-App/releases/download/reelune-latest/catalog.json"
+    private const val CACHE = "catalog_remote.json"
+
+    private fun parse(text: String): List<FreeTitle> = json.decodeFromString<List<FreeTitle>>(text)
+
+    /** Pictures that are not inside this APK fall back to Commons thumbnails. */
+    private fun fixThumbs(context: Context, list: List<FreeTitle>): List<FreeTitle> {
+        val have = runCatching { context.assets.list("thumbs")?.toSet() }.getOrNull().orEmpty()
+        fun ok(path: String?) = path != null && path.substringAfterLast('/') in have
+        return list.map { t ->
+            t.copy(
+                thumb = t.thumb.takeIf(::ok),
+                wide = t.wide.takeIf(::ok),
+                episodes = t.episodes.map { e -> e.copy(thumb = e.thumb.takeIf(::ok)) },
+            )
+        }
+    }
 
     fun init(context: Context) {
         if (titles.isNotEmpty()) return
-        titles = try {
-            context.assets.open("catalog.json").bufferedReader().use { json.decodeFromString<List<FreeTitle>>(it.readText()) }
+        val bundled = try {
+            context.assets.open("catalog.json").bufferedReader().use { parse(it.readText()) }
         } catch (e: Exception) {
             emptyList()
         }
+        // A downloaded copy counts only if it is newer than this install, and only if it is not smaller.
+        val cached = try {
+            val f = java.io.File(context.filesDir, CACHE)
+            val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            if (f.exists() && f.lastModified() > installed) fixThumbs(context, parse(f.readText())) else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        titles = if (cached.size >= bundled.size && cached.isNotEmpty()) cached else bundled
+    }
+
+    /** Fetches the newest catalog in the background. New titles show at once; nothing changes if it fails. */
+    fun refresh(context: Context, client: okhttp3.OkHttpClient) {
+        try {
+            val req = okhttp3.Request.Builder().url(REMOTE).build()
+            client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return
+                val text = r.body?.string() ?: return
+                if (text.length > 5_000_000) return
+                val list = parse(text)
+                if (list.size < 5 || list.size < titles.size) return
+                java.io.File(context.filesDir, CACHE).writeText(text)
+                val fixed = fixThumbs(context, list)
+                if (fixed.map { it.id } != titles.map { it.id }) titles = fixed
+            }
+        } catch (e: Exception) {
+            // Offline or the release has no catalog yet: keep what we have.
+        }
+    }
+
+    /** The free title (and episode) that a history or download address belongs to. */
+    fun byKey(key: String): Pair<FreeTitle, Int>? {
+        for (t in titles) {
+            val count = maxOf(1, t.episodes.size)
+            for (ep in 0 until count) if (keyFor(t, ep) == key) return t to ep
+        }
+        return null
     }
 
     fun forKids(t: FreeTitle): Boolean = t.kids

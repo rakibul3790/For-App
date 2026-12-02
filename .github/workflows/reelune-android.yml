@@ -46,4 +46,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete reelune-latest --yes --cleanup-tag || true
-          gh release create reelune-latest reelune.apk --target "$GITHUB_SHA" --title "Reelune 2.2 (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Download reelune.apk and install it on your Android phone. It installs over Reelix. Free movies, series, anime, classics and documentaries play right away. An optional TMDB key in Settings adds movie and series info."
+          cp app/src/main/assets/catalog.json catalog.json
+          gh release create reelune-latest reelune.apk catalog.json --target "$GITHUB_SHA" --title "Reelune 2.3 (latest build)" --notes "Automatic build from ${GITHUB_SHA::7}. Download reelune.apk and install it on your Android phone. It installs over Reelix. Free movies, series, anime, classics and documentaries play right away. An optional TMDB key in Settings adds movie and series info."

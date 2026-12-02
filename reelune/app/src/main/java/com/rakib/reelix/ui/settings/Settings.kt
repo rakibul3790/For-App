@@ -93,6 +93,7 @@ fun SettingsScreen(nav: Nav) {
     val savedKey by SL.prefs.apiKey.collectAsStateWithLifecycle("")
     val savedName by SL.prefs.displayName.collectAsStateWithLifecycle("")
     val dataSaver by SL.prefs.dataSaver.collectAsStateWithLifecycle(false)
+    val wifiOnly by SL.prefs.wifiOnly.collectAsStateWithLifecycle(false)
 
     var keyInput by remember { mutableStateOf("") }
     var keyLoaded by remember { mutableStateOf(false) }
@@ -311,6 +312,24 @@ fun SettingsScreen(nav: Nav) {
                     Switch(
                         checked = dataSaver,
                         onCheckedChange = { v -> scope.launch { SL.prefs.setDataSaver(v) } },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = TextMain),
+                    )
+                }
+                HorizontalDivider(color = Line, thickness = 0.5.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { scope.launch { SL.prefs.setWifiOnly(!wifiOnly) } }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Download on Wi-Fi only", color = TextMain, style = MaterialTheme.typography.bodyLarge)
+                        Text("Downloads wait for Wi-Fi instead of using mobile data.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Switch(
+                        checked = wifiOnly,
+                        onCheckedChange = { v -> scope.launch { SL.prefs.setWifiOnly(v) } },
                         colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = TextMain),
                     )
                 }

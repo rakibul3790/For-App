@@ -211,7 +211,11 @@ data class Profile(
     val name: String,
     val color: Int = 0,
     val kids: Boolean = false,
+    /** A 4-digit PIN asked before switching to this profile. Empty means no lock. */
+    val pin: String = "",
 ) {
+    val locked: Boolean get() = pin.length == 4
+
     companion object {
         const val MAIN = "main"
     }

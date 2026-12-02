@@ -1,5 +1,6 @@
 package com.rakib.reelix.ui.me
 
+import com.rakib.reelix.ui.LocalNavBarSpace
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +96,7 @@ fun MeScreen(nav: Nav) {
     var showTheme by remember { mutableStateOf(false) }
     // What to do once a grown-up passes the Kids mode check.
     var gateThen by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pinFor by remember { mutableStateOf<Profile?>(null) }
     val kids = active.kids
     fun guarded(action: () -> Unit) {
         if (kids) gateThen = action else action()
@@ -106,7 +109,7 @@ fun MeScreen(nav: Nav) {
         Modifier
             .fillMaxSize()
             .background(Bg),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 28.dp + LocalNavBarSpace.current),
     ) {
         // ---------- profile header ----------
         item(key = "profile") {
@@ -148,7 +151,9 @@ fun MeScreen(nav: Nav) {
                         active = active,
                         canEdit = !kids,
                         onPick = { p ->
-                            val go = { scope.launch { SL.prefs.setActiveProfile(p.id) }; Unit }
+                            val switch = { scope.launch { SL.prefs.setActiveProfile(p.id) }; Unit }
+                            // A locked profile asks for its own PIN first.
+                            val go: () -> Unit = { if (p.locked) pinFor = p else switch(); Unit }
                             if (kids && !p.kids) gateThen = go else go()
                         },
                         onEdit = { editing = it },
@@ -162,6 +167,11 @@ fun MeScreen(nav: Nav) {
                     }
                 }
             }
+        }
+
+        // ---------- watch stats ----------
+        if (history.isNotEmpty()) {
+            item(key = "stats") { WatchStats(history) }
         }
 
         // ---------- continue watching ----------
@@ -221,7 +231,7 @@ fun MeScreen(nav: Nav) {
                     context.shareText("I'm using Reelune to watch free films, anime and my own videos.")
                 }
                 MenuDivider()
-                MenuRow(Icons.Filled.Info, "About", "Version 2.0") { showAbout = true }
+                MenuRow(Icons.Filled.Info, "About", "Version 2.3") { showAbout = true }
             }
         }
     }
@@ -255,6 +265,17 @@ fun MeScreen(nav: Nav) {
         )
     }
 
+    pinFor?.let { p ->
+        ProfilePinDialog(
+            p,
+            onPassed = {
+                pinFor = null
+                scope.launch { SL.prefs.setActiveProfile(p.id) }
+            },
+            onDismiss = { pinFor = null },
+        )
+    }
+
     gateThen?.let { then ->
         KidsGateDialog(
             pin = kidsPin,
@@ -264,6 +285,86 @@ fun MeScreen(nav: Nav) {
             },
             onDismiss = { gateThen = null },
         )
+    }
+}
+
+/** How much you've watched: total time, finished titles, this week, and favourite genres. */
+@Composable
+private fun WatchStats(history: List<com.rakib.reelix.data.WatchEntry>) {
+    val stats = remember(history) {
+        val now = System.currentTimeMillis()
+        val weekAgo = now - 7L * 24 * 60 * 60 * 1000
+        val totalMs = history.sumOf { minOf(it.position, it.duration).coerceAtLeast(0) }
+        val weekMs = history.filter { it.updatedAt >= weekAgo }.sumOf { minOf(it.position, it.duration).coerceAtLeast(0) }
+        val finished = history.count { it.duration > 0 && it.position >= it.duration - 15_000 }
+        val genres = history
+            .mapNotNull { com.rakib.reelix.data.FreeCatalog.byKey(it.key)?.first }
+            .flatMap { it.genres }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(3)
+            .map { it.key }
+        WatchNumbers(totalMs, weekMs, finished, genres)
+    }
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface1)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(com.rakib.reelix.R.drawable.ic_stats), null, tint = AccentInk, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Your watching", color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row {
+            StatNumber(watchTime(stats.totalMs), "Watched in total", Modifier.weight(1f))
+            StatNumber(watchTime(stats.weekMs), "This week", Modifier.weight(1f))
+            StatNumber("${stats.finished}", "Finished", Modifier.weight(1f))
+        }
+        if (stats.genres.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("Favourite genres", color = TextDim, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                stats.genres.forEach { g ->
+                    Text(
+                        g,
+                        color = AccentInk,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(com.rakib.reelix.ui.theme.AccentSoft)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class WatchNumbers(val totalMs: Long, val weekMs: Long, val finished: Int, val genres: List<String>)
+
+private fun watchTime(ms: Long): String {
+    val minutes = ms / 60_000
+    return when {
+        minutes < 1 -> "0m"
+        minutes < 60 -> "${minutes}m"
+        else -> "${minutes / 60}h ${minutes % 60}m"
+    }
+}
+
+@Composable
+private fun StatNumber(value: String, label: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(value, color = TextMain, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(label, color = TextDim, style = MaterialTheme.typography.labelSmall)
     }
 }
 

@@ -194,6 +194,7 @@ fun ProfileDialog(
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var color by remember { mutableIntStateOf(existing?.color ?: Random.nextInt(profileBrushes.size)) }
     var kids by remember { mutableStateOf(existing?.kids ?: false) }
+    var pin by remember { mutableStateOf(existing?.pin.orEmpty()) }
     val isMain = existing?.id == Profile.MAIN
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -222,6 +223,20 @@ fun ProfileDialog(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (!kids) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Lock with a 4-digit PIN (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        supportingText = { Text("Asked before anyone switches to this profile.", color = TextDim) },
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (!isMain) {
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -239,13 +254,15 @@ fun ProfileDialog(
             }
         },
         confirmButton = {
+            val pinOk = pin.isEmpty() || pin.length == 4
             TextButton(
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && pinOk,
                 onClick = {
                     val id = existing?.id ?: "p${System.currentTimeMillis()}"
-                    onSave(Profile(id, name.trim(), color, kids && !isMain))
+                    val isKids = kids && !isMain
+                    onSave(Profile(id, name.trim(), color, isKids, pin = if (isKids) "" else pin))
                 },
-            ) { Text("Save", color = if (name.isNotBlank()) Accent else TextDim) }
+            ) { Text("Save", color = if (name.isNotBlank() && pinOk) AccentInk else TextDim) }
         },
         dismissButton = {
             Row {
@@ -298,6 +315,48 @@ fun KidsGateDialog(pin: String, onPassed: () -> Unit, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 val ok = if (usePin) answer == pin else answer.toIntOrNull() == a + b
                 if (ok) onPassed() else {
+                    wrong = true
+                    answer = ""
+                }
+            }) { Text("OK", color = AccentInk) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextDim) } },
+    )
+}
+
+/** Asked before switching to a profile that has its own PIN. */
+@Composable
+fun ProfilePinDialog(profile: Profile, onPassed: () -> Unit, onDismiss: () -> Unit) {
+    var answer by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surface1,
+        title = { Text("${profile.name} is locked", color = TextMain) },
+        text = {
+            Column {
+                Text("Enter this profile's 4-digit PIN.", color = TextDim, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = answer,
+                    onValueChange = { v ->
+                        answer = v.filter(Char::isDigit).take(4)
+                        wrong = false
+                        if (answer.length == 4 && answer == profile.pin) onPassed()
+                    },
+                    singleLine = true,
+                    isError = wrong,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (wrong) Text("Wrong PIN. Try again.", color = Color(0xFFFF6B6B), style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (answer == profile.pin) onPassed() else {
                     wrong = true
                     answer = ""
                 }

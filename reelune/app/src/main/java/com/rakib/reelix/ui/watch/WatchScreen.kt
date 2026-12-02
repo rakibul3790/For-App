@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.clickable
@@ -97,6 +98,7 @@ import androidx.media3.common.C
 import coil.compose.AsyncImage
 import com.rakib.reelix.R
 import com.rakib.reelix.SL
+import com.rakib.reelix.data.PlayerLook
 import com.rakib.reelix.data.Comment
 import com.rakib.reelix.data.Commons
 import com.rakib.reelix.data.CommonsInfo
@@ -115,6 +117,7 @@ import com.rakib.reelix.ui.common.openLink
 import com.rakib.reelix.ui.common.shareText
 import com.rakib.reelix.ui.common.toast
 import com.rakib.reelix.ui.downloads.queueDownload
+import com.rakib.reelix.ui.downloads.queueDownloads
 import com.rakib.reelix.ui.theme.OnAccent
 import com.rakib.reelix.ui.theme.Accent
 import com.rakib.reelix.ui.theme.AppLook
@@ -164,11 +167,12 @@ fun WatchScreen(nav: Nav) {
         onDispose { act?.removeOnPictureInPictureModeChangedListener(listener) }
     }
     // Pressing Home while a video plays moves it to a small window.
-    DisposableEffect(activity, controller.isPlaying, controller.videoAspect, pipSupported) {
+    DisposableEffect(activity, controller.isPlaying, controller.videoAspect, pipSupported, PlayerLook.audioOnly) {
         val act = activity
         if (act != null && pipSupported) {
-            setAutoPip(act, controller.isPlaying, controller.videoAspect)
-            PipBridge.onUserLeave = { if (controller.isPlaying) enterPip(act, controller.videoAspect) }
+            // In audio-only mode Home just leaves the sound playing, with no small window.
+            setAutoPip(act, controller.isPlaying && !PlayerLook.audioOnly, controller.videoAspect)
+            PipBridge.onUserLeave = { if (controller.isPlaying && !PlayerLook.audioOnly) enterPip(act, controller.videoAspect) }
         }
         onDispose {
             PipBridge.onUserLeave = null
@@ -182,7 +186,7 @@ fun WatchScreen(nav: Nav) {
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) controller.player.pause()
+            if (event == Lifecycle.Event.ON_STOP && !PlayerLook.audioOnly) controller.player.pause()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -398,6 +402,7 @@ private fun WatchDetails(
     var draft by remember(request.uri) { mutableStateOf("") }
     var episodesOpen by rememberSaveable { mutableStateOf(true) }
     var pickEpisode by remember { mutableStateOf(false) }
+    var seasonAsk by remember { mutableStateOf(false) }
     val file = free?.fileFor(episode)
     val ep = free?.episodes?.getOrNull(episode)
     val isLike = request.uri in liked
@@ -516,9 +521,12 @@ private fun WatchDetails(
                     }
                     item {
                         ActionPill(painterResource(R.drawable.ic_download), "Download") {
-                            val all = free.sourcesFor(episode).filter { it.label != "Original" }
-                            val pick = all.firstOrNull { it.height == 480 } ?: all.filter { it.height < 480 }.maxByOrNull { it.height } ?: all.firstOrNull()
-                            queueDownload(context, pick?.url ?: Commons.transcode(file, 480), if (ep != null) "${request.title} - ${ep.title}" else request.title)
+                            queueDownload(context, downloadUrl(free, episode), if (ep != null) "${request.title} - ${ep.title}" else request.title)
+                        }
+                    }
+                    if (free.episodes.size > 1) {
+                        item {
+                            ActionPill(painterResource(R.drawable.ic_download), "Download all ${free.episodes.size}") { seasonAsk = true }
                         }
                     }
                 } else if (request.uri.startsWith("http")) {
@@ -536,6 +544,23 @@ private fun WatchDetails(
                         ActionPill(rememberVectorPainter(Icons.Filled.Info), "Title info") { nav.details(request.tmdbType, request.tmdbId) }
                     }
                 }
+            }
+            if (seasonAsk && free != null) {
+                SeasonDownloadDialog(
+                    title = free.title,
+                    count = free.episodes.size,
+                    onConfirm = { wifi ->
+                        seasonAsk = false
+                        val items = free.episodes.indices.map { i -> downloadUrl(free, i) to "${free.title} - ${free.episodes[i].title}" }
+                        val started = queueDownloads(context, items, wifi)
+                        context.toast(
+                            if (started == 0) "Couldn't start the downloads"
+                            else if (wifi) "$started episodes download on Wi-Fi. See them in Library."
+                            else "Downloading $started episodes. See them in Library.",
+                        )
+                    },
+                    onDismiss = { seasonAsk = false },
+                )
             }
         }
 
@@ -798,6 +823,47 @@ private fun EpisodeChip(number: Int, playing: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** The copy to save: 480p when there is one, else the closest smaller size. */
+private fun downloadUrl(free: com.rakib.reelix.data.FreeTitle, episode: Int): String {
+    val all = free.sourcesFor(episode).filter { it.label != "Original" }
+    val pick = all.firstOrNull { it.height == 480 } ?: all.filter { it.height < 480 }.maxByOrNull { it.height } ?: all.firstOrNull()
+    return pick?.url ?: Commons.transcode(free.fileFor(episode), 480)
+}
+
+/** Asks before saving every episode, with a Wi-Fi only choice. */
+@Composable
+private fun SeasonDownloadDialog(title: String, count: Int, onConfirm: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    var wifi by remember { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surface1,
+        title = { Text("Download all episodes?", color = TextMain) },
+        text = {
+            Column {
+                Text("$count episodes of $title will be saved in 480p to Library.", color = TextDim, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { wifi = !wifi }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Download on Wi-Fi only", color = TextMain, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = wifi, onCheckedChange = { wifi = it }, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(wifi) }) { Text("Download", color = com.rakib.reelix.ui.theme.AccentInk, fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = TextDim) }
+        },
+    )
+}
+
 /** A grid of every episode number, so you can jump straight to one. */
 @Composable
 private fun EpisodePicker(count: Int, numbers: List<Int>, current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
@@ -906,7 +972,7 @@ fun RelatedRow(t: FreeTitle, onClick: () -> Unit) {
 // Player settings: audio (dub), subtitles, speed, size
 // ======================================================================
 
-private enum class SettingsPage { Main, Quality, Audio, Subtitles, Speed, Size, Sleep }
+private enum class SettingsPage { Main, Quality, Audio, Subtitles, SubStyle, Speed, Size, Sleep }
 
 private val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
@@ -1049,6 +1115,10 @@ private fun PlayerSettingsBody(
             SheetRow(painterResource(R.drawable.ic_speed), "Playback speed", speedLabel(controller.speed)) { page = SettingsPage.Speed }
             SheetRow(painterResource(R.drawable.ic_aspect), "Video size", resizeLabels[resizeMode]) { page = SettingsPage.Size }
             SheetRow(painterResource(R.drawable.ic_sleep), "Sleep timer", controller.sleepLabel() ?: "Off") { page = SettingsPage.Sleep }
+            SwitchRow(painterResource(R.drawable.ic_headphones), "Audio only", "Keeps playing with the screen off", PlayerLook.audioOnly) { on ->
+                controller.setAudioOnly(on)
+                if (on) context.toast("Audio only: you can turn the screen off")
+            }
             if (isSeries) {
                 Row(
                     Modifier
@@ -1109,6 +1179,49 @@ private fun PlayerSettingsBody(
             HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 6.dp))
             SheetRow(painterResource(R.drawable.ic_folder), "Load subtitle file", controller.externalSubtitle ?: ".srt, .vtt or .ass from this phone") {
                 pickSub.launch(arrayOf("*/*"))
+            }
+            SheetRow(
+                painterResource(R.drawable.ic_tune),
+                "Subtitle style",
+                "${PlayerLook.sizeLabels[PlayerLook.subSize.coerceIn(0, 3)]}  •  ${PlayerLook.colorLabels[PlayerLook.subColor.coerceIn(0, 2)]}",
+            ) { page = SettingsPage.SubStyle }
+        }
+
+        SettingsPage.SubStyle -> {
+            SheetBack("Subtitle style") { page = SettingsPage.Subtitles }
+            StyleLabel("Text size")
+            OptionChips(PlayerLook.sizeLabels, PlayerLook.subSize) { i ->
+                PlayerLook.subSize = i
+                scope.launch { SL.prefs.setSubSize(i) }
+            }
+            StyleLabel("Text color")
+            OptionChips(PlayerLook.colorLabels, PlayerLook.subColor) { i ->
+                PlayerLook.subColor = i
+                scope.launch { SL.prefs.setSubColor(i) }
+            }
+            SwitchRow(null, "Dark box behind text", "Easier to read on bright scenes", PlayerLook.subBox) { on ->
+                PlayerLook.subBox = on
+                scope.launch { SL.prefs.setSubBox(on) }
+            }
+            // A small preview of how subtitles will look.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF3A4150)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "This is how subtitles look",
+                    color = Color(PlayerLook.colorArgb[PlayerLook.subColor.coerceIn(0, 2)]),
+                    fontSize = (PlayerLook.sizeSp[PlayerLook.subSize.coerceIn(0, 3)] * 0.8f).sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .background(if (PlayerLook.subBox) Color.Black.copy(alpha = 0.7f) else Color.Transparent)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
             }
         }
 
@@ -1181,6 +1294,57 @@ private fun SheetRow(icon: Painter, label: String, value: String, onClick: () ->
         Text(label, color = TextMain, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(value, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).widthIn(max = 150.dp))
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextDim, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun StyleLabel(text: String) {
+    Text(text, color = TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun OptionChips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp),
+    ) {
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier
+                    .padding(end = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) Accent else Color.Transparent)
+                    .border(1.dp, if (on) Accent else Line, RoundedCornerShape(50))
+                    .clickable { onPick(i) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(label, color = if (on) com.rakib.reelix.ui.theme.OnAccent else TextMain, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(icon: Painter?, label: String, note: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = TextMain, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, color = TextMain, fontSize = 14.sp)
+            if (note != null) Text(note, color = TextDim, fontSize = 11.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
     }
 }
 

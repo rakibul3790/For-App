@@ -1,5 +1,7 @@
 package com.rakib.reelix.ui.downloads
 
+import com.rakib.reelix.data.PlayerLook
+import com.rakib.reelix.ui.LocalNavBarSpace
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -109,7 +111,7 @@ private fun listDownloads(context: Context): List<File> =
     downloadDir(context).listFiles()?.filter { it.isFile && it.length() > 0 && !it.name.startsWith(".") }
         ?.sortedByDescending { it.lastModified() }.orEmpty()
 
-fun startDownload(context: Context, url: String, title: String): DownloadJob? {
+fun startDownload(context: Context, url: String, title: String, wifiOnly: Boolean = PlayerLook.wifiOnly): DownloadJob? {
     val uri = Uri.parse(url)
     val path = uri.path.orEmpty().lowercase()
     if (path.endsWith(".m3u8")) {
@@ -128,6 +130,11 @@ fun startDownload(context: Context, url: String, title: String): DownloadJob? {
             .setDescription("Reelune download")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MOVIES, "Reelix/$fileName")
+            .setAllowedNetworkTypes(
+                if (wifiOnly) DownloadManager.Request.NETWORK_WIFI
+                else DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE,
+            )
+            .setAllowedOverMetered(!wifiOnly)
         val id = dm.enqueue(request)
         DownloadJob(id, title, fileName, System.currentTimeMillis())
     } catch (e: Exception) {
@@ -137,10 +144,17 @@ fun startDownload(context: Context, url: String, title: String): DownloadJob? {
 }
 
 /** Starts a download from anywhere in the app and lists it in Library. */
-fun queueDownload(context: Context, url: String, title: String) {
-    val job = startDownload(context, url, title) ?: return
+fun queueDownload(context: Context, url: String, title: String, wifiOnly: Boolean = PlayerLook.wifiOnly) {
+    val job = startDownload(context, url, title, wifiOnly) ?: return
     SL.appScope.launch { SL.prefs.addDownload(job) }
-    context.toast("Downloading \"$title\". See it in Library.")
+    context.toast(if (wifiOnly) "\"$title\" downloads on Wi-Fi. See it in Library." else "Downloading \"$title\". See it in Library.")
+}
+
+/** Queues many downloads at once (a whole season). Returns how many started. */
+fun queueDownloads(context: Context, items: List<Pair<String, String>>, wifiOnly: Boolean): Int {
+    val jobs = items.mapNotNull { (url, title) -> startDownload(context, url, title, wifiOnly) }
+    if (jobs.isNotEmpty()) SL.appScope.launch { jobs.forEach { SL.prefs.addDownload(it) } }
+    return jobs.size
 }
 
 private data class Progress(val status: Int, val done: Long, val total: Long)
@@ -236,7 +250,7 @@ fun DownloadsScreen(nav: Nav) {
         Modifier
             .fillMaxSize()
             .background(Bg),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 24.dp + LocalNavBarSpace.current),
     ) {
         // ---------- title and quick actions ----------
         item(key = "head") {

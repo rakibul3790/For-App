@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +39,10 @@ class Prefs(private val context: Context) {
         val activeProfile = stringPreferencesKey("active_profile")
         val theme = stringPreferencesKey("theme_mode")
         val kidsGate = stringPreferencesKey("kids_pin")
+        val subSize = intPreferencesKey("sub_size")
+        val subColor = intPreferencesKey("sub_color")
+        val subBox = booleanPreferencesKey("sub_box")
+        val wifiOnly = booleanPreferencesKey("wifi_only_downloads")
     }
 
     /** Each profile keeps its own list, history and likes; the first profile uses the original keys. */
@@ -223,6 +228,18 @@ class Prefs(private val context: Context) {
     // ----- light or dark look -----
     val themeMode: Flow<String> = data.map { it[K.theme] ?: "dark" }.distinctUntilChanged()
     suspend fun setThemeMode(mode: String) = context.store.edit { it[K.theme] = mode }
+
+    // ----- subtitle look: size 0..3, color 0 white / 1 yellow / 2 cyan, box behind the text -----
+    val subSize: Flow<Int> = data.map { it[K.subSize] ?: 1 }.distinctUntilChanged()
+    suspend fun setSubSize(v: Int) = context.store.edit { it[K.subSize] = v.coerceIn(0, 3) }
+    val subColor: Flow<Int> = data.map { it[K.subColor] ?: 0 }.distinctUntilChanged()
+    suspend fun setSubColor(v: Int) = context.store.edit { it[K.subColor] = v.coerceIn(0, 2) }
+    val subBox: Flow<Boolean> = data.map { it[K.subBox] ?: false }.distinctUntilChanged()
+    suspend fun setSubBox(v: Boolean) = context.store.edit { it[K.subBox] = v }
+
+    // ----- downloads only on Wi-Fi -----
+    val wifiOnly: Flow<Boolean> = data.map { it[K.wifiOnly] ?: false }.distinctUntilChanged()
+    suspend fun setWifiOnly(v: Boolean) = context.store.edit { it[K.wifiOnly] = v }
 
     // ----- helpers -----
     private inline fun <reified T> list(p: Preferences, key: Preferences.Key<String>): List<T> {

@@ -1,5 +1,6 @@
 package com.rakib.reelix.ui.home
 
+import com.rakib.reelix.ui.LocalNavBarSpace
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -58,6 +59,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -202,6 +207,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val watchlist by SL.prefs.watchlist.collectAsStateWithLifecycle(emptyList())
+    val history by SL.prefs.history.collectAsStateWithLifecycle(emptyList())
     val listState = rememberLazyListState()
     val kids = KidsMode.on
     LaunchedEffect(kids) { if (kids && vm.selected != 0) vm.select(0) }
@@ -220,6 +226,22 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 420 }
     }
     val topAlpha by animateFloatAsState(if (solidTop) 0.97f else 0f, label = "top")
+    val light = AppLook.palette.light
+    val barT = (topAlpha / 0.97f).coerceIn(0f, 1f)
+    // Text on the bar: white over the picture, the page's own colors once the bar is solid.
+    val barText = lerp(Color.White, TextMain, barT)
+    val barDim = lerp(Color.White.copy(alpha = 0.78f), TextDim, barT)
+    val homeView = LocalView.current
+    LaunchedEffect(solidTop, light) {
+        val w = (homeView.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(w, homeView).isAppearanceLightStatusBars = light && solidTop
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val w = (homeView.context as? android.app.Activity)?.window
+            if (w != null) WindowCompat.getInsetsController(w, homeView).isAppearanceLightStatusBars = AppLook.palette.light
+        }
+    }
 
     Box(
         Modifier
@@ -229,7 +251,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = 28.dp + LocalNavBarSpace.current),
         ) {
             if (onFree) {
                 freeHeroItem(freeKind)
@@ -249,7 +271,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
                 )
             }
 
-            if (onFree) freeRowItems(nav, freeKind)
+            if (onFree) freeRowItems(nav, freeKind, history)
 
             val genres = tabData?.genres.orEmpty()
             val genreType = tab?.genreType
@@ -297,17 +319,15 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
             Modifier
                 .fillMaxWidth()
                 .background(
-                    if (AppLook.palette.light) {
-                        // Light mode: a solid bar, so the tabs never sit on top of a busy picture.
-                        SolidColor(Bg.copy(alpha = maxOf(topAlpha, 0.96f)))
-                    } else {
-                        Brush.verticalGradient(
-                            listOf(
-                                Bg.copy(alpha = maxOf(topAlpha, 0.8f)),
-                                Bg.copy(alpha = maxOf(topAlpha, 0f)),
-                            ),
-                        )
-                    },
+                    // Over the picture the bar is clear with a soft dark shade, in both themes,
+                    // and it turns into the page color once the list scrolls.
+                    Brush.verticalGradient(
+                        if (light) {
+                            listOf(lerp(Color.Black.copy(alpha = 0.5f), Bg, barT), Bg.copy(alpha = barT))
+                        } else {
+                            listOf(Bg.copy(alpha = maxOf(topAlpha, 0.8f)), Bg.copy(alpha = maxOf(topAlpha, 0f)))
+                        },
+                    ),
                 )
                 .statusBarsPadding(),
         ) {
@@ -318,10 +338,10 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
                     .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Logo()
+                Logo(barText)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = nav::search) { Icon(Icons.Filled.Search, "Search", tint = TextMain) }
-                IconButton(onClick = nav::settings) { Icon(Icons.Filled.Settings, "Settings", tint = TextMain) }
+                IconButton(onClick = nav::search) { Icon(Icons.Filled.Search, "Search", tint = barText) }
+                IconButton(onClick = nav::settings) { Icon(Icons.Filled.Settings, "Settings", tint = barText) }
             }
             Row(
                 Modifier
@@ -340,7 +360,7 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
                     ) {
                         Text(
                             title,
-                            color = if (selected) TextMain else TextDim,
+                            color = if (selected) barText else barDim,
                             fontSize = if (selected) 17.sp else 15.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         )
@@ -360,13 +380,13 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
 }
 
 @Composable
-fun Logo() {
+fun Logo(textColor: Color = TextMain) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(30.dp))
         Spacer(Modifier.width(8.dp))
         Text(
             "REELUNE",
-            style = TextStyle(color = TextMain, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp),
+            style = TextStyle(color = textColor, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp),
         )
     }
 }
@@ -423,7 +443,7 @@ private fun Hero(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Bg.copy(alpha = 0.55f),
+                                0f to (if (AppLook.palette.light) Color.Black.copy(alpha = 0.35f) else Bg.copy(alpha = 0.55f)),
                                 0.22f to Color.Transparent,
                                 0.55f to Color.Transparent,
                                 0.82f to Bg.copy(alpha = 0.85f),

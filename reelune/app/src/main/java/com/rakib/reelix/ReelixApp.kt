@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.rakib.reelix.data.PlayerLook
 
 /** App-wide objects. */
 object SL {
@@ -44,6 +45,12 @@ object SL {
         prefs = Prefs(app)
         api = TmdbApi { prefs.apiKey.first() }
         appScope.launch { prefs.dataSaver.collect { Img.dataSaver = it } }
+        appScope.launch { prefs.subSize.collect { PlayerLook.subSize = it } }
+        appScope.launch { prefs.subColor.collect { PlayerLook.subColor = it } }
+        appScope.launch { prefs.subBox.collect { PlayerLook.subBox = it } }
+        appScope.launch { prefs.wifiOnly.collect { PlayerLook.wifiOnly = it } }
+        // New free titles from the latest build, without installing a new APK.
+        appScope.launch(Dispatchers.IO) { FreeCatalog.refresh(app, http) }
     }
 }
 

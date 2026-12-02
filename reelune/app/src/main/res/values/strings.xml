@@ -2,4 +2,9 @@
 <resources>
     <string name="app_name">Reelune</string>
     <string name="play_with">Play with Reelune</string>
+    <string name="widget_label">Continue watching</string>
+    <string name="widget_empty">Nothing to continue yet</string>
+    <string name="widget_empty_hint">Start a video and it shows up here</string>
+    <string name="widget_description">Pick up the video you were watching</string>
+    <string name="audio_channel">Audio only playback</string>
 </resources>

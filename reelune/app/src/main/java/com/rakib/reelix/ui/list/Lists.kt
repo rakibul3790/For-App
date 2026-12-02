@@ -1,5 +1,6 @@
 package com.rakib.reelix.ui.list
 
+import com.rakib.reelix.ui.LocalNavBarSpace
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -165,7 +166,7 @@ fun PagedGrid(
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(106.dp),
                 state = state,
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + LocalNavBarSpace.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -276,7 +277,7 @@ fun FilterChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
             val on = i == selected
             Text(
                 label,
-                color = if (on) Color.White else TextMain,
+                color = if (on) com.rakib.reelix.ui.theme.OnAccent else TextMain,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -121,8 +123,18 @@ private fun BottomBar(tabs: List<Tab>, route: String?, onPick: (Tab) -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
+            // Soft fade behind the floating bar: the page shows through and fades into the
+            // background color, getting stronger toward the bottom edge of the screen.
+            .background(
+                Brush.verticalGradient(
+                    0f to Bg.copy(alpha = 0f),
+                    0.35f to Bg.copy(alpha = if (light) 0.55f else 0.6f),
+                    0.7f to Bg.copy(alpha = 0.9f),
+                    1f to Bg,
+                ),
+            )
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
     ) {
         Row(
             Modifier
@@ -195,6 +207,9 @@ private fun BottomBar(tabs: List<Tab>, route: String?, onPick: (Tab) -> Unit) {
     }
 }
 
+/** Height of the floating tab bar, so scrolling pages can leave room under it. */
+val LocalNavBarSpace = compositionLocalOf { 0.dp }
+
 /** What every screen can ask the app to open. */
 class Nav(private val nav: NavHostController) {
     fun details(type: String, id: Int) = nav.navigate(Routes.details(type, id))
@@ -259,10 +274,13 @@ fun AppNav() {
             }
         },
     ) { padding ->
+        // Pages scroll under the floating bar (it fades over them). Shorts keeps its own space.
+        val barSpace = padding.calculateBottomPadding()
+        CompositionLocalProvider(LocalNavBarSpace provides if (route == Routes.SHORTS) 0.dp else barSpace) {
         NavHost(
             navController = controller,
             startDestination = Routes.HOME,
-            modifier = Modifier.padding(padding),
+            modifier = if (route == Routes.SHORTS) Modifier.padding(padding) else Modifier,
             enterTransition = { fadeIn() },
             exitTransition = { fadeOut() },
         ) {
@@ -309,6 +327,7 @@ fun AppNav() {
                 )
                 FeedListScreen(nav, feed)
             }
+        }
         }
     }
 }
