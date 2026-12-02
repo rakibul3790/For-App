@@ -232,9 +232,9 @@ fun HomeScreen(nav: Nav, vm: HomeViewModel = viewModel()) {
     val solidTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 420 }
     }
-    val topAlpha by animateFloatAsState(if (solidTop) 0.97f else 0f, label = "top")
+    val topAlpha by animateFloatAsState(if (solidTop) 1f else 0f, label = "top")
     val light = AppLook.palette.light
-    val barT = (topAlpha / 0.97f).coerceIn(0f, 1f)
+    val barT = topAlpha.coerceIn(0f, 1f)
     // Text on the bar: white over the picture, the page's own colors once the bar is solid.
     val barText = lerp(Color.White, TextMain, barT)
     val barDim = lerp(Color.White.copy(alpha = 0.78f), TextDim, barT)

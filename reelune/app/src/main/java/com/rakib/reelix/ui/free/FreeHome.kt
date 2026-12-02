@@ -100,9 +100,25 @@ val freeTabs = listOf(
  */
 fun currentFreeTabs(): List<FreeTab> {
     val cfg = Remote.config
-    val cats = Remote.categories.filter { it.asTab }.map { FreeTab(it.name, null, it.id) }
     val kinds = if (cfg.builtInTabs) freeTabs.drop(1).filter { t -> t.kind != null && FreeCatalog.of(t.kind).isNotEmpty() } else emptyList()
-    return listOf(freeTabs[0]) + cats + kinds
+    val used = mutableSetOf<FreeKind>()
+    // A Studio category with the same name as a built-in tab (like "Movies") becomes one tab
+    // showing both, instead of two tabs with the same name. Empty categories get no tab.
+    val cats = Remote.categories.filter { it.asTab }.mapNotNull { c ->
+        val same = freeTabs.drop(1).firstOrNull { it.title.equals(c.name.trim(), ignoreCase = true) }?.kind
+            ?.takeIf { cfg.builtInTabs && FreeCatalog.of(it).isNotEmpty() }
+        if (same != null) used += same
+        val tab = FreeTab(c.name, same, c.id)
+        tab.takeIf { it.titles().isNotEmpty() }
+    }
+    return (listOf(freeTabs[0]) + cats + kinds.filter { it.kind !in used }).distinctBy { it.title.lowercase() }
+}
+
+/** Everything a tab shows: its Studio category, its built-in kind, or both. */
+fun FreeTab.titles(): List<FreeTitle> {
+    val fromCat = catId?.let { Remote.titlesIn(it) }.orEmpty()
+    val fromKind = kind?.let { FreeCatalog.of(it) }.orEmpty()
+    return (fromCat + fromKind).distinctBy { it.id }
 }
 
 /** One slide of the big banner: a title, or a banner made in Studio. */
@@ -135,8 +151,7 @@ fun LazyListScope.freeHeroItem(tab: FreeTab? = null) {
     item(key = "free-hero-${cat ?: kind?.name ?: "all"}") {
         val cfg = Remote.config
         val slides: List<HeroSlide> = when {
-            cat != null -> Remote.titlesIn(cat).sortedByDescending { it.featured }.take(6).map { it.slide() }
-            kind != null -> FreeCatalog.of(kind).sortedByDescending { it.featured }.take(6).map { it.slide() }
+            cat != null || kind != null -> tab!!.titles().sortedByDescending { it.featured }.take(6).map { it.slide() }
             cfg.heroSource == "off" -> emptyList()
             cfg.heroSource == "banners" && Remote.banners.isNotEmpty() -> Remote.banners.map { b ->
                 val target = FreeCatalog.byId("o_${b.titleId}")
@@ -214,8 +229,11 @@ fun LazyListScope.freeRowItems(nav: Nav, tab: FreeTab? = null, history: List<Wat
             }
         }
         if (cfg.builtInRows) {
+            val homeNames = Remote.categories.filter { it.onHome && Remote.titlesIn(it.id).isNotEmpty() }.map { it.name.trim().lowercase() }.toSet()
             listOf(FreeKind.Movie, FreeKind.Series, FreeKind.Anime, FreeKind.Classic, FreeKind.Documentary).forEach { k ->
-                freeRow("free-${k.name}", k.label, FreeCatalog.of(k).sortedByDescending { it.featured }) { nav.freeList(k) }
+                // Don't show two rows with the same name when Studio has a category called the same.
+                val name = if (k.label.lowercase() in homeNames) "Free ${k.label.lowercase()}" else k.label
+                freeRow("free-${k.name}", name, FreeCatalog.of(k).sortedByDescending { it.featured }) { nav.freeList(k) }
             }
         }
         if (cfg.genreRows) {
@@ -225,7 +243,7 @@ fun LazyListScope.freeRowItems(nav: Nav, tab: FreeTab? = null, history: List<Wat
             }
         }
     } else {
-        val all = if (catId != null) Remote.titlesIn(catId) else FreeCatalog.of(kind ?: FreeKind.Movie)
+        val all = tab!!.titles()
         val label = if (catId != null) tab?.title.orEmpty() else (kind ?: FreeKind.Movie).label
         val style = catId?.let { Remote.category(it)?.style } ?: "wide"
         if (cfg.genreRows) genreGroups.forEach { (name, set) ->

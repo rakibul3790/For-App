@@ -129,11 +129,31 @@ private val catIcons = mapOf(
     "star" to (R.drawable.ic_stats to R.drawable.ic_stats),
 )
 
+/**
+ * Older Studio builds saved tabs without their id. Work it out from the name (or the
+ * category with that name), and failing that from the tab's place in the normal order.
+ */
+private fun withIds(set: List<com.rakib.reelix.data.RNavTab>): List<com.rakib.reelix.data.RNavTab> {
+    if (set.all { it.id.isNotBlank() }) return set
+    val used = set.map { it.id }.filter { it.isNotBlank() }.toMutableSet()
+    val order = builtInTabs.keys.toList()
+    val aliases = mapOf("downloads" to "library", "profile" to "me", "account" to "me", "search" to "explore", "discover" to "explore")
+    return set.mapIndexed { i, r ->
+        if (r.id.isNotBlank()) return@mapIndexed r
+        val name = r.label.trim().lowercase()
+        val builtIn = builtInTabs.entries.firstOrNull { (k, t) -> k == name || t.label.lowercase() == name }?.key ?: aliases[name]
+        val cat = if (builtIn == null) com.rakib.reelix.data.Remote.categories.firstOrNull { it.name.trim().lowercase() == name }?.let { "cat:${it.id}" } else null
+        val guess = (builtIn ?: cat ?: order.getOrNull(i))?.takeIf { it !in used } ?: order.firstOrNull { it !in used } ?: ""
+        used += guess
+        r.copy(id = guess)
+    }
+}
+
 /** The bottom tabs, in the order and with the names set in Reelune Studio. Home is always there. */
 private fun currentTabs(): List<Tab> {
     val set = com.rakib.reelix.data.Remote.config.nav
     if (set.isEmpty()) return builtInTabs.values.toList()
-    val list = set.filter { it.visible }.mapNotNull { r ->
+    val list = withIds(set).filter { it.visible }.mapNotNull { r ->
         if (r.id.startsWith("cat:")) {
             val id = r.id.removePrefix("cat:")
             val c = com.rakib.reelix.data.Remote.category(id) ?: return@mapNotNull null

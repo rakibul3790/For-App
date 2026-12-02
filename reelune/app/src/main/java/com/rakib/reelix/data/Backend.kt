@@ -349,7 +349,12 @@ object Remote {
         (e as? JsonArray)?.mapNotNull { runCatching { json.decodeFromJsonElement<T>(it) }.getOrNull() }.orEmpty()
 
     private fun apply(whole: JsonObject) {
-        val cfg = whole["config"]?.let { runCatching { json.decodeFromJsonElement<AppConfig>(it) }.getOrNull() } ?: AppConfig()
+        val raw = whole["config"]?.let { runCatching { json.decodeFromJsonElement<AppConfig>(it) }.getOrNull() } ?: AppConfig()
+        // Older Studio builds saved the announcement without its id; make one from its words.
+        val ann = raw.announcement
+        val cfg = if (ann.id.isBlank() && (ann.title.isNotBlank() || ann.message.isNotBlank())) {
+            raw.copy(announcement = ann.copy(id = "a" + (ann.title + "|" + ann.message + "|" + ann.image).hashCode().toUInt().toString(16)))
+        } else raw
         config = cfg
         categories = decodeList<RCategory>(whole["categories"]).filter { it.visible && it.name.isNotBlank() }.sortedBy { it.order }
         banners = decodeList<RBanner>(whole["banners"]).filter { it.visible && it.image.isNotBlank() }.sortedBy { it.order }
