@@ -26,9 +26,9 @@ import okhttp3.Request
  * Everything here is added and changed in the Reelune Studio admin app:
  *
  *   config/app      look, navigation, features, maintenance, update and announcement
- *   categories/*    category name, order, where it shows and its card style
- *   titles/*        titles added by link: title, description, pictures, video link, episodes
- *   banners/*       slides for the big banner on Home
+ *   categories/{id}  category name, order, where it shows and its card style
+ *   titles/{id}      titles added by link: title, description, pictures, video link, episodes
+ *   banners/{id}     slides for the big banner on Home
  *
  * The same data can feed a website later, since anyone may read it (only the admin may write).
  * Without a project in assets/backend.json the app simply works as before.
