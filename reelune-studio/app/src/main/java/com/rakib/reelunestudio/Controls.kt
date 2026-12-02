@@ -291,7 +291,7 @@ private fun UpdateSection() {
             NumberField("Version number", code, { code = it.take(6) }, Modifier.weight(1f))
             Field("Version name", name, { name = it }, Modifier.weight(1f), placeholder = "2.5")
         }
-        Hint("Every app with a lower version number sees the popup. Reelune 2.4 is number 6, so the next build is 7.")
+        Hint("Every app with a lower version number sees the popup. Reelune 2.5 is number 7, so the next build is 8.")
         Field("Download link", url, { url = it })
         Field("What's new", notes, { notes = it }, singleLine = false, minLines = 3)
         SwitchRow("Force the update", force, { force = it }, "The popup can't be closed, so people must update to keep using the app.")
