@@ -40,6 +40,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Block
@@ -178,15 +180,18 @@ object AutoDetect {
         Boot.ensure(ctx); DetectPrefs.init(ctx)
         if (!DetectPrefs.on) return null
         val appProvider = if (via == "notif" && sender in setOf("bkash", "nagad", "rocket", "upay")) sender else null
-        val t = MfsParser.parse(sender, body) ?: appProvider?.let { MfsParser.parseApp(it, body) }
+        // a number/name the user tied to a wallet: its messages go to that wallet
+        val tied = if (via == "sms") Money.walletForSender(sender) else null
+        val t = (if (tied != null) MfsParser.parseAs(Money.providerOf(tied).ifBlank { "bank" }, sender, body) else null)
+            ?: MfsParser.parse(sender, body) ?: appProvider?.let { MfsParser.parseApp(it, body) }
         if (t == null) { if (!quiet && (appProvider != null || MfsParser.provider(sender, body) != null)) DetectPrefs.addLog(appProvider ?: sender, body, "unknown"); return null }
-        if (t.provider !in DetectPrefs.sources) { if (!quiet) DetectPrefs.addLog(t.provider, body, "off"); return null }
+        if (tied == null && t.provider !in DetectPrefs.sources) { if (!quiet) DetectPrefs.addLog(t.provider, body, "off"); return null }
         val time = t.time?.takeIf { kotlin.math.abs(it - System.currentTimeMillis()) < 40L * 24 * 3600_000 } ?: msgTime
         val ref = refOf(t)
         val dup = findDuplicate(t, ref, time)
         if (dup != null) { upgrade(ctx, dup, t, ref, time, via); if (!quiet) DetectPrefs.addLog(t.provider, body, "dup"); return null }
         if (DetectPrefs.ask && !quiet) { askFirst(ctx, sender, body, via, msgTime, t); DetectPrefs.addLog(t.provider, body, "asked"); return null }
-        val d = apply(ctx, t, ref, via, time, quiet)
+        val d = apply(ctx, t, ref, via, time, quiet, tied)
         if (!quiet) DetectPrefs.addLog(t.provider, body, if (d != null) "added" else "nowallet")
         return d
     }
@@ -226,8 +231,8 @@ object AutoDetect {
         return nw
     }
 
-    fun apply(ctx: Context, t: MfsTxn, ref: String, via: String, time: Long, quiet: Boolean = false): Detected? {
-        val w = walletFor(t) ?: return null
+    fun apply(ctx: Context, t: MfsTxn, ref: String, via: String, time: Long, quiet: Boolean = false, forced: Wallet? = null): Detected? {
+        val w = forced ?: walletFor(t) ?: return null
         // already said by voice a little while ago: don't count it twice
         val six = 6 * 3600_000L
         fun voiced(k: String, id: Long) = Money.sources["$k:$id"] == "voice"
@@ -398,6 +403,42 @@ object AutoDetect {
         return added
     }
 
+    /** One money message found by a wallet's quick scan. */
+    class Found(val sender: String, val body: String, val time: Long, val t: MfsTxn, val ref: String, val already: Boolean)
+
+    /** Quick scan: every money message in the inbox that belongs to [w] (newest first), marking the ones already added. */
+    fun scanFor(ctx: Context, w: Wallet, days: Int = 90): List<Found> {
+        if (!readSmsOn(ctx)) return emptyList()
+        val since = System.currentTimeMillis() - days * 24L * 3600_000
+        val prov = Money.providerOf(w)
+        val out = ArrayList<Found>()
+        try {
+            ctx.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms.DATE} > ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC")?.use { c ->
+                while (c.moveToNext()) {
+                    val addr = c.getString(0) ?: ""; val body = c.getString(1) ?: ""; val date = c.getLong(2)
+                    val tied = Money.walletForSender(addr)?.id == w.id
+                    val t = (if (tied) MfsParser.parseAs(prov.ifBlank { "bank" }, addr, body) else null) ?: MfsParser.parse(addr, body) ?: continue
+                    if (!tied) {
+                        if (prov.isBlank() || t.provider != prov) continue
+                        if (prov == "bank" && w.link.startsWith("bank:") && !w.link.removePrefix("bank:").equals(t.bank, true)) continue
+                    }
+                    val time = t.time?.takeIf { kotlin.math.abs(it - date) < 3L * 24 * 3600_000 } ?: date
+                    val ref = refOf(t)
+                    out += Found(addr, body, time, t, ref, isDuplicate(t, ref, time))
+                }
+            }
+        } catch (_: Exception) { }
+        return out
+    }
+
+    /** Adds the chosen quick-scan messages to [w], oldest first. */
+    fun addFound(ctx: Context, w: Wallet, list: List<Found>): Int {
+        var n = 0
+        list.sortedBy { it.time }.forEach { f -> if (!isDuplicate(f.t, f.ref, f.time) && apply(ctx, f.t, f.ref, "sms", f.time, quiet = true, forced = w) != null) n++ }
+        return n
+    }
+
     /** For the "try a message" box: what would be added, without saving. */
     fun preview(text: String): String? {
         val t = MfsParser.parse("", text) ?: MfsParser.parse("bkash", text)?.copy(provider = "mfs") ?: return null
@@ -497,41 +538,94 @@ fun AutoDetectScreen(a: Actions) {
         SubTopBar(S.autoDetect, a.back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
             Spacer(Modifier.height(8.dp))
-            DCard {
-                DSwitch(S.autoDetect, S.autoDetectDesc, DetectPrefs.on) { v ->
-                    DetectPrefs.updateOn(v)
-                    if (v) { if (!sms) askSmsPerms() else if (!listener) openListener() }
+            // status hero: on/off, what it watches, how much it caught
+            val nowMs = System.currentTimeMillis()
+            val dayStart = java.time.LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val live = Money.detected.filter { !it.undone }
+            val watched = Money.wallets.count { val p = Money.providerOf(it); (p.isNotBlank() && p != "none" && p in DetectPrefs.sources) || it.senders.isNotBlank() }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(if (DetectPrefs.on) listOf(P.hero, P.heroEnd) else listOf(Color(0xFF6B7280), Color(0xFF9CA3AF))))
+                    .padding(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Sms, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (DetectPrefs.on) S.detectIsOn else S.detectIsOff, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(if (DetectPrefs.on) S.detectWatching(watched) else S.autoDetectDesc, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.82f), maxLines = 2)
+                    }
+                    Switch(DetectPrefs.on, { v -> DetectPrefs.updateOn(v); if (v) { if (!sms) askSmsPerms() else if (!listener) openListener() } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = P.hero, checkedTrackColor = Color.White, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.3f), uncheckedBorderColor = Color.Transparent))
                 }
-            }
-
-            DLabel(S.detectPermissions)
-            DCard {
-                PermRow(Icons.Outlined.Notifications, S.permNotif, S.permNotifDesc, listener) { openListener() }
-                Divider(16.dp)
-                PermRow(Icons.Outlined.Sms, S.permSms, S.permSmsDesc, sms) { askSmsPerms() }
-                Divider(16.dp)
-                PermRow(Icons.Outlined.BatteryChargingFull, S.permBattery, S.permBatteryDesc, battery) { openBattery() }
-            }
-
-            DLabel(S.detectSources)
-            DCard {
-                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("bkash" to "bKash", "nagad" to "Nagad", "rocket" to "Rocket", "upay" to "Upay", "bank" to S.bankWord).forEach { (k, label) ->
-                        val sel = k in DetectPrefs.sources
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (sel) P.accent else P.line.copy(alpha = 0.6f))
-                                .clickable { DetectPrefs.toggleSource(k) }.padding(vertical = 7.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(if (sel) Icons.Filled.CheckCircle else Icons.Outlined.Block, null, tint = if (sel) P.onAccent else P.faint, modifier = Modifier.size(16.dp))
-                            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (sel) P.onAccent else P.muted, maxLines = 1)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        S.statToday to live.count { it.time >= dayStart },
+                        S.statWeek to live.count { it.time >= nowMs - 7L * 24 * 3600_000 },
+                        S.statAll to live.size,
+                    ).forEach { (label, n) ->
+                        Column(Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.14f)), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text(digits(n), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
                         }
                     }
                 }
-                Text(if (DetectPrefs.sources.isEmpty()) S.sourcesNoneWarn else S.sourcesHint, style = MaterialTheme.typography.bodySmall,
-                    color = if (DetectPrefs.sources.isEmpty()) P.danger else P.muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
             }
 
+            // setup steps
+            val done = listOf(sms, listener, battery).count { it }
+            Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(S.detectPermissions, style = MaterialTheme.typography.titleSmall, color = P.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(S.setupDone(done, 3), style = MaterialTheme.typography.labelMedium, color = if (done == 3) Color(0xFF1E9E61) else P.muted, fontWeight = FontWeight.SemiBold)
+            }
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(P.line)) {
+                Box(Modifier.fillMaxWidth(done / 3f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (done == 3) Color(0xFF1E9E61) else P.accent))
+            }
+            Spacer(Modifier.height(10.dp))
+            DCard {
+                StepRow(1, Icons.Outlined.Sms, S.permSms, S.permSmsDesc, sms) { askSmsPerms() }
+                Divider(16.dp)
+                StepRow(2, Icons.Outlined.Notifications, S.permNotif, S.permNotifDesc, listener) { openListener() }
+                Divider(16.dp)
+                StepRow(3, Icons.Outlined.BatteryChargingFull, S.permBattery, S.permBatteryDesc, battery) { openBattery() }
+            }
+
+            // which money services: brand-coloured tiles, all the same size
+            DLabel(S.detectSources)
+            val provs = listOf(
+                Triple("bkash", "bKash", Color(0xFFE2136E)), Triple("nagad", "Nagad", Color(0xFFEC6A1F)), Triple("rocket", "Rocket", Color(0xFF8C3494)),
+                Triple("upay", "Upay", Color(0xFF1B75BB)), Triple("bank", S.bankWord, Color(0xFF0E9AA7)),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                provs.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (k, label, col) ->
+                            val on = k in DetectPrefs.sources
+                            Column(
+                                Modifier.weight(1f).height(96.dp).clip(RoundedCornerShape(20.dp))
+                                    .background(if (on) col.copy(alpha = 0.10f) else P.card)
+                                    .border(if (on) 1.5.dp else 1.dp, if (on) col else P.line, RoundedCornerShape(20.dp))
+                                    .clickable { DetectPrefs.toggleSource(k) },
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                            ) {
+                                Box(Modifier.size(36.dp).clip(CircleShape).background(if (on) col else P.line), contentAlignment = Alignment.Center) {
+                                    if (k == "bank") Icon(Icons.Outlined.AccountBalance, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    else Text(label.take(1), style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) P.text else P.muted, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(if (on) S.onWord else S.offWord, style = MaterialTheme.typography.labelSmall, color = if (on) col else P.faint)
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            Text(if (DetectPrefs.sources.isEmpty()) S.sourcesNoneWarn else S.sourcesHint, style = MaterialTheme.typography.bodySmall,
+                color = if (DetectPrefs.sources.isEmpty()) P.danger else P.muted, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
             DLabel(S.simLabel)
             DCard {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -566,6 +660,8 @@ fun AutoDetectScreen(a: Actions) {
                 },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
             ) {
+                Icon(Icons.Outlined.Download, null, tint = P.accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(if (importing) S.importingSms else S.importSms, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold)
             }
 
@@ -667,6 +763,24 @@ private fun DSwitch(title: String, desc: String, checked: Boolean, onChange: (Bo
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = P.accent, checkedThumbColor = P.onAccent, uncheckedTrackColor = P.line, uncheckedBorderColor = P.line))
+    }
+}
+
+@Composable
+private fun StepRow(n: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, desc: String, ok: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = !ok, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(if (ok) Color(0xFF1E9E61).copy(alpha = 0.13f) else P.accentSoft), contentAlignment = Alignment.Center) {
+            if (ok) Icon(Icons.Filled.Check, null, tint = Color(0xFF1E9E61), modifier = Modifier.size(20.dp))
+            else Icon(icon, null, tint = P.accent, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(digits(n) + ". " + title, style = MaterialTheme.typography.bodyLarge, color = P.text, fontWeight = FontWeight.SemiBold)
+            Text(desc, style = MaterialTheme.typography.labelMedium, color = P.muted)
+        }
+        if (ok) Text(S.doneWord, style = MaterialTheme.typography.labelMedium, color = Color(0xFF1E9E61), fontWeight = FontWeight.SemiBold)
+        else Text(S.allow, style = MaterialTheme.typography.labelLarge, color = P.onAccent, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(P.accent).padding(horizontal = 12.dp, vertical = 7.dp))
     }
 }
 

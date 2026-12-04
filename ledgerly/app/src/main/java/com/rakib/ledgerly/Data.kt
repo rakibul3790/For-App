@@ -47,7 +47,11 @@ data class Expense(
     val rateDate: String = "",
     /** Wallet id the money came out of ("" = cash). */
     val wallet: String = "",
+    /** More categories besides [category], comma separated (one expense can be e.g. food + health). */
+    val cats: String = "",
 ) {
+    /** Every category of this expense, the main one first. */
+    val catKeys: List<String> get() = if (cats.isBlank()) listOf(category) else (listOf(category) + cats.split(',').map { it.trim() }.filter { it.isNotBlank() }).distinct()
     val date: LocalDate get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
     val clock: LocalTime get() = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalTime()
     val month: YearMonth get() = YearMonth.from(date)
@@ -77,6 +81,23 @@ fun millisOf(date: LocalDate, time: LocalTime = LocalTime.now()): Long =
 
 /** Sum in the display currency. Each entry is converted on its own (Rate Lock: at its own day's rate). */
 fun List<Expense>.total(): Double = sumOf { Fx.convert(it) }
+
+/** A budget/challenge key may name several categories joined with "+": "food+health". */
+fun catSet(key: String): Set<String> = key.split('+', ',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+
+/** The part of this expense that belongs to [keys] (an expense in 2 categories counts half in each, so totals still add up). */
+fun Expense.shareOf(keys: Set<String>): Double {
+    val ks = catKeys
+    val n = ks.count { it in keys }
+    return if (n == 0) 0.0 else Fx.convert(this) * n / ks.size
+}
+
+/** Spending per category, with multi-category expenses split evenly. */
+fun List<Expense>.byCategory(): List<Pair<Category, Double>> {
+    val m = HashMap<String, Double>()
+    forEach { e -> val ks = e.catKeys; val v = Fx.convert(e) / ks.size; ks.forEach { k -> m[k] = (m[k] ?: 0.0) + v } }
+    return m.map { Category.of(it.key) to it.value }.groupBy { it.first }.map { (c, l) -> c to l.sumOf { it.second } }.sortedByDescending { it.second }
+}
 
 /** The entry's amount shown in the display currency. */
 val Expense.shown: Double get() = Fx.convert(this)
@@ -115,6 +136,7 @@ object Store {
         currency = o.optString("currency").ifBlank { Prefs.currencyCode },
         rateDate = o.optString("rateDate"),
         wallet = o.optString("wallet"),
+        cats = o.optString("cats"),
     )
 
     private fun load() {
@@ -145,7 +167,7 @@ object Store {
     private fun toJson(e: Expense): JSONObject = JSONObject()
         .put("id", e.id).put("item", e.item).put("amount", e.amount).put("category", e.category)
         .put("time", e.time).put("note", e.note).put("updated", e.updated)
-        .put("currency", e.currency).put("rateDate", e.rateDate).put("wallet", e.wallet)
+        .put("currency", e.currency).put("rateDate", e.rateDate).put("wallet", e.wallet).put("cats", e.cats)
 
     private fun save(notify: Boolean = true) {
         val arr = JSONArray()

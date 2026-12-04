@@ -163,18 +163,20 @@ fun SettingsScreen(a: Actions) {
             a.toast(S.imported(Store.importCsv(text)))
         } catch (_: Exception) { a.toast(S.failed) }
     }
-    val fullExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val fullExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         AppLock.external = false
         if (uri != null) try {
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(FullBackup.export().toByteArray(Charsets.UTF_8)) }
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(FullBackup.exportZip(ctx)) }
             a.toast(S.fullBackupSaved)
         } catch (_: Exception) { a.toast(S.failed) }
     }
     val fullImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         AppLock.external = false
         if (uri != null) try {
-            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-            a.toast(S.fullRestored(FullBackup.import(text)))
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+            val r = FullBackup.importAny(ctx, bytes)
+            a.toast(S.fullRestored(r.first))
+            if (r.second) FullBackup.restartSoon(ctx)
         } catch (_: Exception) { a.toast(S.fullRestoreFailed) }
     }
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { AppLock.external = false }
@@ -428,9 +430,9 @@ fun SettingsScreen(a: Actions) {
                 Divider(16.dp)
                 SettingRow(S.importTitle, onClick = { a.go(Route.ImportStatement) })
                 Divider(16.dp)
-                SettingRow(S.fullBackup, onClick = { AppLock.external = true; fullExport.launch("ledgerly-full-${LocalDate.now()}.json") })
+                SettingRow(S.fullBackup, onClick = { AppLock.external = true; fullExport.launch("ledgerly-full-${LocalDate.now()}.zip") })
                 Divider(16.dp)
-                SettingRow(S.fullRestore, onClick = { AppLock.external = true; fullImport.launch(arrayOf("application/json", "text/*", "application/octet-stream", "*/*")) })
+                SettingRow(S.fullRestore, onClick = { AppLock.external = true; fullImport.launch(arrayOf("application/zip", "application/json", "text/*", "application/octet-stream", "*/*")) })
                 Divider(16.dp)
                 SettingRow(S.exportCsv, onClick = { AppLock.external = true; exportLauncher.launch("ledgerly-backup-${LocalDate.now()}.csv") })
                 Divider(16.dp)

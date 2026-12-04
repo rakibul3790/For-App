@@ -103,7 +103,7 @@ fun SplitBillSheet(today: LocalDate, onDone: (String?) -> Unit) {
     var nameInput by remember { mutableStateOf("") }
     val people = remember { mutableStateListOf<String>() }
     var payer by remember { mutableStateOf<String?>(null) }    // null = me
-    var cat by remember { mutableStateOf("food") }
+    var cats by remember { mutableStateOf(setOf("food")) }
     var saved by remember { mutableStateOf<String?>(null) }
     val amt = amountOf(total)
     val n = people.size + 1
@@ -384,7 +384,7 @@ private fun IncomeVsSpending(now: YearMonth) {
 
 @Composable
 private fun CategoryDonut(ym: YearMonth) {
-    val rows = Store.inMonth(ym).groupBy { Category.of(it.category) }.map { it.key to it.value.total() }.sortedByDescending { it.second }
+    val rows = Store.inMonth(ym).byCategory()
     val total = rows.sumOf { it.second }
     if (total <= 0.0) { Text(S.noData, style = MaterialTheme.typography.bodyMedium, color = P.muted); return }
     val sweep = remember(ym) { Animatable(0f) }
@@ -520,7 +520,7 @@ fun ChallengesScreen(today: LocalDate, a: Actions) {
 fun challengeTitle(c: Challenge): String = when (c.type) {
     "nospend" -> S.chNoSpendTitle(c.target.toInt(), c.days)
     "streak" -> S.chStreakTitle(c.days)
-    "category" -> S.chCategoryTitle(S.categoryName(Category.of(c.category)), money(c.target), c.days)
+    "category" -> S.chCategoryTitle(catLabel(c.category), money(c.target), c.days)
     else -> S.chLimitTitle(money(c.target), c.days)
 }
 
@@ -540,7 +540,7 @@ private fun NewChallengeSheet(today: LocalDate, onDone: () -> Unit) {
             Box(
                 Modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (ok) P.accent else P.line)
                     .clickable(enabled = ok) {
-                        Money.challenges.add(Challenge(Money.newId(), type, if (type == "streak") days.toDouble() else t!!, today.toString(), days, if (type == "category") cat else ""))
+                        Money.challenges.add(Challenge(Money.newId(), type, if (type == "streak") days.toDouble() else t!!, today.toString(), days, if (type == "category") cats.joinToString("+") else ""))
                         Money.save(); ctl.close()
                     }.padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center,
@@ -572,9 +572,10 @@ private fun NewChallengeSheet(today: LocalDate, onDone: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Category.entries.forEach { c ->
-                        val sel = c.key == cat
+                        val sel = c.key in cats
                         Text(S.categoryName(c), style = MaterialTheme.typography.labelLarge, color = if (sel) P.onAccent else P.text,
-                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) c.color() else P.card).border(1.dp, if (sel) c.color() else P.line, RoundedCornerShape(14.dp)).clickable { cat = c.key }.padding(horizontal = 12.dp, vertical = 8.dp))
+                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) c.color() else P.card).border(1.dp, if (sel) c.color() else P.line, RoundedCornerShape(14.dp))
+                                .clickable { cats = if (sel) (cats - c.key).ifEmpty { cats } else cats + c.key }.padding(horizontal = 12.dp, vertical = 8.dp))
                     }
                 }
             }

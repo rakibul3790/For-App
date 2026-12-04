@@ -748,7 +748,7 @@ fun App(showIntro: Boolean = false) {
                     Route.ZeroBudget -> ZeroBudgetScreen(today, actions)
                     Route.Rules -> RulesScreen(actions)
                     Route.Badges -> BadgesScreen(actions)
-                    Route.YearReview -> YearReviewScreen(today, actions)
+                    Route.YearReview -> RecapScreen(today, actions)
                     Route.ImportStatement -> ImportStatementScreen(actions)
                     Route.AiMonth -> AiMonthScreen(today, actions)
                     is Route.WalletDetail -> WalletScreen(top.id, actions)

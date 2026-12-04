@@ -235,8 +235,7 @@ object Gemini {
         sb.append("MONTH TOTALS (exact):\n")
         all.groupBy { it.month }.toSortedMap().forEach { (m, list) ->
             sb.append(m).append(": ").append(plainAmount(list.total())).append(" | by category: ")
-            sb.append(list.groupBy { it.category }.entries.sortedByDescending { e -> e.value.total() }
-                .joinToString(", ") { e -> e.key + " " + plainAmount(e.value.total()) })
+            sb.append(list.byCategory().joinToString(", ") { e -> e.first.key + " " + plainAmount(e.second) })
             sb.append("\n")
         }
         sb.append("\nDAY TOTALS (exact):\n")

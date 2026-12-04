@@ -17,7 +17,9 @@ import java.time.YearMonth
 
 /** [link]: which messages update this wallet ("bkash", "nagad", "rocket", "upay", "bank" or "bank:<name>"; "" = guess from the name). */
 data class Wallet(val id: String, val name: String, val kind: String = "other", val opening: Double = 0.0, val link: String = "",
-                  val hidden: Boolean = false, val currency: String = "")
+                  val hidden: Boolean = false, val currency: String = "",
+                  /** Extra SMS senders (numbers or names) whose messages belong to this wallet, comma separated. */
+                  val senders: String = "")
 
 /** Money moved from one wallet to another (cash out, cash in, add money) — neither spending nor income. */
 data class Transfer(
@@ -121,7 +123,7 @@ object Money {
         o.optJSONObject("sources")?.let { b -> b.keys().forEach { k -> sources[k] = b.optString(k) } }
         o.optJSONArray("challenges")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { challenges += Challenge(it.getLong("id"), it.optString("type"), it.optDouble("target", 0.0), it.optString("start"), it.optInt("days", 7), it.optString("category")) } }
         o.optJSONArray("noSpend")?.let { a -> for (i in 0 until a.length()) noSpendDays += a.getString(i) }
-        o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { wallets += Wallet(it.getString("id"), it.optString("name"), it.optString("kind", "other"), it.optDouble("opening", 0.0), it.optString("link"), it.optBoolean("hidden"), it.optString("currency")) } }
+        o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { wallets += Wallet(it.getString("id"), it.optString("name"), it.optString("kind", "other"), it.optDouble("opening", 0.0), it.optString("link"), it.optBoolean("hidden"), it.optString("currency"), it.optString("senders")) } }
         if (wallets.none { it.id == CASH }) wallets.add(0, Wallet(CASH, "", "cash"))
         o.optJSONArray("incomes")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { incomes += Income(it.getLong("id"), it.optString("title"), it.optDouble("amount", 0.0), it.optString("currency", Prefs.currencyCode), it.optString("wallet", CASH), it.getLong("time"), it.optString("rateDate")) } }
         o.optJSONArray("goals")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { goals += Goal(it.getLong("id"), it.optString("name"), it.optDouble("target", 0.0), it.optDouble("saved", 0.0), it.optString("deadline"), it.optString("wallet")) } }
@@ -135,7 +137,7 @@ object Money {
 
     fun toJson(): JSONObject {
         val o = JSONObject()
-        o.put("wallets", JSONArray().apply { wallets.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind).put("opening", it.opening).put("link", it.link).put("hidden", it.hidden).put("currency", it.currency)) } })
+        o.put("wallets", JSONArray().apply { wallets.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind).put("opening", it.opening).put("link", it.link).put("hidden", it.hidden).put("currency", it.currency).put("senders", it.senders)) } })
         o.put("transfers", JSONArray().apply { transfers.forEach { put(JSONObject().put("id", it.id).put("from", it.from).put("to", it.to).put("amount", it.amount).put("currency", it.currency).put("time", it.time).put("note", it.note).put("rateDate", it.rateDate)) } })
         o.put("adjusts", JSONArray().apply { adjusts.forEach { put(JSONObject().put("id", it.id).put("wallet", it.wallet).put("delta", it.delta).put("currency", it.currency).put("time", it.time).put("note", it.note).put("rateDate", it.rateDate)) } })
         o.put("detected", JSONArray().apply { detected.take(400).forEach { d -> put(JSONObject().put("id", d.id).put("provider", d.provider).put("ref", d.ref).put("via", d.via).put("type", d.type).put("amount", d.amount).put("wallet", d.wallet).put("time", d.time).put("undone", d.undone).put("summary", d.summary).put("parts", JSONArray(d.parts.map { "${it.first}:${it.second}" }))) } })
@@ -221,6 +223,19 @@ object Money {
     )
 
     /** The message source a wallet follows: its explicit link, else guessed from its name. */
+    /** "01712-345678", "+8801712345678" and "1712345678" are the same sender. */
+    fun senderKey(s: String): String {
+        val d = s.filter { it.isDigit() }
+        return if (d.length >= 10) d.takeLast(10) else s.trim().lowercase()
+    }
+
+    /** The wallet a sender was tied to by the user, if any. */
+    fun walletForSender(sender: String): Wallet? {
+        if (sender.isBlank()) return null
+        val k = senderKey(sender)
+        return wallets.firstOrNull { w -> w.senders.split(',').map { it.trim() }.filter { it.isNotBlank() }.any { senderKey(it) == k } }
+    }
+
     fun providerOf(w: Wallet): String {
         if (w.link.isNotBlank()) return w.link.substringBefore(":")
         val n = w.name.lowercase()
@@ -311,7 +326,7 @@ object Money {
     }
 
     fun spentIn(ym: YearMonth, category: String? = null): Double =
-        Store.inMonth(ym).filter { category == null || it.category == category }.sumOf { it.shown }
+        if (category == null) Store.inMonth(ym).sumOf { it.shown } else catSet(category).let { ks -> Store.inMonth(ym).sumOf { it.shareOf(ks) } }
 
     /** New 80% / 100% crossings this month (each reported once). */
     fun budgetAlerts(today: LocalDate): List<String> {

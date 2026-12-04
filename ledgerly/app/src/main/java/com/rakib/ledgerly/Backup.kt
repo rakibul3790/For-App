@@ -138,9 +138,9 @@ object Backup {
     private const val PREFIX = "ledgerly-backup-"
     private const val WORK = "ledgerly-auto-backup"
 
-    fun fileName(d: LocalDate) = "$PREFIX$d.json"
+    fun fileName(d: LocalDate) = "$PREFIX$d.zip"
     private fun dateOf(name: String): LocalDate? =
-        if (!name.startsWith(PREFIX)) null else runCatching { LocalDate.parse(name.removePrefix(PREFIX).removeSuffix(".json")) }.getOrNull()
+        if (!name.startsWith(PREFIX)) null else runCatching { LocalDate.parse(name.removePrefix(PREFIX).removeSuffix(".zip").removeSuffix(".json")) }.getOrNull()
 
     /** Checks twice a day; a backup is made once the chosen number of days has passed. */
     fun schedule(ctx: Context) {
@@ -160,7 +160,7 @@ object Backup {
     suspend fun run(ctx: Context): Outcome = withContext(Dispatchers.IO) {
         Boot.ensure(ctx); BackupPrefs.init(ctx)
         val today = LocalDate.now()
-        val json = FullBackup.export().toByteArray(Charsets.UTF_8)
+        val json = FullBackup.exportZip(ctx)
         var phone = ""; var drive = ""; var error: String? = null; var kept = 0
         if (BackupPrefs.folderOn && BackupPrefs.folderUri.isNotBlank()) {
             phone = try { kept = maxOf(kept, toFolder(ctx, json, today)); "ok" } catch (e: Exception) { error = e.message; "fail" }
@@ -180,9 +180,9 @@ object Backup {
         val dir = tree.findFile(FOLDER)?.takeIf { it.isDirectory } ?: tree.createDirectory(FOLDER) ?: error("couldn't make the folder")
         val name = fileName(today)
         dir.findFile(name)?.delete()
-        val file = dir.createFile("application/json", name) ?: error("couldn't make the file")
+        val file = dir.createFile("application/zip", name) ?: error("couldn't make the file")
         ctx.contentResolver.openOutputStream(file.uri, "w")?.use { it.write(data) } ?: error("couldn't write")
-        // rename if the provider added its own extension ("….json.json")
+        // rename if the provider added its own extension ("….zip.zip")
         if (file.name != name) runCatching { file.renameTo(name) }
         if (BackupPrefs.autoDelete) {
             val cutoff = today.minusDays((BackupPrefs.keepDays - 1).toLong())
@@ -286,9 +286,9 @@ object Drive {
 
     fun upload(token: String, folder: String, name: String, data: ByteArray) {
         val boundary = "ledgerly" + System.currentTimeMillis()
-        val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put(folder)).put("mimeType", "application/json").toString()
+        val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put(folder)).put("mimeType", "application/zip").toString()
         val out = ByteArrayOutputStream()
-        out.write("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: application/json\r\n\r\n".toByteArray())
+        out.write("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: application/zip\r\n\r\n".toByteArray())
         out.write(data)
         out.write("\r\n--$boundary--".toByteArray())
         call("POST", "$UPLOAD/files?uploadType=multipart&fields=id", token, out.toByteArray(), "multipart/related; boundary=$boundary")
@@ -319,8 +319,10 @@ fun BackupScreen(a: Actions) {
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
-                val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                a.toast(S.fullRestored(FullBackup.import(text)))
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                val r = FullBackup.importAny(ctx, bytes)
+                a.toast(S.fullRestored(r.first))
+                if (r.second) FullBackup.restartSoon(ctx)
             } catch (_: Exception) { a.toast(S.restoreFailed) }
         }
     }
@@ -439,7 +441,7 @@ fun BackupScreen(a: Actions) {
                     }
                 }
                 BButton(S.restoreBackup, primary = false, Modifier.weight(1f)) {
-                    AppLock.external = true; restore.launch(arrayOf("application/json", "text/*", "application/octet-stream", "*/*"))
+                    AppLock.external = true; restore.launch(arrayOf("application/zip", "application/json", "text/*", "application/octet-stream", "*/*"))
                 }
             }
             Spacer(Modifier.height(28.dp))

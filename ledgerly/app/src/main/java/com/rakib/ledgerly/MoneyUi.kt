@@ -48,6 +48,10 @@ import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.CallSplit
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Share
 import java.time.ZoneId
@@ -146,7 +150,7 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
     val income = Money.incomeIn(ym)
     val spent = Money.spentIn(ym)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    androidx.compose.runtime.LaunchedEffect(focus) { if (focus == "debts") { kotlinx.coroutines.delay(250); listState.animateScrollToItem(1) } }
+    androidx.compose.runtime.LaunchedEffect(focus) { if (focus == "debts") { kotlinx.coroutines.delay(250); listState.animateScrollToItem(4) } }
 
     Column(Modifier.fillMaxSize()) {
         SubTopBar(S.moneyTitle, a.back)
@@ -170,14 +174,15 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                     }
                 }
             }
+            // 1 · quick actions: four equal buttons
             item {
-                ForecastCard(today)
-                RecurringCard(today) { a.toast(S.billAdded(it)) }
-            }
-            // 1 · lent & borrowed, right under the balance
-            item {
-                MoneySection(S.debts, S.add) { editDebt = null; debtPerson = ""; sheet = "debt" }
-                DebtsCard(today, onPerson = { personKey = it }, onAdd = { editDebt = null; debtPerson = ""; sheet = "debt" })
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MoneyQuick(Icons.Outlined.Payments, S.addIncome, Green, Modifier.weight(1f)) { sheet = "income" }
+                    MoneyQuick(Icons.Outlined.SwapHoriz, S.transferWord, Color(0xFF2F6FDE), Modifier.weight(1f)) { sheet = "transfer" }
+                    MoneyQuick(Icons.Outlined.Handshake, S.debtsShort, Orange, Modifier.weight(1f)) { editDebt = null; debtPerson = ""; sheet = "debt" }
+                    MoneyQuick(Icons.Outlined.CallSplit, S.splitShort, Color(0xFF7C3AED), Modifier.weight(1f)) { a.openSplit() }
+                }
             }
             // 2 · wallets
             item {
@@ -202,8 +207,13 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                 )
             }
             item {
-                MoneySection(S.toolsTitle, "") {}
-                ToolsGrid(a)
+                ForecastCard(today)
+                RecurringCard(today) { a.toast(S.billAdded(it)) }
+            }
+            // 1 · lent & borrowed, right under the balance
+            item {
+                MoneySection(S.debts, S.add) { editDebt = null; debtPerson = ""; sheet = "debt" }
+                DebtsCard(today, onPerson = { personKey = it }, onAdd = { editDebt = null; debtPerson = ""; sheet = "debt" })
             }
             // 3 · budget
             item {
@@ -278,6 +288,11 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                     }
                 }
             }
+            // last · more tools
+            item {
+                MoneySection(S.toolsTitle, "") {}
+                ToolsGrid(a)
+            }
         }
     }
 
@@ -291,6 +306,7 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
         "goal" -> GoalSheet(editGoal, a.toastUndo, onDone = { sheet = null })
         "bill" -> BillSheet(editBill, a.toastUndo, onDone = { sheet = null })
         "debt" -> DebtSheet(editDebt, a.toastUndo, prefill = debtPerson, onDone = { sheet = null; debtPerson = "" })
+        "transfer" -> TransferSheet(Money.CASH, a.toastUndo, onDone = { sheet = null })
     }
 }
 
@@ -319,11 +335,21 @@ private fun BalanceCard(income: Double, spent: Double, onIncome: () -> Unit, onW
             Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = 0.18f)))
             HeroFigure(S.savedThisMonth, money(income - spent), Modifier.weight(1f).padding(start = 10.dp))
         }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HeroButton(S.addIncome, onIncome)
-            HeroButton(S.addWallet, onWallet)
+    }
+}
+
+/** One of the four equal quick buttons under the balance. */
+@Composable
+private fun MoneyQuick(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.height(88.dp).clip(RoundedCornerShape(20.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         }
+        Spacer(Modifier.height(7.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -669,7 +695,7 @@ private fun BudgetCard(today: LocalDate, spent: Double, onEdit: (String?) -> Uni
         val cats = Money.budgets.filterKeys { it != "all" }
         cats.entries.forEachIndexed { i, (key, limit) ->
             if (i > 0 || all != null) Divider(14.dp)
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { BudgetBar(S.categoryName(Category.of(key)), Money.spentIn(ym, key), limit) { onEdit(key) } }
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { BudgetBar(catLabel(key), Money.spentIn(ym, key), limit) { onEdit(key) } }
         }
         Divider(14.dp)
         Text(S.addCategoryBudget, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold,
@@ -851,12 +877,14 @@ private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: 
     var link by remember { mutableStateOf(w?.link ?: "") }
     var hidden by remember { mutableStateOf(w?.hidden ?: false) }
     var wcur by remember { mutableStateOf(w?.currency ?: "") }
+    var senders by remember { mutableStateOf(w?.senders ?: "") }
     FormSheet(
         if (w == null) S.addWallet else S.editWallet, onDismiss = onDone, canSave = name.isNotBlank() || isCash,
         onDelete = if (w != null && !isCash) ({ Money.deleteWallet(w.id); undo(S.deleted) { Money.upsertWallet(w) } }) else null,
         onSave = {
             val open = amountOf(opening) ?: opening.trim().toDoubleOrNull() ?: 0.0
-            Money.upsertWallet(Wallet(w?.id ?: ("w" + Money.newId()), if (isCash && name == S.walletCash) "" else name.trim(), if (isCash) "cash" else kind, open, link, hidden, wcur))
+            Money.upsertWallet(Wallet(w?.id ?: ("w" + Money.newId()), if (isCash && name == S.walletCash) "" else name.trim(), if (isCash) "cash" else kind, open, link, hidden, wcur,
+                senders.split(',', '\n').map { it.trim() }.filter { it.isNotBlank() }.joinToString(",")))
         },
     ) {
         if (w == null) {
@@ -897,7 +925,9 @@ private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: 
                         modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) P.accent else P.accentSoft).clickable { link = k }.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
             }
-            Text(S.walletLinkHint, style = MaterialTheme.typography.bodySmall, color = P.muted)
+            Text(S.walletLinkHint, style = MaterialTheme.typography.bodySmall, color = P.muted, modifier = Modifier.padding(bottom = 12.dp))
+            Field(senders, { senders = it }, S.walletSenders, placeholder = "01XXXXXXXXX, 16216")
+            Text(S.walletSendersHint, style = MaterialTheme.typography.bodySmall, color = P.muted)
         }
         Spacer(Modifier.height(14.dp))
         Text(S.walletCurrency, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
@@ -922,22 +952,35 @@ private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BudgetSheet(key0: String?, onDone: () -> Unit) {
-    var key by remember { mutableStateOf(key0 ?: (Category.entries.firstOrNull { !Money.budgets.containsKey(it.key) }?.key ?: "all")) }
-    var limit by remember { mutableStateOf(Money.budgets[key]?.let { plainAmount(it) } ?: "") }
+    // the budget covers "all" spending, or one or more categories together ("food+health")
+    var sel by remember { mutableStateOf(if (key0 == null) setOf(Category.entries.firstOrNull { !Money.budgets.containsKey(it.key) }?.key ?: "all") else catSet(key0)) }
+    val key = if ("all" in sel) "all" else Category.entries.map { it.key }.filter { it in sel }.joinToString("+")
+    var limit by remember { mutableStateOf(Money.budgets[key0 ?: key]?.let { plainAmount(it) } ?: "") }
     FormSheet(
-        S.monthlyBudget, onDismiss = onDone, canSave = amountOf(limit) != null || limit.isBlank(),
-        onDelete = if (Money.budgets.containsKey(key)) ({ Money.setBudget(key, null) }) else null,
-        onSave = { Money.setBudget(key, amountOf(limit)) },
+        S.monthlyBudget, onDismiss = onDone, canSave = key.isNotBlank() && (amountOf(limit) != null || limit.isBlank()),
+        onDelete = if (key0 != null && Money.budgets.containsKey(key0)) ({ Money.setBudget(key0, null) }) else null,
+        onSave = {
+            if (key0 != null && key0 != key) Money.setBudget(key0, null)
+            Money.setBudget(key, amountOf(limit))
+        },
     ) {
-        Text(S.budgetFor, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
+        Text(S.budgetFor, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 4.dp))
+        Text(S.budgetMultiHint, style = MaterialTheme.typography.bodySmall, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
             (listOf("all") + Category.entries.map { it.key }).forEach { k ->
-                val sel = k == key
+                val on = k in sel
                 Text(
                     if (k == "all") S.allSpending else S.categoryName(Category.of(k)),
-                    style = MaterialTheme.typography.labelLarge, color = if (sel) P.onAccent else P.text,
-                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) P.accent else P.card).border(1.dp, if (sel) P.accent else P.line, RoundedCornerShape(14.dp))
-                        .clickable { key = k; limit = Money.budgets[k]?.let { plainAmount(it) } ?: "" }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelLarge, color = if (on) P.onAccent else P.text,
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) P.accent else P.card).border(1.dp, if (on) P.accent else P.line, RoundedCornerShape(14.dp))
+                        .clickable {
+                            sel = when {
+                                k == "all" -> setOf("all")
+                                on -> (sel - k).ifEmpty { sel }
+                                else -> sel - "all" + k
+                            }
+                            if (key0 == null) limit = Money.budgets[if ("all" in sel) "all" else Category.entries.map { it.key }.filter { it in sel }.joinToString("+")]?.let { plainAmount(it) } ?: ""
+                        }.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
@@ -1170,11 +1213,18 @@ fun WalletScreen(id: String, a: Actions) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WAction(Icons.Outlined.SwapHoriz, S.transferWord, Modifier.weight(1f)) { sheet = "transfer" }
-                    WAction(Icons.Outlined.Tune, S.setBalance, Modifier.weight(1f)) { sheet = "balance" }
-                    WAction(Icons.Outlined.Edit, S.edit, Modifier.weight(1f)) { sheet = "edit" }
-                    WAction(Icons.Outlined.Description, S.statementShort, Modifier.weight(1f)) { sheet = "statement" }
+                // six equal buttons, two rows of three
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WAction(Icons.Outlined.ManageSearch, S.quickScan, Modifier.weight(1f)) { sheet = "scan" }
+                        WAction(Icons.Outlined.AddPhotoAlternate, S.fromPhotoShort, Modifier.weight(1f)) { sheet = "photo" }
+                        WAction(Icons.Outlined.SwapHoriz, S.transferWord, Modifier.weight(1f)) { sheet = "transfer" }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WAction(Icons.Outlined.Tune, S.setBalance, Modifier.weight(1f)) { sheet = "balance" }
+                        WAction(Icons.Outlined.Description, S.statementShort, Modifier.weight(1f)) { sheet = "statement" }
+                        WAction(Icons.Outlined.Edit, S.edit, Modifier.weight(1f)) { sheet = "edit" }
+                    }
                 }
                 MoneySection(S.walletTxns, S.transferWord) { sheet = "transfer" }
                 if (lines.isEmpty()) Card { EmptyLine(Icons.AutoMirrored.Outlined.ReceiptLong, S.noWalletTxns) { sheet = "transfer" } }
@@ -1217,6 +1267,8 @@ fun WalletScreen(id: String, a: Actions) {
         "balance" -> SetBalanceSheet(w.id, onDone = { sheet = null })
         "edit" -> WalletSheet(w, a.toastUndo, onDone = { sheet = null })
         "statement" -> StatementSheet(w.id, a, onDone = { sheet = null })
+        "scan" -> QuickScanSheet(w, a, onDone = { sheet = null })
+        "photo" -> PhotoReadSheet(w, a, onDone = { sheet = null })
     }
     picked?.let { l ->
         AppSheet(onDismiss = { picked = null }) { ctl ->
@@ -1253,8 +1305,8 @@ fun WalletScreen(id: String, a: Actions) {
 @Composable
 private fun WAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier.height(74.dp).clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Icon(icon, null, tint = P.accent, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(4.dp))
@@ -1269,6 +1321,7 @@ private fun SourceChip(source: String) {
         "voice" -> Icons.Outlined.Mic to S.voiceWord
         "sms" -> Icons.Outlined.Sms to "SMS"
         "notif" -> Icons.Outlined.Notifications to S.notifWord
+        "photo" -> Icons.Outlined.Image to S.photoWord
         else -> return
     }
     Spacer(Modifier.width(6.dp))

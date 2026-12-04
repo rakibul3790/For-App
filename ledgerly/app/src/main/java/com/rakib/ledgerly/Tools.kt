@@ -498,7 +498,7 @@ fun YearReviewScreen(today: LocalDate, a: Actions) {
     val list = Store.expenses.filter { it.date.year == year }
     val total = list.sumOf { it.shown }
     val income = Money.incomes.filter { it.date.year == year }.sumOf { Money.incomeShown(it) }
-    val byCat = list.groupBy { it.category }.mapValues { (_, v) -> v.sumOf { it.shown } }.entries.sortedByDescending { it.value }
+    val byCat = list.byCategory().map { java.util.AbstractMap.SimpleEntry(it.first.key, it.second) }
     val biggest = list.maxByOrNull { it.shown }
     val byMonth = list.groupBy { YearMonth.from(it.date) }.mapValues { (_, v) -> v.sumOf { it.shown } }
     val topMonth = byMonth.maxByOrNull { it.value }

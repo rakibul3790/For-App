@@ -599,7 +599,7 @@ private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 
 @Composable
 private fun CategoryChips(list: List<Expense>) {
-    val rows = list.groupBy { Category.of(it.category) }.map { it.key to it.value.total() }.sortedByDescending { it.second }
+    val rows = list.byCategory()
     androidx.compose.foundation.lazy.LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -739,12 +739,9 @@ fun TodayScreen(today: LocalDate, a: Actions) {
                                 val w = (maxWidth - 24.dp) / 4
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                                     QuickAction(Icons.Filled.Add, S.add, Modifier.width(w), dropMode = VoiceMode.EXPENSE) { a.openEditor(EditorRequest(null, today)) }
-                                    QuickAction(Icons.Filled.Mic, S.voice, Modifier.width(w)) { a.startVoice(today) }
                                     QuickAction(Icons.AutoMirrored.Outlined.StickyNote2, S.tabNotes, Modifier.width(w), dropMode = VoiceMode.NOTE) { a.openNotes() }
                                     QuickAction(Icons.Outlined.AccountBalanceWallet, S.moneyTile, Modifier.width(w)) { a.openMoney() }
                                     QuickAction(Icons.Outlined.DocumentScanner, S.scanShort, Modifier.width(w)) { a.scanReceipt() }
-                                    QuickAction(Icons.Outlined.Handshake, S.debtsShort, Modifier.width(w)) { a.openDebts() }
-                                    QuickAction(Icons.Outlined.CallSplit, S.splitShort, Modifier.width(w)) { a.openSplit() }
                                     QuickAction(Icons.Outlined.CalendarMonth, S.calendar, Modifier.width(w)) { a.openCalendar() }
                                     QuickAction(Icons.Outlined.PieChart, S.charts, Modifier.width(w)) { a.openCharts() }
                                     QuickAction(Icons.Outlined.LocalFireDepartment, S.challengesShort, Modifier.width(w)) { a.openChallenges() }
@@ -1005,7 +1002,7 @@ private fun SearchPanel(today: LocalDate, a: Actions) {
         .filter { e ->
             when (period) { 1 -> e.month == YearMonth.from(today); 2 -> !e.date.isBefore(today.minusDays(29)); else -> true }
         }
-        .filter { cat == null || it.category == cat }
+        .filter { cat == null || cat in it.catKeys }
         .filter { wallet == null || it.wallet.ifBlank { Money.CASH } == wallet }
         .filter { e ->
             if (words.isEmpty()) true else {

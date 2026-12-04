@@ -54,7 +54,7 @@ object MonthPdf {
 
         // categories
         c.drawText(S.byCategory, m, y, h2); y += 16f
-        val byCat = list.groupBy { Category.of(it.category) }.map { it.key to it.value.total() }.sortedByDescending { it.second }
+        val byCat = list.byCategory()
         val maxV = byCat.maxOfOrNull { it.second } ?: 1.0
         byCat.forEach { (cat, v) ->
             c.drawText(S.categoryName(cat), m, y + 10f, body)

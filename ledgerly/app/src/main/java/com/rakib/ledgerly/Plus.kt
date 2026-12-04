@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,6 +54,9 @@ object PlusPrefs {
     var seenBadges by mutableStateOf(setOf<String>()); private set
     var dismissed by mutableStateOf(setOf<String>()); private set
     var nisab by mutableStateOf(0.0); private set
+    /** The assistant companion's spot, in dp from the bottom-right corner (both ≤ 0). */
+    var avatarX = 0f; private set
+    var avatarY = 0f; private set
 
     fun init(ctx: Context) {
         if (sp != null) return
@@ -61,12 +66,14 @@ object PlusPrefs {
         seenBadges = p.getStringSet("seenBadges", null)?.toSet() ?: emptySet()
         dismissed = p.getStringSet("dismissed", null)?.toSet() ?: emptySet()
         nisab = p.getFloat("nisab", 0f).toDouble()
+        avatarX = p.getFloat("avatarX", 0f); avatarY = p.getFloat("avatarY", 0f)
     }
     private fun edit(b: SharedPreferences.Editor.() -> Unit) { sp?.edit()?.apply(b)?.apply() }
     fun updateTextScale(v: Float) { textScale = v; edit { putFloat("textScale", v) } }
     fun updateVoiceReply(v: Boolean) { voiceReply = v; edit { putBoolean("voiceReply", v) } }
     fun markSeen(keys: Set<String>) { seenBadges = seenBadges + keys; edit { putStringSet("seenBadges", seenBadges) } }
     fun dismiss(key: String) { dismissed = dismissed + key; edit { putStringSet("dismissed", dismissed) } }
+    fun updateAvatarPos(x: Float, y: Float) { avatarX = x; avatarY = y; edit { putFloat("avatarX", x).putFloat("avatarY", y) } }
     fun updateNisab(v: Double) { nisab = v; edit { putFloat("nisab", v.toFloat()) } }
 }
 
@@ -321,40 +328,48 @@ fun RecurringCard(today: LocalDate, onAdded: (String) -> Unit) {
 
 /* ================================================================ tools grid (Money page + Settings) */
 
-private class Tool(val icon: ImageVector, val label: String, val color: Color, val route: Route)
+private class Tool(val icon: ImageVector, val label: String, val desc: String, val color: Color, val route: Route)
 
+/** The extra tools as a grid of identical cards: two per row, every card the same height and width. */
 @Composable
 fun ToolsGrid(a: Actions) {
     val newBadges = Badges.all().count { it.earned && it.key !in PlusPrefs.seenBadges }
     val tools = listOf(
-        Tool(Icons.Outlined.AccountBalance, S.loansTitle, Color(0xFF2F6FDE), Route.Loans),
-        Tool(Icons.Outlined.VolunteerActivism, S.zakatTitle, Color(0xFF1E9E61), Route.Zakat),
-        Tool(Icons.Outlined.PieChart, S.zeroTitle, Color(0xFFE0782A), Route.ZeroBudget),
-        Tool(Icons.Outlined.AutoAwesome, S.yearTitle, Color(0xFF7C3AED), Route.YearReview),
-        Tool(Icons.Outlined.Rule, S.rulesTitle, Color(0xFF0E9AA7), Route.Rules),
-        Tool(Icons.Outlined.UploadFile, S.importTitle, Color(0xFF5B6BBF), Route.ImportStatement),
-        Tool(Icons.Outlined.EmojiEvents, S.badgesTitle, Color(0xFFB7791F), Route.Badges),
-        Tool(Icons.Outlined.Insights, S.aiMonthTitle, Color(0xFFD6336C), Route.AiMonth),
+        Tool(Icons.Outlined.AutoAwesome, S.recapTitle, S.toolRecapD, Color(0xFF7C3AED), Route.YearReview),
+        Tool(Icons.Outlined.Insights, S.aiMonthTitle, S.toolAiD, Color(0xFFD6336C), Route.AiMonth),
+        Tool(Icons.Outlined.AccountBalance, S.loansTitle, S.toolLoansD, Color(0xFF2F6FDE), Route.Loans),
+        Tool(Icons.Outlined.PieChart, S.zeroTitle, S.toolZeroD, Color(0xFFE0782A), Route.ZeroBudget),
+        Tool(Icons.Outlined.VolunteerActivism, S.zakatTitle, S.toolZakatD, Color(0xFF1E9E61), Route.Zakat),
+        Tool(Icons.Outlined.Rule, S.rulesTitle, S.toolRulesD, Color(0xFF0E9AA7), Route.Rules),
+        Tool(Icons.Outlined.UploadFile, S.importTitle, S.toolImportD, Color(0xFF5B6BBF), Route.ImportStatement),
+        Tool(Icons.Outlined.EmojiEvents, S.badgesTitle, S.toolBadgesD, Color(0xFFB7791F), Route.Badges),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        tools.chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        tools.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { t ->
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp))
-                            .clickable { a.go(t.route) }.padding(vertical = 12.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        Modifier.weight(1f).height(132.dp).clip(RoundedCornerShape(22.dp))
+                            .background(Brush.linearGradient(listOf(t.color.copy(alpha = 0.10f), P.card)))
+                            .border(1.dp, t.color.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
+                            .clickable { a.go(t.route) }.padding(14.dp),
                     ) {
-                        Box {
-                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(t.color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                                Icon(t.icon, null, tint = t.color, modifier = Modifier.size(20.dp))
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(t.color), contentAlignment = Alignment.Center) {
+                                Icon(t.icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
                             }
-                            if (t.route == Route.Badges && newBadges > 0) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(P.danger))
+                            Spacer(Modifier.weight(1f))
+                            if (t.route == Route.Badges && newBadges > 0) Text(digits(newBadges), style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(CircleShape).background(P.danger).padding(horizontal = 7.dp, vertical = 2.dp))
+                            else Icon(Icons.Outlined.ArrowOutward, null, tint = t.color.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(t.label, style = MaterialTheme.typography.labelMedium, color = P.text, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.weight(1f))
+                        Text(t.label, style = MaterialTheme.typography.titleSmall, color = P.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(2.dp))
+                        Text(t.desc, style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -364,7 +379,7 @@ fun ToolsGrid(a: Actions) {
 fun ToolsScreen(a: Actions) {
     Column(Modifier.fillMaxSize()) {
         SubTopBar(S.toolsTitle, a.back)
-        Column(Modifier.padding(16.dp)) { ToolsGrid(a) }
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp)) { ToolsGrid(a) }
     }
 }
 
@@ -410,3 +425,6 @@ fun PLine(title: String, value: String, valueColor: Color = P.text, sub: String?
         Text(value, style = MaterialTheme.typography.titleSmall, color = valueColor, fontWeight = FontWeight.SemiBold)
     }
 }
+
+/** "Food + Health" for a key like "food+health". */
+fun catLabel(key: String): String = if (key == "all") S.allSpending else catSet(key).joinToString(" + ") { S.categoryName(Category.of(it)) }

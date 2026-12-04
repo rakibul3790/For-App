@@ -98,6 +98,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -117,6 +118,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -626,7 +628,7 @@ fun AssistantScreen(today: LocalDate, a: Actions) {
                 androidx.compose.animation.AnimatedVisibility(
                     Prefs.assistantAvatar, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 4.dp),
                     enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(), exit = scaleOut() + fadeOut(),
-                ) { AssistantAvatar(mood, dictLevel, Modifier.size(78.dp)) }
+                ) { DraggableAvatar(mood, dictLevel) }
             }
 
             // input
@@ -754,7 +756,7 @@ private fun EmptyAssistant(onAsk: (String) -> Unit) {
                     val appear = remember { Animatable(0f) }
                     LaunchedEffect(Unit) { kotlinx.coroutines.delay(90L * i); appear.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 300f)) }
                     Column(
-                        Modifier.weight(1f).heightIn(min = 112.dp)
+                        Modifier.weight(1f).height(128.dp)
                             .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f); translationY = (1f - appear.value) * 30.dp.toPx() }
                             .clip(RoundedCornerShape(20.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(20.dp))
                             .clickable { onAsk(s) }.padding(14.dp),
@@ -763,7 +765,7 @@ private fun EmptyAssistant(onAsk: (String) -> Unit) {
                             Icon(icons[i % icons.size], null, tint = P.accent, modifier = Modifier.size(18.dp))
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text(s, style = MaterialTheme.typography.bodyMedium, color = P.text, fontWeight = FontWeight.Medium)
+                        Text(s, style = MaterialTheme.typography.bodyMedium, color = P.text, fontWeight = FontWeight.Medium, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1006,32 +1008,89 @@ fun AssistantFloating(visible: Boolean, onOpen: () -> Unit) {
 
 enum class AvatarMood { IDLE, THINKING, HAPPY, LISTENING }
 
+/** Extra faces the companion makes on its own (and when you touch or carry it). */
+private enum class AvatarFace { NONE, WINK, LOVE, SURPRISED, EXCITED, SLEEPY }
+
 /**
- * Little companion (optional, Settings → AI). A soft robot-ish blob: it bobs, blinks, looks
- * around, stares up and shows "…" while thinking, cheers with ^^ eyes when an answer lands,
- * and opens its mouth with your voice while you dictate. Tap it and it hops.
+ * The companion, draggable: press and move it anywhere on the screen, it stays where you leave it
+ * (remembered next time). While carried it looks surprised, and cheers when put down.
  */
 @Composable
-fun AssistantAvatar(mood: AvatarMood, level: Float, modifier: Modifier = Modifier) {
+fun DraggableAvatar(mood: AvatarMood, level: Float, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val conf = androidx.compose.ui.platform.LocalConfiguration.current
+    var x by remember { mutableStateOf(with(density) { PlusPrefs.avatarX.dp.toPx() }) }
+    var y by remember { mutableStateOf(with(density) { PlusPrefs.avatarY.dp.toPx() }) }
+    var dragging by remember { mutableStateOf(false) }
+    var dropped by remember { mutableIntStateOf(0) }
+    val maxX = with(density) { (conf.screenWidthDp.dp - 96.dp).toPx() }
+    val maxY = with(density) { (conf.screenHeightDp.dp - 260.dp).toPx() }
+    Box(
+        modifier.offset { IntOffset(x.toInt(), y.toInt()) }.pointerInput(Unit) {
+            detectDragGestures(
+                onDragStart = { dragging = true },
+                onDragEnd = {
+                    dragging = false; dropped++
+                    PlusPrefs.updateAvatarPos(with(density) { x.toDp().value }, with(density) { y.toDp().value })
+                },
+                onDragCancel = { dragging = false },
+            ) { change, d ->
+                change.consume()
+                // offsets are measured from the bottom-right corner, so they only go left (−x) and up (−y)
+                x = (x + d.x).coerceIn(-maxX, 0f)
+                y = (y + d.y).coerceIn(-maxY, 0f)
+            }
+        },
+    ) { AssistantAvatar(mood, level, Modifier.size(78.dp), dragging = dragging, dropped = dropped) }
+}
+
+/**
+ * Little companion (optional, Settings → AI). A soft robot-ish blob: it bobs, blinks, looks around,
+ * stares up and shows "…" while thinking, cheers when an answer lands, opens its mouth with your voice,
+ * and on its own makes faces: a wink, heart eyes, star-eyed excitement, surprise — and dozes off (zzz)
+ * when left alone for a while. Tap it and it hops with a happy face.
+ */
+@Composable
+fun AssistantAvatar(mood: AvatarMood, level: Float, modifier: Modifier = Modifier, dragging: Boolean = false, dropped: Int = 0) {
     val inf = rememberInfiniteTransition(label = "avatar")
     val t = inf.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "t")
     val fast = inf.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "fast")
     val hop = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    var face by remember { mutableStateOf(AvatarFace.NONE) }
+    var touched by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    suspend fun bounce() { hop.animateTo(1f, tween(150)); hop.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 260f)) }
     LaunchedEffect(mood) {
-        if (mood == AvatarMood.HAPPY) { hop.animateTo(1f, tween(160)); hop.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 260f)) }
+        if (mood == AvatarMood.HAPPY) bounce()
+        if (mood != AvatarMood.IDLE) { face = AvatarFace.NONE; return@LaunchedEffect }
+        // on its own: a face every few seconds, or a nap after 40 s without a touch
+        while (true) {
+            kotlinx.coroutines.delay((5000L..9000L).random())
+            if (System.currentTimeMillis() - touched > 40_000) { face = AvatarFace.SLEEPY; continue }
+            if (face == AvatarFace.SLEEPY) continue
+            face = listOf(AvatarFace.WINK, AvatarFace.LOVE, AvatarFace.SURPRISED, AvatarFace.EXCITED).random()
+            if (face == AvatarFace.EXCITED) { bounce(); bounce() }
+            kotlinx.coroutines.delay(1900)
+            face = AvatarFace.NONE
+        }
     }
+    LaunchedEffect(dragging) { if (dragging) { touched = System.currentTimeMillis(); face = AvatarFace.SURPRISED } }
+    LaunchedEffect(dropped) { if (dropped > 0) { face = AvatarFace.EXCITED; bounce(); kotlinx.coroutines.delay(1400); face = AvatarFace.NONE } }
     val lvl by animateFloatAsState(level, tween(90), label = "lvl")
     val hero = P.hero
     val heroEnd = P.heroEnd
-    val face = Color.White.copy(alpha = 0.94f)
+    val faceCol = Color.White.copy(alpha = 0.94f)
     val ink = Color(0xFF1C2140)
     val cheek = Color(0xFFFF8FA3)
+    val heartCol = Color(0xFFE5395E)
+    val starCol = Color(0xFFF2B01E)
     val glow = P.accent2
     Canvas(
         modifier.pointerInput(Unit) {
             detectTapGestures {
-                scope.launch { hop.animateTo(1f, tween(140)); hop.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 260f)) }
+                touched = System.currentTimeMillis()
+                face = listOf(AvatarFace.EXCITED, AvatarFace.LOVE, AvatarFace.WINK).random()
+                scope.launch { bounce(); kotlinx.coroutines.delay(1500); if (!dragging) face = AvatarFace.NONE }
             }
         },
     ) {
@@ -1039,78 +1098,132 @@ fun AssistantAvatar(mood: AvatarMood, level: Float, modifier: Modifier = Modifie
         val h = size.height
         val pi2 = (2 * Math.PI).toFloat()
         val ph = t.value * pi2
-        val bob = kotlin.math.sin(ph * 2) * h * 0.025f - hop.value * h * 0.16f
+        val f = if (mood == AvatarMood.IDLE) face else AvatarFace.NONE
+        val sleepy = f == AvatarFace.SLEEPY
+        val bob = (if (sleepy) kotlin.math.sin(ph) * h * 0.012f else kotlin.math.sin(ph * 2) * h * 0.025f) - hop.value * h * 0.16f
         val squash = 1f + hop.value * 0.06f
-        // ground shadow
-        drawOval(Color.Black.copy(alpha = 0.10f - hop.value * 0.05f), topLeft = Offset(w * 0.24f, h * 0.88f), size = Size(w * 0.52f, h * 0.07f))
-        // antenna
-        val bw = w * 0.66f * squash
-        val bh = h * 0.56f / squash
-        val left = (w - bw) / 2f
-        val top = h * 0.24f + bob
-        val sway = kotlin.math.sin(ph * 3) * w * 0.05f
-        val tip = Offset(w / 2f + sway, top - h * 0.15f)
-        drawLine(heroEnd, Offset(w / 2f, top + 2f), tip, strokeWidth = w * 0.035f, cap = StrokeCap.Round)
-        val pulse = when (mood) {
-            AvatarMood.THINKING -> 0.5f + 0.5f * kotlin.math.sin(fast.value * pi2)
-            AvatarMood.LISTENING -> 0.3f + lvl
-            else -> 0.25f
-        }.coerceIn(0f, 1f)
-        drawCircle(glow.copy(alpha = 0.25f + 0.35f * pulse), radius = w * (0.06f + 0.05f * pulse), center = tip)
-        drawCircle(glow, radius = w * 0.045f, center = tip)
-        // body
-        drawRoundRect(
-            Brush.linearGradient(listOf(hero, heroEnd), start = Offset(left, top), end = Offset(left + bw, top + bh)),
-            topLeft = Offset(left, top), size = Size(bw, bh), cornerRadius = androidx.compose.ui.geometry.CornerRadius(bw * 0.38f),
-        )
-        drawCircle(Color.White.copy(alpha = 0.16f), radius = bw * 0.22f, center = Offset(left + bw * 0.28f, top + bh * 0.26f))
-        // face plate
-        val fw = bw * 0.74f
-        val fh = bh * 0.58f
-        val fl = left + (bw - fw) / 2f
-        val ft = top + bh * 0.2f
-        drawRoundRect(face, topLeft = Offset(fl, ft), size = Size(fw, fh), cornerRadius = androidx.compose.ui.geometry.CornerRadius(fh * 0.45f))
-        // eyes
-        val look = when (mood) {
-            AvatarMood.THINKING -> Offset(fw * 0.06f + kotlin.math.sin(fast.value * pi2) * fw * 0.02f, -fh * 0.12f)
-            AvatarMood.LISTENING -> Offset(0f, 0f)
-            else -> Offset(kotlin.math.sin(ph) * fw * 0.07f, kotlin.math.cos(ph * 0.5f) * fh * 0.05f)
-        }
-        val blinkPhase = (t.value * 3f) % 1f
-        val blink = if (mood != AvatarMood.HAPPY && blinkPhase > 0.94f) 0.12f else 1f
-        val eyeR = fw * (if (mood == AvatarMood.LISTENING) 0.11f else 0.09f)
-        val ey = ft + fh * 0.44f
-        listOf(fl + fw * 0.32f, fl + fw * 0.68f).forEach { ex ->
-            val c = Offset(ex, ey) + look
-            if (mood == AvatarMood.HAPPY) {
-                drawArc(ink, 200f, 140f, false, topLeft = Offset(c.x - eyeR, c.y - eyeR * 0.4f), size = Size(eyeR * 2, eyeR * 1.6f), style = Stroke(fw * 0.045f, cap = StrokeCap.Round))
-            } else {
-                drawOval(ink, topLeft = Offset(c.x - eyeR, c.y - eyeR * blink), size = Size(eyeR * 2, eyeR * 2 * blink))
-                if (blink > 0.5f) drawCircle(Color.White, radius = eyeR * 0.32f, center = Offset(c.x + eyeR * 0.35f, c.y - eyeR * 0.35f))
+        val tilt = if (dragging) kotlin.math.sin(fast.value * pi2) * 6f else 0f
+        rotate(tilt, Offset(w / 2f, h / 2f)) {
+            drawOval(Color.Black.copy(alpha = 0.10f - hop.value * 0.05f), topLeft = Offset(w * 0.24f, h * 0.88f), size = Size(w * 0.52f, h * 0.07f))
+            val bw = w * 0.66f * squash
+            val bh = h * 0.56f / squash
+            val left = (w - bw) / 2f
+            val top = h * 0.24f + bob
+            val sway = (if (sleepy) 0.3f else 1f) * kotlin.math.sin(ph * 3) * w * 0.05f
+            val tip = Offset(w / 2f + sway, top - h * 0.15f)
+            drawLine(heroEnd, Offset(w / 2f, top + 2f), tip, strokeWidth = w * 0.035f, cap = StrokeCap.Round)
+            val pulse = when {
+                mood == AvatarMood.THINKING -> 0.5f + 0.5f * kotlin.math.sin(fast.value * pi2)
+                mood == AvatarMood.LISTENING -> 0.3f + lvl
+                f == AvatarFace.EXCITED || f == AvatarFace.SURPRISED -> 0.6f + 0.4f * kotlin.math.sin(fast.value * pi2)
+                sleepy -> 0.05f
+                else -> 0.25f
+            }.coerceIn(0f, 1f)
+            drawCircle((if (f == AvatarFace.LOVE) heartCol else glow).copy(alpha = 0.25f + 0.35f * pulse), radius = w * (0.06f + 0.05f * pulse), center = tip)
+            drawCircle(if (f == AvatarFace.LOVE) heartCol else glow, radius = w * 0.045f, center = tip)
+            drawRoundRect(
+                Brush.linearGradient(listOf(hero, heroEnd), start = Offset(left, top), end = Offset(left + bw, top + bh)),
+                topLeft = Offset(left, top), size = Size(bw, bh), cornerRadius = androidx.compose.ui.geometry.CornerRadius(bw * 0.38f),
+            )
+            drawCircle(Color.White.copy(alpha = 0.16f), radius = bw * 0.22f, center = Offset(left + bw * 0.28f, top + bh * 0.26f))
+            val fw = bw * 0.74f
+            val fh = bh * 0.58f
+            val fl = left + (bw - fw) / 2f
+            val ft = top + bh * 0.2f
+            drawRoundRect(faceCol, topLeft = Offset(fl, ft), size = Size(fw, fh), cornerRadius = androidx.compose.ui.geometry.CornerRadius(fh * 0.45f))
+            // eyes
+            val look = when {
+                mood == AvatarMood.THINKING -> Offset(fw * 0.06f + kotlin.math.sin(fast.value * pi2) * fw * 0.02f, -fh * 0.12f)
+                mood == AvatarMood.LISTENING || f != AvatarFace.NONE -> Offset(0f, 0f)
+                else -> Offset(kotlin.math.sin(ph) * fw * 0.07f, kotlin.math.cos(ph * 0.5f) * fh * 0.05f)
             }
-        }
-        // cheeks
-        drawCircle(cheek.copy(alpha = if (mood == AvatarMood.HAPPY) 0.65f else 0.35f), radius = fw * 0.07f, center = Offset(fl + fw * 0.17f, ey + fh * 0.2f))
-        drawCircle(cheek.copy(alpha = if (mood == AvatarMood.HAPPY) 0.65f else 0.35f), radius = fw * 0.07f, center = Offset(fl + fw * 0.83f, ey + fh * 0.2f))
-        // mouth
-        val mx = fl + fw / 2f
-        val my = ft + fh * 0.74f
-        when (mood) {
-            AvatarMood.HAPPY -> drawArc(ink, 10f, 160f, true, topLeft = Offset(mx - fw * 0.13f, my - fh * 0.12f), size = Size(fw * 0.26f, fh * 0.22f))
-            AvatarMood.THINKING -> drawCircle(ink, radius = fw * 0.035f, center = Offset(mx + fw * 0.08f, my))
-            AvatarMood.LISTENING -> {
-                val o = fh * (0.04f + 0.16f * lvl)
-                drawOval(ink, topLeft = Offset(mx - fw * 0.06f, my - o / 2f), size = Size(fw * 0.12f, o))
+            val blinkPhase = (t.value * 3f) % 1f
+            val blink = if (mood != AvatarMood.HAPPY && f == AvatarFace.NONE && blinkPhase > 0.94f) 0.12f else 1f
+            val eyeR = fw * when { mood == AvatarMood.LISTENING -> 0.11f; f == AvatarFace.SURPRISED -> 0.12f; else -> 0.09f }
+            val ey = ft + fh * 0.44f
+            listOf(fl + fw * 0.32f, fl + fw * 0.68f).forEachIndexed { idx, ex ->
+                val c = Offset(ex, ey) + look
+                val arcEye = { drawArc(ink, 200f, 140f, false, topLeft = Offset(c.x - eyeR, c.y - eyeR * 0.4f), size = Size(eyeR * 2, eyeR * 1.6f), style = Stroke(fw * 0.045f, cap = StrokeCap.Round)) }
+                when {
+                    mood == AvatarMood.HAPPY -> arcEye()
+                    f == AvatarFace.WINK && idx == 1 -> arcEye()
+                    f == AvatarFace.LOVE -> { val s2 = eyeR * (1.15f + 0.12f * kotlin.math.sin(fast.value * pi2)); drawPath(heartPath(c, s2), heartCol) }
+                    f == AvatarFace.EXCITED -> drawPath(starPath(c, eyeR * 1.35f, ph * 0.4f), starCol)
+                    sleepy -> drawArc(ink, 20f, 140f, false, topLeft = Offset(c.x - eyeR, c.y - eyeR * 0.9f), size = Size(eyeR * 2, eyeR * 1.4f), style = Stroke(fw * 0.04f, cap = StrokeCap.Round))
+                    else -> {
+                        drawOval(ink, topLeft = Offset(c.x - eyeR, c.y - eyeR * blink), size = Size(eyeR * 2, eyeR * 2 * blink))
+                        if (blink > 0.5f) drawCircle(Color.White, radius = eyeR * 0.32f, center = Offset(c.x + eyeR * 0.35f, c.y - eyeR * 0.35f))
+                    }
+                }
             }
-            AvatarMood.IDLE -> drawArc(ink, 20f, 140f, false, topLeft = Offset(mx - fw * 0.09f, my - fh * 0.1f), size = Size(fw * 0.18f, fh * 0.14f), style = Stroke(fw * 0.04f, cap = StrokeCap.Round))
-        }
-        // thinking dots
-        if (mood == AvatarMood.THINKING) {
-            for (i in 0..2) {
-                val k = ((fast.value - i * 0.2f) % 1f + 1f) % 1f
-                val r = w * (0.025f + 0.01f * i) * (0.7f + 0.3f * kotlin.math.sin(k * pi2))
-                drawCircle(heroEnd.copy(alpha = 0.5f + 0.5f * k), radius = r, center = Offset(left + bw + w * (0.02f + i * 0.07f), top - h * (0.02f + i * 0.06f)))
+            val warm = mood == AvatarMood.HAPPY || f == AvatarFace.LOVE || f == AvatarFace.EXCITED || f == AvatarFace.WINK
+            drawCircle(cheek.copy(alpha = if (warm) 0.7f else 0.35f), radius = fw * 0.07f, center = Offset(fl + fw * 0.17f, ey + fh * 0.2f))
+            drawCircle(cheek.copy(alpha = if (warm) 0.7f else 0.35f), radius = fw * 0.07f, center = Offset(fl + fw * 0.83f, ey + fh * 0.2f))
+            // mouth
+            val mx = fl + fw / 2f
+            val my = ft + fh * 0.74f
+            when {
+                mood == AvatarMood.HAPPY || f == AvatarFace.LOVE || f == AvatarFace.WINK -> drawArc(ink, 10f, 160f, true, topLeft = Offset(mx - fw * 0.13f, my - fh * 0.12f), size = Size(fw * 0.26f, fh * 0.22f))
+                f == AvatarFace.EXCITED -> {
+                    drawArc(ink, 0f, 180f, true, topLeft = Offset(mx - fw * 0.16f, my - fh * 0.16f), size = Size(fw * 0.32f, fh * 0.3f))
+                    drawArc(cheek, 20f, 140f, true, topLeft = Offset(mx - fw * 0.08f, my - fh * 0.0f), size = Size(fw * 0.16f, fh * 0.12f))
+                }
+                f == AvatarFace.SURPRISED -> drawOval(ink, topLeft = Offset(mx - fw * 0.05f, my - fh * 0.08f), size = Size(fw * 0.1f, fh * 0.16f))
+                sleepy -> drawLine(ink, Offset(mx - fw * 0.05f, my), Offset(mx + fw * 0.05f, my), strokeWidth = fw * 0.035f, cap = StrokeCap.Round)
+                mood == AvatarMood.THINKING -> drawCircle(ink, radius = fw * 0.035f, center = Offset(mx + fw * 0.08f, my))
+                mood == AvatarMood.LISTENING -> {
+                    val o = fh * (0.04f + 0.16f * lvl)
+                    drawOval(ink, topLeft = Offset(mx - fw * 0.06f, my - o / 2f), size = Size(fw * 0.12f, o))
+                }
+                else -> drawArc(ink, 20f, 140f, false, topLeft = Offset(mx - fw * 0.09f, my - fh * 0.1f), size = Size(fw * 0.18f, fh * 0.14f), style = Stroke(fw * 0.04f, cap = StrokeCap.Round))
+            }
+            // around the head
+            when {
+                mood == AvatarMood.THINKING -> for (i in 0..2) {
+                    val k = ((fast.value - i * 0.2f) % 1f + 1f) % 1f
+                    val r = w * (0.025f + 0.01f * i) * (0.7f + 0.3f * kotlin.math.sin(k * pi2))
+                    drawCircle(heroEnd.copy(alpha = 0.5f + 0.5f * k), radius = r, center = Offset(left + bw + w * (0.02f + i * 0.07f), top - h * (0.02f + i * 0.06f)))
+                }
+                f == AvatarFace.LOVE -> for (i in 0..1) {
+                    val k = ((fast.value + i * 0.5f) % 1f)
+                    drawPath(heartPath(Offset(left + bw * (0.85f + i * 0.2f), top - h * (0.02f + k * 0.18f)), w * 0.04f * (1f - k * 0.3f)), heartCol.copy(alpha = 1f - k))
+                }
+                f == AvatarFace.EXCITED -> for (i in 0..2) {
+                    val k = ((fast.value + i * 0.33f) % 1f)
+                    val ang = i * 2.1f + ph
+                    val c = Offset(w / 2f + kotlin.math.cos(ang) * bw * 0.72f, top + bh * 0.4f + kotlin.math.sin(ang) * bh * 0.65f)
+                    drawPath(starPath(c, w * 0.035f * (0.6f + 0.4f * kotlin.math.sin(k * pi2)), 0f), starCol.copy(alpha = 0.9f))
+                }
+                sleepy -> for (i in 0..2) {
+                    val k = ((t.value * 2f + i * 0.33f) % 1f)
+                    val zs = w * (0.035f + 0.015f * i)
+                    val zx = left + bw + w * 0.02f + i * w * 0.06f
+                    val zy = top - h * (0.0f + i * 0.08f) - k * h * 0.05f
+                    val zp = androidx.compose.ui.graphics.Path().apply { moveTo(zx, zy); lineTo(zx + zs, zy); lineTo(zx, zy + zs); lineTo(zx + zs, zy + zs) }
+                    drawPath(zp, heroEnd.copy(alpha = 1f - k * 0.6f), style = Stroke(w * 0.018f, cap = StrokeCap.Round))
+                }
+                f == AvatarFace.SURPRISED -> {
+                    drawLine(heroEnd, Offset(left + bw + w * 0.04f, top - h * 0.06f), Offset(left + bw + w * 0.04f, top + h * 0.03f), strokeWidth = w * 0.03f, cap = StrokeCap.Round)
+                    drawCircle(heroEnd, radius = w * 0.017f, center = Offset(left + bw + w * 0.04f, top + h * 0.075f))
+                }
             }
         }
     }
+}
+
+private fun heartPath(c: Offset, s: Float) = androidx.compose.ui.graphics.Path().apply {
+    moveTo(c.x, c.y + s * 0.75f)
+    cubicTo(c.x - s * 1.25f, c.y - s * 0.05f, c.x - s * 0.7f, c.y - s * 1.05f, c.x, c.y - s * 0.4f)
+    cubicTo(c.x + s * 0.7f, c.y - s * 1.05f, c.x + s * 1.25f, c.y - s * 0.05f, c.x, c.y + s * 0.75f)
+    close()
+}
+
+private fun starPath(c: Offset, r: Float, rot: Float) = androidx.compose.ui.graphics.Path().apply {
+    for (i in 0 until 10) {
+        val rr = if (i % 2 == 0) r else r * 0.45f
+        val a = rot + (Math.PI / 5 * i - Math.PI / 2).toFloat()
+        val p = Offset(c.x + kotlin.math.cos(a) * rr, c.y + kotlin.math.sin(a) * rr)
+        if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+    }
+    close()
 }

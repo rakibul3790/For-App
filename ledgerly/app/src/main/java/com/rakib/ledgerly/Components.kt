@@ -180,7 +180,7 @@ fun ExpenseRow(
         Column(Modifier.weight(1f)) {
             Text(e.item.ifBlank { S.categoryName(c) }, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                (if (showDate) dateShort(e.date) + " · " else "") + clock(e.clock) + " · " + S.categoryName(c),
+                (if (showDate) dateShort(e.date) + " · " else "") + clock(e.clock) + " · " + e.catKeys.joinToString(" + ") { S.categoryName(Category.of(it)) },
                 style = MaterialTheme.typography.bodyMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -205,7 +205,7 @@ fun Divider(inset: Dp = 66.dp) {
 @Composable
 fun CategoryBreakdown(list: List<Expense>) {
     val total = list.total()
-    val rows = list.groupBy { Category.of(it.category) }.map { it.key to it.value.total() }.sortedByDescending { it.second }
+    val rows = list.byCategory()
     if (rows.isEmpty()) { EmptyState(S.noData); return }
     // stacked overview bar
     Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
@@ -324,6 +324,8 @@ fun ExpenseEditor(
     var amount by remember { mutableStateOf(initial?.let { plainAmount(it.amount) } ?: "") }
     var cat by remember { mutableStateOf(initial?.let { Category.of(it.category) } ?: ExpenseParser.categorize(prefillItem)) }
     var catTouched by remember { mutableStateOf(initial != null) }
+    // more categories besides the main one (the main one is [cat])
+    var extra by remember { mutableStateOf(initial?.catKeys?.drop(1)?.toSet() ?: emptySet()) }
     var currency by remember { mutableStateOf(initial?.currency ?: Prefs.currencyCode) }
     var pickCurrency by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(initial?.date ?: defaultDate) }
@@ -402,16 +404,25 @@ fun ExpenseEditor(
             )
             Spacer(Modifier.height(16.dp))
             Text(S.category, style = MaterialTheme.typography.labelLarge, color = P.muted)
+            Text(S.multiCatHint, style = MaterialTheme.typography.labelMedium, color = P.faint)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Category.entries.forEach { c ->
-                    val sel = c == cat
+                    val sel = c == cat || c.key in extra
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (sel) c.color().copy(alpha = 0.14f) else P.card)
                             .border(1.dp, if (sel) c.color() else P.line, RoundedCornerShape(20.dp))
-                            .clickable { cat = c; catTouched = true }
+                            .clickable {
+                                catTouched = true
+                                when {
+                                    c == cat && extra.isNotEmpty() -> { val next = extra.first(); cat = Category.of(next); extra = extra - next }   // the next one becomes the main
+                                    c == cat -> {}                                                       // keep at least one
+                                    c.key in extra -> extra = extra - c.key
+                                    else -> extra = extra + c.key
+                                }
+                            }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -482,6 +493,7 @@ fun ExpenseEditor(
                             // a new expense locks today's rate table; an edited one keeps its original lock
                             rateDate = if (initial == null) Fx.lockKey() else initial.rateDate,
                             wallet = wallet,
+                            cats = extra.filter { it != cat.key }.joinToString(","),
                         )
                     )
                     photo.value?.let { Receipts.save(ctx, entryId, it) }

@@ -1,5 +1,6 @@
 package com.rakib.ledgerly
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -274,7 +275,8 @@ fun progressOf(c: Challenge, today: LocalDate): ChallengeProgress {
             ChallengeProgress(n, c.days.toDouble(), st, left)
         }
         else -> {
-            val spent = Store.expenses.filter { !it.date.isBefore(start) && !it.date.isAfter(last) && (c.type != "category" || it.category == c.category) }.sumOf { it.shown }
+            val ks = catSet(c.category)
+            val spent = Store.expenses.filter { !it.date.isBefore(start) && !it.date.isAfter(last) }.sumOf { if (c.type != "category") it.shown else it.shareOf(ks) }
             val st = when { spent > c.target -> ChallengeState.FAILED; over -> ChallengeState.WON; else -> ChallengeState.ACTIVE }
             ChallengeProgress(spent, c.target, st, left)
         }
@@ -283,8 +285,101 @@ fun progressOf(c: Challenge, today: LocalDate): ChallengeProgress {
 
 /* ---------------------------------------------------------------- full backup */
 
-/** One file with everything: expenses, notes and the whole money planner. */
+/** One file with everything: expenses, notes, the money planner — and (in the ZIP) every setting, chats and receipt photos. */
 object FullBackup {
+    /** Settings stores copied into a full backup, minus what must stay on this phone (lock PIN, sign-in, picked folders). */
+    private val stores = mapOf(
+        "ledgerly" to setOf("key", "token", "accountEmail", "deviceId", "lastSync", "lockType", "lockSalt", "lockHash", "lockFails", "lockUntil"),
+        "detect" to emptySet(),
+        "plus" to emptySet(),
+        "backup" to setOf("folderUri", "folderOn", "driveOn", "driveEmail", "last", "lastDrive", "lastPhone", "count"),
+    )
+
+    private fun prefsJson(ctx: Context): JSONObject {
+        val out = JSONObject()
+        stores.forEach { (name, skip) ->
+            val o = JSONObject()
+            ctx.getSharedPreferences(name, Context.MODE_PRIVATE).all.forEach { (k, v) ->
+                if (k in skip || v == null) return@forEach
+                val t = when (v) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; is String -> "s"; is Set<*> -> "S"; else -> return@forEach }
+                o.put(k, JSONObject().put("t", t).put("v", if (v is Set<*>) JSONArray(v.map { it.toString() }) else v))
+            }
+            out.put(name, o)
+        }
+        return out
+    }
+
+    private fun restorePrefs(ctx: Context, all: JSONObject) {
+        stores.forEach { (name, skip) ->
+            val o = all.optJSONObject(name) ?: return@forEach
+            val e = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+            o.keys().forEach { k ->
+                if (k in skip) return@forEach
+                val x = o.getJSONObject(k)
+                when (x.optString("t")) {
+                    "b" -> e.putBoolean(k, x.getBoolean("v")); "i" -> e.putInt(k, x.getInt("v")); "l" -> e.putLong(k, x.getLong("v"))
+                    "f" -> e.putFloat(k, x.getDouble("v").toFloat()); "s" -> e.putString(k, x.getString("v"))
+                    "S" -> e.putStringSet(k, x.getJSONArray("v").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() })
+                }
+            }
+            e.commit()
+        }
+    }
+
+    /** ZIP: data.json (everything) + chats + receipt photos. */
+    fun exportZip(ctx: Context): ByteArray {
+        val data = JSONObject(export()).put("version", 2).put("prefs", prefsJson(ctx)).put("apiKey", Prefs.apiKey)
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bos).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("data.json")); z.write(data.toString().toByteArray(Charsets.UTF_8)); z.closeEntry()
+            val files = ctx.filesDir
+            listOf("chats.json").forEach { n -> java.io.File(files, n).takeIf { it.exists() }?.let { f -> z.putNextEntry(java.util.zip.ZipEntry("files/$n")); z.write(f.readBytes()); z.closeEntry() } }
+            listOf("receipts", "chat_files").forEach { d ->
+                java.io.File(files, d).listFiles()?.filter { it.isFile }?.forEach { f -> z.putNextEntry(java.util.zip.ZipEntry("files/$d/${f.name}")); z.write(f.readBytes()); z.closeEntry() }
+            }
+        }
+        return bos.toByteArray()
+    }
+
+    /** A ZIP from [exportZip] or an older .json backup. Returns (expenses in the file, whether the app must restart to load settings). */
+    fun importAny(ctx: Context, bytes: ByteArray): Pair<Int, Boolean> {
+        val isZip = bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+        if (!isZip) return import(bytes.toString(Charsets.UTF_8)) to false
+        var count = 0; var restart = false
+        val files = ctx.filesDir.canonicalFile
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(bytes)).use { z ->
+            var e = z.nextEntry
+            while (e != null) {
+                val body = z.readBytes()
+                when {
+                    e.name == "data.json" -> {
+                        val text = body.toString(Charsets.UTF_8)
+                        count = import(text)
+                        val o = JSONObject(text)
+                        o.optJSONObject("prefs")?.let { restorePrefs(ctx, it); restart = true }
+                        o.optString("apiKey").takeIf { it.isNotBlank() }?.let { Prefs.updateKey(it) }
+                    }
+                    e.name.startsWith("files/") && !e.isDirectory -> {
+                        val out = java.io.File(files, e.name.removePrefix("files/")).canonicalFile
+                        // never write outside the app's own folder
+                        if (out.path.startsWith(files.path + java.io.File.separator)) { out.parentFile?.mkdirs(); out.writeBytes(body); restart = true }
+                    }
+                }
+                e = z.nextEntry
+            }
+        }
+        return count to restart
+    }
+
+    /** Settings are read at start-up, so the app reopens itself after a full restore. */
+    fun restartSoon(ctx: Context) {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return@postDelayed
+            ctx.startActivity(android.content.Intent.makeRestartActivityTask(i.component))
+            Runtime.getRuntime().exit(0)
+        }, 1200)
+    }
+
     fun export(): String = JSONObject()
         .put("app", "ledgerly").put("version", 1).put("created", System.currentTimeMillis())
         .put("currency", Prefs.currencyCode)

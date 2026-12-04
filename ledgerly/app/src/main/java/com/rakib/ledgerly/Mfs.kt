@@ -79,6 +79,13 @@ object MfsParser {
     fun parse(sender: String, body: String): MfsTxn? {
         val text = body.replace(' ', ' ')
         val provider = provider(sender, text) ?: return null
+        return parseWith(provider, sender, text)
+    }
+
+    /** Same, when the provider is already known (e.g. the sender is a number tied to a wallet). */
+    fun parseAs(provider: String, sender: String, body: String): MfsTxn? = parseWith(provider, sender, body.replace(' ', ' '))
+
+    private fun parseWith(provider: String, sender: String, text: String): MfsTxn? {
         val l = text.lowercase()
         // never treat promotions, OTPs or failed attempts as money moves
         if (Regex("""\b(otp|verification code|pin)\b""").containsMatchIn(l) && !Regex("""trx|txn""").containsMatchIn(l)) return null
