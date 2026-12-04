@@ -729,7 +729,6 @@ class Strings private constructor(private val lang: String) {
     val autoOn = t("অটো", "Auto")
     val balanceFixed = t("ব্যালেন্স ঠিক করা", "Balance corrected")
     val fromWallet = t("কোথা থেকে", "From")
-    val toWallet = t("কোথায়", "To")
     val inThisMonth = t("এ মাসে ঢুকেছে", "In this month")
     val outThisMonth = t("এ মাসে বের হয়েছে", "Out this month")
     val linkAuto = t("নাম দেখে", "By name")
