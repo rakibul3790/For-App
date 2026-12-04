@@ -41,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
@@ -95,6 +97,10 @@ object DetectPrefs {
         on = p.getBoolean("on", false); ask = p.getBoolean("ask", false)
         autoCreate = p.getBoolean("autoCreate", true); syncBalance = p.getBoolean("syncBalance", true)
         sources = p.getStringSet("sources", null)?.toSet() ?: setOf("bkash", "nagad", "rocket", "upay", "bank")
+        if (sources.isEmpty() && !p.getBoolean("srcFix1", false)) {
+            sources = setOf("bkash", "nagad", "rocket", "upay", "bank")
+            p.edit().putStringSet("sources", sources).putBoolean("srcFix1", true).apply()
+        }
     }
 
     private fun edit(b: SharedPreferences.Editor.() -> Unit) { sp?.edit()?.apply(b)?.apply() }
@@ -105,6 +111,17 @@ object DetectPrefs {
     fun toggleSource(s: String) { sources = if (s in sources) sources - s else sources + s; edit { putStringSet("sources", sources) } }
 
     /** Time of the newest message whose balance we copied, per wallet (older messages never overwrite it). */
+    /** The last money messages seen and what happened to each (shown on the screen, so nothing is a mystery). */
+    fun log(): JSONArray = runCatching { JSONArray(sp?.getString("log", "[]") ?: "[]") }.getOrDefault(JSONArray())
+    fun addLog(provider: String, text: String, status: String) {
+        val a = log()
+        val n = JSONArray().put(org.json.JSONObject().put("t", System.currentTimeMillis()).put("p", provider).put("x", text.replace("\n", " ").take(90)).put("s", status))
+        for (i in 0 until minOf(a.length(), 24)) n.put(a.get(i))
+        edit { putString("log", n.toString()) }
+        logVersion++
+    }
+    var logVersion by mutableStateOf(0)
+
     fun lastSync(wallet: String): Long = sp?.getLong("sync_$wallet", 0L) ?: 0L
     fun setLastSync(wallet: String, t: Long) = edit { putLong("sync_$wallet", t) }
 
@@ -144,7 +161,9 @@ object AutoDetect {
     private fun refOf(t: MfsTxn) = if (t.trxId != null) "${t.provider}:${t.trxId}" else "${t.provider}:${t.type}:${t.amount}:${t.balance ?: ""}"
 
     /** Same transaction seen before (e.g. as both an SMS and a notification). Undone ones count too, so they don't come back. */
-    private fun isDuplicate(t: MfsTxn, ref: String, time: Long): Boolean = Money.detected.any { d ->
+    private fun isDuplicate(t: MfsTxn, ref: String, time: Long): Boolean = findDuplicate(t, ref, time) != null
+
+    private fun findDuplicate(t: MfsTxn, ref: String, time: Long): Detected? = Money.detected.firstOrNull { d ->
         if (d.ref == ref) return@any true
         val tHasId = t.trxId != null
         val dHasId = d.ref.split(":").size == 2
@@ -155,13 +174,37 @@ object AutoDetect {
     private fun process(ctx: Context, sender: String, body: String, via: String, msgTime: Long, quiet: Boolean): Detected? {
         Boot.ensure(ctx); DetectPrefs.init(ctx)
         if (!DetectPrefs.on) return null
-        val t = MfsParser.parse(sender, body) ?: return null
-        if (t.provider !in DetectPrefs.sources) return null
+        val appProvider = if (via == "notif" && sender in setOf("bkash", "nagad", "rocket", "upay")) sender else null
+        val t = MfsParser.parse(sender, body) ?: appProvider?.let { MfsParser.parseApp(it, body) }
+        if (t == null) { if (!quiet && (appProvider != null || MfsParser.provider(sender, body) != null)) DetectPrefs.addLog(appProvider ?: sender, body, "unknown"); return null }
+        if (t.provider !in DetectPrefs.sources) { if (!quiet) DetectPrefs.addLog(t.provider, body, "off"); return null }
         val time = t.time?.takeIf { kotlin.math.abs(it - System.currentTimeMillis()) < 40L * 24 * 3600_000 } ?: msgTime
         val ref = refOf(t)
-        if (isDuplicate(t, ref, time)) return null
-        if (DetectPrefs.ask && !quiet) { askFirst(ctx, sender, body, via, msgTime, t); return null }
-        return apply(ctx, t, ref, via, time, quiet)
+        val dup = findDuplicate(t, ref, time)
+        if (dup != null) { upgrade(ctx, dup, t, ref, time, via); if (!quiet) DetectPrefs.addLog(t.provider, body, "dup"); return null }
+        if (DetectPrefs.ask && !quiet) { askFirst(ctx, sender, body, via, msgTime, t); DetectPrefs.addLog(t.provider, body, "asked"); return null }
+        val d = apply(ctx, t, ref, via, time, quiet)
+        if (!quiet) DetectPrefs.addLog(t.provider, body, if (d != null) "added" else "nowallet")
+        return d
+    }
+
+    /** The same money seen again: the SMS adds what the app's notification lacked (TrxID, real balance). */
+    private fun upgrade(ctx: Context, d: Detected, t: MfsTxn, ref: String, time: Long, via: String) {
+        if (d.undone) return
+        val i = Money.detected.indexOfFirst { it.id == d.id }
+        if (i < 0) return
+        var nd = d
+        if (t.trxId != null && d.ref.split(":").size != 2) nd = nd.copy(ref = ref)
+        if (DetectPrefs.syncBalance && t.balance != null && Prefs.currencyCode == "BDT" && time >= DetectPrefs.lastSync(d.wallet)) {
+            val diff = t.balance - Money.balance(d.wallet)
+            if (kotlin.math.abs(diff) >= 0.5) {
+                val a = Adjust(Money.newId(), d.wallet, diff, "BDT", time + 1, S.balanceSynced(providerName(t.provider, t.bank)), Fx.lockKey())
+                Money.adjusts += a; Money.sources["a:${a.id}"] = via
+                nd = nd.copy(parts = nd.parts + ("a" to a.id))
+            }
+            DetectPrefs.setLastSync(d.wallet, time)
+        }
+        if (nd != d) { Money.detected[i] = nd; Money.save(); Widget.refresh(ctx) }
     }
 
     /** The wallet that follows this provider (or bank), making one if allowed. */
@@ -391,7 +434,8 @@ class MoneyNotificationListener : NotificationListenerService() {
         val text = (ex.getCharSequence("android.bigText") ?: ex.getCharSequence("android.text"))?.toString() ?: return
         if (text.isBlank()) return
         // a money app's own notification: its provider is the sender; an SMS app's: the title is the sender
-        AutoDetect.handle(this, provider ?: title, text, "notif", sbn.postTime)
+        // a money app's notification: the title says what happened ("রিসিভড মানি"), so keep it with the text
+        AutoDetect.handle(this, provider ?: title, if (provider != null) "$title\n$text" else text, "notif", sbn.postTime)
     }
 }
 
@@ -462,11 +506,18 @@ fun AutoDetectScreen(a: Actions) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("bkash" to "bKash", "nagad" to "Nagad", "rocket" to "Rocket", "upay" to "Upay", "bank" to S.bankWord).forEach { (k, label) ->
                         val sel = k in DetectPrefs.sources
-                        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (sel) P.onAccent else P.muted, maxLines = 1,
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (sel) P.accent else P.line.copy(alpha = 0.6f))
-                                .clickable { DetectPrefs.toggleSource(k) }.padding(vertical = 9.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (sel) P.accent else P.line.copy(alpha = 0.6f))
+                                .clickable { DetectPrefs.toggleSource(k) }.padding(vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(if (sel) Icons.Filled.CheckCircle else Icons.Outlined.Block, null, tint = if (sel) P.onAccent else P.faint, modifier = Modifier.size(16.dp))
+                            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (sel) P.onAccent else P.muted, maxLines = 1)
+                        }
                     }
                 }
+                Text(if (DetectPrefs.sources.isEmpty()) S.sourcesNoneWarn else S.sourcesHint, style = MaterialTheme.typography.bodySmall,
+                    color = if (DetectPrefs.sources.isEmpty()) P.danger else P.muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
             }
 
             DLabel(S.detectHow)
@@ -521,6 +572,34 @@ fun AutoDetectScreen(a: Actions) {
                         }
                         if (!d.undone) Text(S.undo, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { AutoDetect.undo(ctx, d.id) }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+            }
+
+            val seen = remember(DetectPrefs.logVersion, Money.detected.size) { DetectPrefs.log() }
+            if (seen.length() > 0) {
+                DLabel(S.detectSeen)
+                DCard {
+                    for (i in 0 until minOf(seen.length(), 12)) {
+                        val o = seen.getJSONObject(i)
+                        if (i > 0) Divider(16.dp)
+                        val st = o.optString("s")
+                        val (label, color) = when (st) {
+                            "added" -> S.seenAdded to Color(0xFF1E9E61)
+                            "dup" -> S.seenDup to P.muted
+                            "off" -> S.seenOff to P.danger
+                            "asked" -> S.seenAsked to P.accent
+                            "nowallet" -> S.seenNoWallet to P.danger
+                            else -> S.seenUnknown to P.danger
+                        }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val dt = Instant.ofEpochMilli(o.optLong("t")).atZone(ZoneId.systemDefault())
+                                Text(AutoDetect.providerName(o.optString("p")) + " · " + digits("%02d:%02d".format(dt.hour, dt.minute)), style = MaterialTheme.typography.labelMedium, color = P.muted, modifier = Modifier.weight(1f))
+                                Text(label, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(o.optString("x"), style = MaterialTheme.typography.bodySmall, color = P.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }

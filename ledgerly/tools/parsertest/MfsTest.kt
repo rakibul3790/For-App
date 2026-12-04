@@ -19,6 +19,19 @@ fun mfsTests(): Int {
         Triple("CityBank", "Your A/C XX5678 credited with BDT 25,000.00 on 01/12/2026. Avl Bal BDT 45,300.50", "bank BANK_CREDIT 25000.0 bal=45300.5"),
     )
     var bad = 0
+    // money-app notifications in Bangla (no TrxID / balance)
+    for ((body, want) in listOf(
+        "রিসিভড মানি\nটাকার পরিমাণ: 10 টাকা, অ্যাকাউন্ট: 01581-714430" to "nagad RECEIVED 10.0",
+        "ক্যাশ আউট\nটাকার পরিমাণ: ৫০০ টাকা" to "nagad CASH_OUT 500.0",
+        "সেন্ড মানি সফল হয়েছে। পরিমাণ: ১,২০০ টাকা" to "nagad SEND 1200.0",
+        "আজই ক্যাশব্যাক পান ৫০ টাকা! অফার" to "",
+    )) {
+        val t = MfsParser.parseApp("nagad", body)
+        val got = if (t == null) "" else "${t.provider} ${t.type} ${t.amount}"
+        val ok = got == want
+        if (!ok) bad++
+        println((if (ok) "ok   " else "FAIL ") + "app: " + body.replace("\n", " | ") + "  →  " + got + (if (!ok) "   (want $want)" else ""))
+    }
     for ((sender, body, want) in sms) {
         val t = MfsParser.parse(sender, body)
         val got = if (t == null) "" else "${t.provider} ${t.type} ${t.amount} bal=${t.balance}"

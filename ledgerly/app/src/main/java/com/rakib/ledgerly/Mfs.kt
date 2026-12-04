@@ -93,6 +93,38 @@ object MfsParser {
             bank = if (provider == "bank") bankName(sender) else "")
     }
 
+    private fun bnDigits(s: String) = s.map { c -> if (c in '০'..'৯') '0' + (c - '০') else c }.joinToString("")
+
+    /**
+     * A money app's own notification (often in Bangla, with no TrxID or balance), e.g. Nagad:
+     * "রিসিভড মানি — টাকার পরিমাণ: 10 টাকা, অ্যাকাউন্ট: 01581-714430". [provider] comes from the app's package.
+     */
+    fun parseApp(provider: String, body: String): MfsTxn? {
+        parse(provider, body)?.let { return it }
+        val t = bnDigits(body.replace(' ', ' '))
+        val l = t.lowercase()
+        if (Regex("ব্যর্থ|বাতিল|ওটিপি|অফার|ক্যাশব্যাক পান|failed|otp|offer").containsMatchIn(l)) return null
+        val type = when {
+            "ক্যাশ ইন" in l -> MfsType.CASH_IN
+            "ক্যাশ আউট" in l -> MfsType.CASH_OUT
+            "অ্যাড মানি" in l || "এড মানি" in l -> MfsType.ADD_MONEY
+            "রিচার্জ" in l -> MfsType.RECHARGE
+            "সেন্ড মানি" in l || "পাঠিয়েছেন" in l || "পাঠানো হয়েছে" in l -> MfsType.SEND
+            "রিসিভড মানি" in l || "রিসিভ মানি" in l || "মানি রিসিভ" in l || "গ্রহণ করেছেন" in l || "পেয়েছেন" in l || "টাকা এসেছে" in l -> MfsType.RECEIVED
+            "পেমেন্ট" in l || "বিল পে" in l -> MfsType.PAYMENT
+            else -> mfsType(l)
+        } ?: return null
+        val n = """([0-9][0-9,]*(?:\.[0-9]+)?)"""
+        val amount = Regex("""(?:পরিমাণ|amount)\s*[:：]?\s*(?:৳|tk\.?|bdt|টাকা)?\s*$n""", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)?.let { num(it) }
+            ?: Regex("""$n\s*টাকা""").find(t)?.groupValues?.get(1)?.let { num(it) }
+            ?: Regex("""৳\s*$n""").find(t)?.groupValues?.get(1)?.let { num(it) }
+            ?: mainAmount(t)
+            ?: return null
+        if (amount <= 0) return null
+        val phone = Regex("""(01[3-9][0-9]{2})-?([0-9]{6})""").find(t)?.let { it.groupValues[1] + it.groupValues[2] }
+        return MfsTxn(provider, type, amount, fee(t), balance(t), phone, null, null)
+    }
+
     private fun mfsType(l: String): MfsType? = when {
         "cash in" in l -> MfsType.CASH_IN
         "cash out" in l || "cashout" in l -> MfsType.CASH_OUT

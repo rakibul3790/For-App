@@ -707,6 +707,15 @@ object Tr {
         "Which wallet did {0} come out of, into your hand (cash)?",
         "Which wallet did {0} go into?",
         "Didn't catch the wallet's name — nothing saved, please say it again",
+        "Coloured ones are on — tap to turn on or off",
+        "All are off — no message will be picked up. Tap the ones you want to turn them on.",
+        "Messages seen lately",
+        "Added",
+        "Already added",
+        "Turned off",
+        "Asked you",
+        "No wallet",
+        "Not recognised",
     )
     private val HI = arrayOf(
         "आज",
@@ -1388,6 +1397,15 @@ object Tr {
         "{0} किस वॉलेट से निकलकर हाथ (कैश) में आए?",
         "{0} किस वॉलेट में आए?",
         "वॉलेट का नाम समझ नहीं आया — कुछ सेव नहीं हुआ, फिर बोलें",
+        "रंगीन वाले चालू हैं — टैप करके चालू/बंद करें",
+        "सब बंद हैं — कोई मैसेज नहीं पकड़ा जाएगा। जो चाहिए उन्हें टैप करके चालू करें।",
+        "हाल में देखे मैसेज",
+        "जोड़ा गया",
+        "पहले से है",
+        "यह बंद था",
+        "पूछा गया",
+        "वॉलेट नहीं",
+        "पहचाना नहीं",
     )
     private val ES = arrayOf(
         "Hoy",
@@ -2069,6 +2087,15 @@ object Tr {
         "¿De qué cartera salieron {0} a tu mano (efectivo)?",
         "¿En qué cartera entraron {0}?",
         "No se entendió la cartera — no se guardó nada, dilo otra vez",
+        "Los de color están activos — toca para activar o desactivar",
+        "Todos están desactivados: no se leerá ningún mensaje. Toca los que quieras para activarlos.",
+        "Mensajes vistos hace poco",
+        "Añadido",
+        "Ya estaba",
+        "Estaba desactivado",
+        "Se te preguntó",
+        "Sin cartera",
+        "No reconocido",
     )
     private val ID = arrayOf(
         "Hari ini",
@@ -2750,5 +2777,14 @@ object Tr {
         "Dari dompet mana {0} keluar ke tangan (tunai)?",
         "{0} masuk ke dompet mana?",
         "Nama dompet tidak tertangkap — tidak ada yang disimpan, ucapkan lagi",
+        "Yang berwarna aktif — ketuk untuk menyalakan/mematikan",
+        "Semua mati — tidak ada pesan yang dibaca. Ketuk yang Anda mau untuk menyalakannya.",
+        "Pesan yang terlihat baru-baru ini",
+        "Ditambahkan",
+        "Sudah ada",
+        "Dimatikan",
+        "Ditanyakan",
+        "Tidak ada dompet",
+        "Tidak dikenali",
     )
 }
