@@ -164,7 +164,7 @@ object AutoDetect {
     private fun isDuplicate(t: MfsTxn, ref: String, time: Long): Boolean = findDuplicate(t, ref, time) != null
 
     private fun findDuplicate(t: MfsTxn, ref: String, time: Long): Detected? = Money.detected.firstOrNull { d ->
-        if (d.ref == ref) return@any true
+        if (d.ref == ref) return@firstOrNull true
         val tHasId = t.trxId != null
         val dHasId = d.ref.split(":").size == 2
         (!tHasId || !dHasId) && d.provider == t.provider && d.type == t.type.name &&
