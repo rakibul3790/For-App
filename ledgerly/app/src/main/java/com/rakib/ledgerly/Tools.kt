@@ -820,7 +820,7 @@ object WalletStatement {
 
     fun csv(walletId: String, from: LocalDate?, to: LocalDate?): String {
         val (opening, list) = period(walletId, from, to)
-        val sb = StringBuilder("﻿Date,Details,In,Out,Balance\n")
+        val sb = StringBuilder("\uFEFFDate,Details,In,Out,Balance\n")
         var bal = opening
         sb.append(",Opening balance,,,${"%.2f".format(bal)}\n")
         list.forEach { r ->
