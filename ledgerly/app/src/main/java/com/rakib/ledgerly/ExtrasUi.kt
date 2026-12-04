@@ -103,7 +103,7 @@ fun SplitBillSheet(today: LocalDate, onDone: (String?) -> Unit) {
     var nameInput by remember { mutableStateOf("") }
     val people = remember { mutableStateListOf<String>() }
     var payer by remember { mutableStateOf<String?>(null) }    // null = me
-    var cats by remember { mutableStateOf(setOf("food")) }
+    var cat by remember { mutableStateOf("food") }
     var saved by remember { mutableStateOf<String?>(null) }
     val amt = amountOf(total)
     val n = people.size + 1
@@ -530,7 +530,7 @@ private fun NewChallengeSheet(today: LocalDate, onDone: () -> Unit) {
     var type by remember { mutableStateOf("limit") }
     var days by remember { mutableIntStateOf(7) }
     var target by remember { mutableStateOf("") }
-    var cat by remember { mutableStateOf("food") }
+    var cats by remember { mutableStateOf(setOf("food")) }
     val needsAmount = type == "limit" || type == "category"
     val t = if (needsAmount) amountOf(target) else (target.toIntOrNull() ?: amountOf(target)?.toInt())?.toDouble()
     val ok = when (type) { "streak" -> true; "nospend" -> t != null && t >= 1 && t <= days; else -> t != null }
