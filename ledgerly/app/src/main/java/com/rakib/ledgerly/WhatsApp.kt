@@ -160,7 +160,8 @@ object DebtReminders {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(WaClient.manualText(d)))
                 .setContentIntent(open).setPriority(NotificationCompat.PRIORITY_HIGH)
         }
-        runCatching { NotificationManagerCompat.from(ctx).notify((7000 + d.id % 100000).toInt(), b.build()) }
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        try { NotificationManagerCompat.from(ctx).notify((7000 + d.id % 100000).toInt(), b.build()) } catch (_: SecurityException) { }
     }
 }
 
