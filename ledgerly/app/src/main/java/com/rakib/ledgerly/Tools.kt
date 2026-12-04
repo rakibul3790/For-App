@@ -497,7 +497,7 @@ fun YearReviewScreen(today: LocalDate, a: Actions) {
     var year by remember { mutableIntStateOf(years.first()) }
     val list = Store.expenses.filter { it.date.year == year }
     val total = list.sumOf { it.shown }
-    val income = Money.incomes.filter { it.date.year == year }.sumOf { Money.incomeShown(it) }
+    val income = Money.incomes.filter { it.isIncome && it.date.year == year }.sumOf { Money.incomeShown(it) }
     val byCat = list.byCategory().map { java.util.AbstractMap.SimpleEntry(it.first.key, it.second) }
     val biggest = list.maxByOrNull { it.shown }
     val byMonth = list.groupBy { YearMonth.from(it.date) }.mapValues { (_, v) -> v.sumOf { it.shown } }
@@ -623,7 +623,7 @@ fun AiMonthScreen(today: LocalDate, a: Actions) {
 
 /* ================================================================ P · bank statement import */
 
-class StmtLine(val date: LocalDate, val desc: String, val amount: Double, val credit: Boolean)
+class StmtLine(val date: LocalDate, val desc: String, val amount: Double, val credit: Boolean, val balance: Double? = null)
 
 object Statements {
     private val dateRx = listOf(
@@ -690,7 +690,7 @@ object Statements {
                 if (v != null && v < 0) credit = false
             }
             if (amount == null || amount <= 0) continue
-            out += StmtLine(date, desc.take(60), amount, credit)
+            out += StmtLine(date, desc.take(60), amount, credit, if (iBal >= 0) cells.getOrNull(iBal)?.let { numOf(it) } else null)
         }
         return out
     }
@@ -698,7 +698,7 @@ object Statements {
     /** PDF (or anything the offline reader couldn't use) → Gemini. */
     suspend fun parseWithAi(bytes: ByteArray, mime: String): List<StmtLine> {
         val b64 = withContext(Dispatchers.IO) { android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP) }
-        val rules = "You read a bank or mobile-banking statement. Return ONLY JSON {\"items\":[{\"date\":\"yyyy-MM-dd\",\"desc\":\"short description\",\"amount\":number,\"type\":\"debit|credit\"}]}. " +
+        val rules = "You read a bank or mobile-banking statement. Return ONLY JSON {\"items\":[{\"date\":\"yyyy-MM-dd\",\"desc\":\"short description\",\"amount\":number,\"type\":\"debit|credit\",\"balance\":number or null}]}. " +
             "One item per transaction line. amount is always positive. Skip opening/closing balance and totals."
         val parts = JSONArray().put(JSONObject().put("inline_data", JSONObject().put("mime_type", mime).put("data", b64))).put(JSONObject().put("text", "List every transaction in this statement."))
         val raw = Gemini.generate(JSONArray().put(JSONObject().put("role", "user").put("parts", parts)), system = rules, json = true)
@@ -708,7 +708,7 @@ object Statements {
             val it = a.getJSONObject(i)
             val d = runCatching { LocalDate.parse(it.optString("date")) }.getOrNull() ?: return@mapNotNull null
             val amt = it.optDouble("amount", 0.0); if (amt <= 0) return@mapNotNull null
-            StmtLine(d, it.optString("desc").take(60), amt, it.optString("type").lowercase().startsWith("c"))
+            StmtLine(d, it.optString("desc").take(60), amt, it.optString("type").lowercase().startsWith("c"), if (it.isNull("balance")) null else it.optDouble("balance").takeIf { b -> !b.isNaN() })
         }
     }
 }
@@ -776,7 +776,7 @@ fun ImportStatementScreen(a: Actions) {
                     val exp = ArrayList<Long>(); val inc = ArrayList<Long>()
                     chosen.forEach { l ->
                         val time = millisOf(l.date, java.time.LocalTime.NOON)
-                        if (l.credit) { val x = Income(Money.newId(), l.desc, l.amount, Prefs.currencyCode, wallet, time, Fx.lockKey()); Money.addIncome(x); inc += x.id }
+                        if (l.credit) { val x = Income(Money.newId(), l.desc, l.amount, Prefs.currencyCode, wallet, time, Fx.lockKey(), kind = "in"); Money.addIncome(x); inc += x.id }
                         else { val e = Expense(Store.newId(), l.desc, l.amount, ExpenseParser.categorize(l.desc).key, time, note = S.importedTag, currency = Prefs.currencyCode, rateDate = Fx.lockKey(), wallet = wallet); Store.add(e); exp += e.id }
                     }
                     a.toastUndo(S.importedCount(chosen.size)) { Store.deleteAll(exp); inc.forEach { Money.deleteIncome(it) } }

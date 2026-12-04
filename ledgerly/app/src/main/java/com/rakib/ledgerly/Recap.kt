@@ -109,7 +109,7 @@ object Recaps {
         val inRange = { d: LocalDate -> !d.isBefore(from) && !d.isAfter(to) }
         val list = Store.expenses.filter { inRange(it.date) }
         val prev = Store.expenses.filter { !it.date.isBefore(pf) && !it.date.isAfter(pt) }.sumOf { it.shown }
-        val income = Money.incomes.filter { inRange(it.date) }.sumOf { Money.incomeShown(it) }
+        val income = Money.incomes.filter { it.isIncome && inRange(it.date) }.sumOf { Money.incomeShown(it) }
         val byDay = list.groupBy { it.date }.mapValues { (_, v) -> v.sumOf { it.shown } }
         val buckets = when (kind) {
             RecapKind.WEEK -> (0..6).map { i -> val d = from.plusDays(i.toLong()); dayShort(d) to (byDay[d] ?: 0.0) }

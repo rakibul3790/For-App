@@ -203,14 +203,17 @@ object AutoDetect {
         if (i < 0) return
         var nd = d
         if (t.trxId != null && d.ref.split(":").size != 2) nd = nd.copy(ref = ref)
-        if (DetectPrefs.syncBalance && t.balance != null && Prefs.currencyCode == "BDT" && time >= DetectPrefs.lastSync(d.wallet)) {
-            val diff = t.balance - Money.balance(d.wallet)
-            if (kotlin.math.abs(diff) >= 0.5) {
-                val a = Adjust(Money.newId(), d.wallet, diff, "BDT", time + 1, S.balanceSynced(providerName(t.provider, t.bank)), Fx.lockKey())
-                Money.adjusts += a; Money.sources["a:${a.id}"] = via
-                nd = nd.copy(parts = nd.parts + ("a" to a.id))
+        val w = Money.wallets.firstOrNull { it.id == d.wallet }
+        if (w != null) {
+            val parts = ArrayList(nd.parts)
+            val name = providerName(t.provider, t.bank)
+            val hadFee = d.parts.any { (k, id) -> k == "e" && Store.expenses.any { it.id == id && it.note.contains("#charge") || it.id == id && it.item == feeLabel(t.type, name) } }
+            if (t.fee > 0.004 && !hadFee) {
+                val e = Expense(Store.newId(), feeLabel(t.type, name), t.fee, "bills", time, note = "$name #charge", currency = "BDT", rateDate = Fx.lockKey(), wallet = w.id)
+                Store.add(e); Money.sources["e:${e.id}"] = via; parts += "e" to e.id
             }
-            DetectPrefs.setLastSync(d.wallet, time)
+            settle(w, t, time, via, parts, name, name, guessFee = t.fee <= 0.004 && !hadFee)
+            nd = nd.copy(parts = parts)
         }
         if (nd != d) { Money.detected[i] = nd; Money.save(); Widget.refresh(ctx) }
     }
@@ -245,11 +248,12 @@ object AutoDetect {
         val name = providerName(t.provider, t.bank)
         val tag = name + (t.trxId?.let { " · TrxID $it" } ?: "")
         fun expense(item: String, amount: Double, category: String) {
-            val e = Expense(Store.newId(), item, amount, category, time, note = tag, currency = cur, rateDate = rate, wallet = w.id)
+            val isFee = item == feeLabel(t.type, name)
+            val e = Expense(Store.newId(), item, amount, category, time, note = if (isFee) "$tag #charge" else tag, currency = cur, rateDate = rate, wallet = w.id)
             Store.add(e); Money.sources["e:${e.id}"] = via; parts += "e" to e.id
         }
         fun income(title: String, amount: Double) {
-            val i = Income(Money.newId(), title, amount, cur, w.id, time, rate)
+            val i = Income(Money.newId(), title, amount, cur, w.id, time, rate, kind = "in")
             Money.incomes += i; Money.sources["i:${i.id}"] = via; parts += "i" to i.id
         }
         fun transfer(from: String, to: String, note: String) {
@@ -269,16 +273,8 @@ object AutoDetect {
             MfsType.RECHARGE -> expense(S.mobileRecharge, t.amount, "mobile")
             MfsType.PAYMENT, MfsType.BANK_DEBIT -> expense(party.ifBlank { S.paymentWord }, t.amount, if (party.isNotBlank()) ExpenseParser.categorize(party).key else "bills")
         }
-        if (t.fee > 0.004) expense(S.feeItem(name), t.fee, "bills")
-        // match the wallet to the real balance written in the message (only from newer messages, in Taka)
-        if (DetectPrefs.syncBalance && t.balance != null && Prefs.currencyCode == "BDT" && time >= DetectPrefs.lastSync(w.id)) {
-            val diff = t.balance - Money.balance(w.id)
-            if (kotlin.math.abs(diff) >= 0.5) {
-                val a = Adjust(Money.newId(), w.id, diff, cur, time + 1, S.balanceSynced(name), rate)
-                Money.adjusts += a; Money.sources["a:${a.id}"] = via; parts += "a" to a.id
-            }
-            DetectPrefs.setLastSync(w.id, time)
-        }
+        if (t.fee > 0.004) expense(feeLabel(t.type, name), t.fee, "bills")
+        settle(w, t, time, via, parts, name, tag, guessFee = t.fee <= 0.004)
         val summary = name + " · " + S.mfsType(t.type) + " " + money(t.amount) + (if (party.isNotBlank()) " · $party" else "")
         val d = Detected(Money.newId(), t.provider, ref, via, t.type.name, t.amount, w.id, time, parts, summary = summary)
         Money.detected.add(0, d)
@@ -287,6 +283,31 @@ object AutoDetect {
         Widget.refresh(ctx)
         if (!quiet) notifyAdded(ctx, d, w)
         return d
+    }
+
+    private fun feeLabel(type: MfsType, name: String) = if (type == MfsType.CASH_OUT || type == MfsType.ATM) S.cashOutFee(name) else S.feeItem(name)
+    private fun outgoing(type: MfsType) = type == MfsType.CASH_OUT || type == MfsType.ATM || type == MfsType.SEND || type == MfsType.PAYMENT || type == MfsType.RECHARGE || type == MfsType.BANK_DEBIT
+
+    /**
+     * Matches the wallet to the balance written in the message (newer messages only, in Taka):
+     *  - a small shortfall after a cash out/send with no fee in the text is the charge → its own expense (#charge)
+     *  - anything else unexplained is a missing transaction → a pending correction the user resolves later
+     *  - the very first sync of a wallet is just its starting balance → a plain correction
+     */
+    private fun settle(w: Wallet, t: MfsTxn, time: Long, via: String, parts: MutableList<Pair<String, Long>>, name: String, tag: String, guessFee: Boolean) {
+        if (!DetectPrefs.syncBalance || t.balance == null || Prefs.currencyCode != "BDT" || time < DetectPrefs.lastSync(w.id)) return
+        val first = DetectPrefs.lastSync(w.id) == 0L
+        var diff = t.balance - Money.balance(w.id)
+        if (!first && guessFee && outgoing(t.type) && diff < -0.004 && -diff <= maxOf(30.0, t.amount * 0.025)) {
+            val e = Expense(Store.newId(), feeLabel(t.type, name), -diff, "bills", time, note = "$tag #charge", currency = "BDT", rateDate = Fx.lockKey(), wallet = w.id)
+            Store.add(e); Money.sources["e:${e.id}"] = via; parts += "e" to e.id
+            diff = t.balance - Money.balance(w.id)
+        }
+        if (kotlin.math.abs(diff) >= 0.5) {
+            val a = Adjust(Money.newId(), w.id, diff, "BDT", time + 1, if (first) S.balanceSynced(name) else S.missingTxn, Fx.lockKey(), pending = !first)
+            Money.adjusts += a; Money.sources["a:${a.id}"] = via; parts += "a" to a.id
+        }
+        DetectPrefs.setLastSync(w.id, time)
     }
 
     /** Removes everything a detection added. */
@@ -869,9 +890,9 @@ object VoiceWallet {
             }
             WalletMove.RECEIVED -> {
                 val w = to ?: Money.CASH
-                val i = Income(Money.newId(), if (c.party.isNotBlank()) S.receivedFrom(c.party) else S.receivedIn(Money.walletName(w)), c.amount, cur, w, time, rate)
+                val i = Income(Money.newId(), if (c.party.isNotBlank()) S.receivedFrom(c.party) else S.receivedIn(Money.walletName(w)), c.amount, cur, w, time, rate, kind = "in")
                 Money.addIncome(i); Money.markSource("i", i.id, "voice")
-                return Done(S.incomeAdded + " +" + amount, walletLine(w), false) { Money.deleteIncome(i.id) }
+                return Done(S.moneyInAdded(Money.walletName(w)) + " +" + amount, walletLine(w), false) { Money.deleteIncome(i.id) }
             }
             WalletMove.SEND -> {
                 val w = from ?: main

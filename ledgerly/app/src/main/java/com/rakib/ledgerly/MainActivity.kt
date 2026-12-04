@@ -138,6 +138,7 @@ class MainActivity : FragmentActivity() {
         Store.onChange = { synced?.invoke(); Widget.refresh(applicationContext) }
         Reminders.schedule(applicationContext)
         Backup.schedule(applicationContext)
+        DebtReminders.syncAll(applicationContext)
         Launch.take(intent)
         val coldStart = savedInstanceState == null
         if (coldStart) AppLock.onColdStart()

@@ -305,7 +305,7 @@ fun PhotoReadSheet(w: Wallet, a: Actions, onDone: () -> Unit) {
                             if (picked[i] != true) return@forEachIndexed
                             val time = millisOf(l.date, l.time ?: LocalTime.NOON)
                             val note = if (l.trx.isNotBlank()) "TrxID " + l.trx else ""
-                            if (l.inbound) { val x = Income(Money.newId(), l.desc, l.amount, Prefs.currencyCode, w.id, time, Fx.lockKey()); Money.addIncome(x); Money.markSource("i", x.id, "photo"); inc += x.id }
+                            if (l.inbound) { val x = Income(Money.newId(), l.desc, l.amount, Prefs.currencyCode, w.id, time, Fx.lockKey(), kind = "in"); Money.addIncome(x); Money.markSource("i", x.id, "photo"); inc += x.id }
                             else { val x = Expense(Store.newId(), l.desc, l.amount, ExpenseParser.categorize(l.desc).key, time, note = note, currency = Prefs.currencyCode, rateDate = Fx.lockKey(), wallet = w.id); Store.add(x); Money.markSource("e", x.id, "photo"); e += x.id }
                         }
                         a.toastUndo(S.importedCount(e.size + inc.size)) { Store.deleteAll(e); inc.forEach { Money.deleteIncome(it) } }

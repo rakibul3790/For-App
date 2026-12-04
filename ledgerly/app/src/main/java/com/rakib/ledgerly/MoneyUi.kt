@@ -48,6 +48,8 @@ import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.SouthWest
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -221,7 +223,7 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                 BudgetCard(today, spent, onEdit = { budgetKey = it; sheet = "budget" })
             }
             // 4 · income this month
-            val monthIncome = Money.incomes.filter { YearMonth.from(it.date) == ym }.sortedByDescending { it.time }
+            val monthIncome = Money.incomes.filter { it.isIncome && YearMonth.from(it.date) == ym }.sortedByDescending { it.time }
             item {
                 MoneySection(S.incomeThisMonth, S.add) { sheet = "income" }
                 Card {
@@ -1089,16 +1091,25 @@ private fun DebtSheet(d: Debt?, undo: (String, () -> Unit) -> Unit, prefill: Str
     var theyOwe by remember { mutableStateOf(d?.theyOwe ?: true) }
     var note by remember { mutableStateOf(d?.note ?: "") }
     var due by remember { mutableStateOf(d?.due ?: "") }
+    var phone by remember { mutableStateOf(d?.phone ?: "") }
+    var remind by remember { mutableStateOf((d?.remindAt ?: 0L) > 0 && d?.reminded != true) }
+    var remindAt by remember { mutableStateOf(d?.remindAt ?: 0L) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     FormSheet(
         if (d == null) S.newDebt else d.person, onDismiss = onDone, canSave = person.isNotBlank() && amountOf(amount) != null,
         onDelete = d?.let { { Money.deleteDebt(it.id); undo(S.deleted) { Money.upsertDebt(it) } } },
-        onSave = { Money.upsertDebt(Debt(d?.id ?: Money.newId(), person.trim(), amountOf(amount)!!, theyOwe, note.trim(), due.trim(), d?.settled ?: false, d?.time ?: System.currentTimeMillis())) },
+        onSave = {
+            val nd = Debt(d?.id ?: Money.newId(), person.trim(), amountOf(amount)!!, theyOwe, note.trim(), due.trim(), d?.settled ?: false, d?.time ?: System.currentTimeMillis(),
+                phone.trim(), if (remind) remindAt else 0L, if (remind && remindAt == d?.remindAt) d.reminded else false)
+            Money.upsertDebt(nd); DebtReminders.sync(ctx, nd)
+        },
     ) {
         Segmented(listOf(S.theyOweMe, S.iOwe), if (theyOwe) 0 else 1) { theyOwe = it == 0 }
         Spacer(Modifier.height(12.dp))
-        Field(person, { person = it }, S.person)
+        PersonField(person, phone) { n, p -> person = n; phone = p }
         Field(amount, { amount = it }, S.amount + " (" + Prefs.currency + ")", number = true)
         DateField(S.dueDateLabel, due) { due = it }
+        ReminderFields(remind, remindAt) { on, at -> remind = on; remindAt = at }
         Field(note, { note = it }, S.note)
         if (d != null && !d.settled) {
             Row(
@@ -1155,6 +1166,7 @@ fun WalletScreen(id: String, a: Actions) {
     val ym = YearMonth.now()
     var sheet by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf<WLine?>(null) }
+    var gap by remember { mutableStateOf<Adjust?>(null) }
 
     val lines = buildList {
         Store.expenses.filter { it.wallet.ifBlank { Money.CASH } == w.id }.forEach { e ->
@@ -1164,7 +1176,8 @@ fun WalletScreen(id: String, a: Actions) {
             })
         }
         Money.incomes.filter { it.wallet.ifBlank { Money.CASH } == w.id }.forEach { i ->
-            add(WLine("i:${i.id}", i.time, i.title.ifBlank { S.income }, S.income, Money.incomeShown(i), Icons.Outlined.Payments, Green, Money.sources["i:${i.id}"] ?: "") {})
+            add(WLine("i:${i.id}", i.time, i.title.ifBlank { if (i.isIncome) S.income else S.moneyInWord }, if (i.isIncome) S.income else S.moneyInWord, Money.incomeShown(i),
+                if (i.isIncome) Icons.Outlined.Payments else Icons.Outlined.SouthWest, Green, Money.sources["i:${i.id}"] ?: "") {})
         }
         Money.transfers.filter { it.from == w.id || it.to == w.id }.forEach { t ->
             val out = t.from == w.id
@@ -1218,7 +1231,7 @@ fun WalletScreen(id: String, a: Actions) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WAction(Icons.Outlined.ManageSearch, S.quickScan, Modifier.weight(1f)) { sheet = "scan" }
                         WAction(Icons.Outlined.AddPhotoAlternate, S.fromPhotoShort, Modifier.weight(1f)) { sheet = "photo" }
-                        WAction(Icons.Outlined.SwapHoriz, S.transferWord, Modifier.weight(1f)) { sheet = "transfer" }
+                        WAction(Icons.Outlined.UploadFile, S.importShort, Modifier.weight(1f)) { sheet = "import" }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WAction(Icons.Outlined.Tune, S.setBalance, Modifier.weight(1f)) { sheet = "balance" }
@@ -1226,6 +1239,7 @@ fun WalletScreen(id: String, a: Actions) {
                         WAction(Icons.Outlined.Edit, S.edit, Modifier.weight(1f)) { sheet = "edit" }
                     }
                 }
+                WalletAlerts(w) { gap = it }
                 MoneySection(S.walletTxns, S.transferWord) { sheet = "transfer" }
                 if (lines.isEmpty()) Card { EmptyLine(Icons.AutoMirrored.Outlined.ReceiptLong, S.noWalletTxns) { sheet = "transfer" } }
             }
@@ -1268,8 +1282,10 @@ fun WalletScreen(id: String, a: Actions) {
         "edit" -> WalletSheet(w, a.toastUndo, onDone = { sheet = null })
         "statement" -> StatementSheet(w.id, a, onDone = { sheet = null })
         "scan" -> QuickScanSheet(w, a, onDone = { sheet = null })
+        "import" -> WalletImportSheet(w, a, onDone = { sheet = null })
         "photo" -> PhotoReadSheet(w, a, onDone = { sheet = null })
     }
+    gap?.let { g -> ResolveGapSheet(g, a) { gap = null } }
     picked?.let { l ->
         AppSheet(onDismiss = { picked = null }) { ctl ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
