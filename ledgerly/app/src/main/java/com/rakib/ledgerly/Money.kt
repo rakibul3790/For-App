@@ -103,7 +103,7 @@ object Money {
             val parts = ArrayList<Pair<String, Long>>()
             d.optJSONArray("parts")?.let { pa -> for (k in 0 until pa.length()) pa.getString(k).split(":").let { if (it.size == 2) parts += it[0] to (it[1].toLongOrNull() ?: 0L) } }
             detected += Detected(d.getLong("id"), d.optString("provider"), d.optString("ref"), d.optString("via"), d.optString("type"), d.optDouble("amount", 0.0), d.optString("wallet"), d.optLong("time"), parts, d.optBoolean("undone"), d.optString("summary"))
-        } } }
+        } }
         o.optJSONObject("sources")?.let { b -> b.keys().forEach { k -> sources[k] = b.optString(k) } }
         o.optJSONArray("challenges")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { challenges += Challenge(it.getLong("id"), it.optString("type"), it.optDouble("target", 0.0), it.optString("start"), it.optInt("days", 7), it.optString("category")) } }
         o.optJSONArray("noSpend")?.let { a -> for (i in 0 until a.length()) noSpendDays += a.getString(i) }
