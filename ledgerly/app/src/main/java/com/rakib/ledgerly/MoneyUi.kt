@@ -946,6 +946,7 @@ private fun BudgetSheet(key0: String?, onDone: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoalSheet(g: Goal?, undo: (String, () -> Unit) -> Unit, onDone: () -> Unit) {
     var name by remember { mutableStateOf(g?.name ?: "") }
