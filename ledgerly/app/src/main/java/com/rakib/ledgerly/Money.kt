@@ -187,10 +187,12 @@ object Money {
     /** Words that name each wallet in speech: its own name, plus the provider's names (বিকাশ/bKash …). */
     fun walletRefs(): List<WalletRef> = wallets.map { w ->
         val words = ArrayList<String>()
-        if (w.id == CASH) words += listOf("ক্যাশ", "cash", "হাতের টাকা", "হাতে থাকা")
+        // cash = the money in my hand
+        if (w.id == CASH) words += listOf("ক্যাশ", "cash", "হাত", "in hand")
         if (w.name.isNotBlank()) words += w.name
         val prov = providerOf(w)
         providerWords[prov]?.let { words += it }
+        if (prov == "bank" || w.kind == "bank") words += listOf("ব্যাংক", "ব্যাঙ্ক", "bank")
         WalletRef(w.id, words.distinct())
     }
 

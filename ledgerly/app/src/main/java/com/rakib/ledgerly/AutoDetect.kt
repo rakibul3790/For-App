@@ -208,7 +208,7 @@ object AutoDetect {
         val party = t.party?.takeIf { it.isNotBlank() } ?: ""
         when (t.type) {
             MfsType.CASH_OUT, MfsType.ATM -> transfer(w.id, Money.CASH, S.cashOutNote(name))
-            MfsType.CASH_IN -> transfer(Money.CASH, w.id, S.cashInNote(name))
+            MfsType.CASH_IN -> income(S.cashInNote(name), t.amount)
             MfsType.ADD_MONEY -> {
                 val bank = Money.wallets.firstOrNull { it.id != w.id && it.kind == "bank" }
                 if (bank != null) transfer(bank.id, w.id, S.addMoneyNote) else income(S.addMoneyNote, t.amount)
@@ -607,6 +607,10 @@ object VoiceWallet {
     }
 
     fun parse(text: String): WalletCmd? = try { WalletVoice.parse(text, refs(), Money.CASH) } catch (_: Exception) { null }
+    /** A wallet move whose wallet wasn't understood ("?" in its place). */
+    fun unresolved(text: String): WalletCmd? = try { WalletVoice.unresolved(text, Money.CASH) } catch (_: Exception) { null }
+    /** Fills the "?" with the wallet the user picked. */
+    fun pick(c: WalletCmd, walletId: String): WalletCmd = c.copy(from = if (c.from == "?") walletId else c.from, to = if (c.to == "?") walletId else c.to)
 
     private fun real(id: String?): String? {
         if (id == null || !id.startsWith("new:")) return id
@@ -626,7 +630,12 @@ object VoiceWallet {
         val dup = Money.detected.firstOrNull { d ->
             !d.undone && (d.wallet == from || d.wallet == to) && kotlin.math.abs(d.amount - c.amount) < 0.01 && kotlin.math.abs(d.time - time) < 6 * 3600_000L
         }
-        if (dup != null) return Done(S.alreadyDetected, dup.summary, true) {}
+        if (dup != null) {
+            // "ক্যাশ থেকে নগদে ঢুকালাম" after the SMS already added it as money-in: turn that into a move from hand cash
+            val fromCash = from == Money.CASH && (c.move == WalletMove.TRANSFER || c.move == WalletMove.CASH_IN)
+            if (!fromCash) return Done(S.alreadyDetected, dup.summary, true) {}
+            dup.parts.filter { it.first == "i" }.forEach { (_, id) -> Money.incomes.removeAll { it.id == id }; Money.sources.remove("i:$id") }
+        }
         val amount = moneyIn(c.amount, cur)
         when (c.move) {
             WalletMove.CASH_OUT, WalletMove.CASH_IN, WalletMove.TRANSFER -> {

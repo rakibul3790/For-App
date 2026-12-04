@@ -72,6 +72,8 @@ object QuickSave {
         if (text.isBlank()) return null
         DebtParser.parse(text)?.let { return debt(it, today) }
         VoiceWallet.parse(text)?.let { c -> val r = VoiceWallet.apply(c, today); return Result(r.title, r.sub, r.undo) }
+        // a wallet move whose wallet wasn't caught: save nothing (it must not become spending) and ask to say it again
+        VoiceWallet.unresolved(text)?.let { return Result(S.walletNotHeard, "“$text”") {} }
         val v = ExpenseParser.parseVoice(text)
         val wallet = Money.detectWallet(text) ?: ""
         val tag = spokenTag(text)
@@ -161,7 +163,7 @@ private fun QuickVoiceScreen(startDelay: Long = 0L, onClose: () -> Unit) {
                 }
                 open = false
                 said = text
-                val g = if (DebtParser.parse(text) == null && VoiceWallet.parse(text) == null) DebtParser.suspect(text) else null
+                val g = if (DebtParser.parse(text) == null && VoiceWallet.parse(text) == null && VoiceWallet.unresolved(text) == null) DebtParser.suspect(text) else null
                 if (g == null) {
                     val r = QuickSave.commit(text, today)
                     Widget.refresh(ctx)

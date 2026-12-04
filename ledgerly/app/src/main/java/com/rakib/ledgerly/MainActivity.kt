@@ -313,6 +313,9 @@ fun App(showIntro: Boolean = false) {
         return true
     }
 
+    var walletAsk by remember { mutableStateOf<Triple<WalletCmd, String, Boolean>?>(null) }
+    var walletAskDate by remember { mutableStateOf(LocalDate.now()) }
+
     /** A spoken/typed wallet move (cash out, cash in, between wallets…). */
     fun saveWalletCmd(c: WalletCmd, date: LocalDate, fromVoice: Boolean) {
         val r = VoiceWallet.apply(c, date)
@@ -396,6 +399,8 @@ fun App(showIntro: Boolean = false) {
                 val said = raw.ifBlank { note }
                 DebtParser.parse(said)?.let { saveDebt(it, fromVoice = true); return }
                 VoiceWallet.parse(said)?.let { saveWalletCmd(it, voiceDate, fromVoice = true); return }
+                // "… থেকে ৫০০ টাকা বের করলাম" but the wallet's name wasn't caught: ask, never save it as spending
+                VoiceWallet.unresolved(said)?.let { walletAskDate = voiceDate; walletAsk = Triple(it, said, true); return }
                 val tag = pendingTag
                 fun asSpending() {
                     pendingTag = tag
@@ -441,6 +446,7 @@ fun App(showIntro: Boolean = false) {
         if (t.isEmpty()) return
         DebtParser.parse(t)?.let { saveDebt(it, fromVoice = false); return }
         VoiceWallet.parse(t)?.let { saveWalletCmd(it, date, fromVoice = false); return }
+        VoiceWallet.unresolved(t)?.let { walletAskDate = date; walletAsk = Triple(it, t, false); return }
         if (askDebt(t, fromVoice = false) { handleSpendingText(t, date) }) return
         handleSpendingText(t, date)
     }
@@ -761,6 +767,31 @@ fun App(showIntro: Boolean = false) {
     }
 
     if (splitOpen) SplitBillSheet(today) { msg -> splitOpen = false; if (msg != null) toast(msg) }
+    walletAsk?.let { (c, heard, fromVoice) ->
+        AppSheet(onDismiss = { walletAsk = null }) { ctl ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                Text(S.whichWallet, style = MaterialTheme.typography.titleLarge, color = P.text, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("“" + heard + "”", style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                Spacer(Modifier.height(4.dp))
+                Text(if (c.move == WalletMove.CASH_OUT) S.whichWalletOut(moneyIn(c.amount, resolveCurrency(c.currency))) else S.whichWalletIn(moneyIn(c.amount, resolveCurrency(c.currency))),
+                    style = MaterialTheme.typography.bodySmall, color = P.muted)
+                Spacer(Modifier.height(14.dp))
+                Money.wallets.filter { it.id != Money.CASH || c.move == WalletMove.RECEIVED }.forEach { w ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp)).background(P.card)
+                            .clickable { saveWalletCmd(VoiceWallet.pick(c, w.id), walletAskDate, fromVoice); walletAsk = null; ctl.close() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(Money.walletName(w.id), style = MaterialTheme.typography.bodyLarge, color = P.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(money(Money.balance(w.id)), style = MaterialTheme.typography.bodyMedium, color = P.muted)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
     debtAsk?.let { ask ->
         AppSheet(onDismiss = { debtAsk = null }) { ctl ->
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {

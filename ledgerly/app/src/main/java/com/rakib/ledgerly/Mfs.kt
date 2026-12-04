@@ -197,6 +197,17 @@ object WalletVoice {
     private val fromWords = listOf("থেকে", "থিকা", "হতে", "from", "out of")
     private val toWords = listOf("এ", "তে", "য়", "এর", "কে", "to", "into", "in")
 
+    /** Words the phone's speech engine often writes instead of a wallet's name ("নগদ" heard as "নগর"). */
+    private val mishear = listOf(
+        Regex("(?<![\\p{L}\\p{M}])(নগর|নাগর|নগত|নোগদ|নগট|নগোদ)") to "নগদ",
+        Regex("(?<![a-z])(nagar|nogod|nogot|nagod)(?![a-z])") to "nagad",
+        Regex("(?<![\\p{L}\\p{M}])(বিকেশ|বিকেস|বিক্যাশ)") to "বিকাশ",
+        Regex("(?<![a-z])(bikash|bkas|bekash|bikas)(?![a-z])") to "bkash",
+        Regex("(?<![\\p{L}\\p{M}])(রকেত|রোকেট|রকেট্)") to "রকেট",
+    )
+    private fun fixHeard(t: String): String = mishear.fold(t) { acc, (r, w) -> r.replace(acc, w) }
+    private val cashInPhrase = listOf("ক্যাশ ইন", "ক্যাশইন", "cash in", "cashin")
+
     private fun norm(s: String) = s.replace("\u09AF\u09BC", "\u09DF").replace("\u09A1\u09BC", "\u09DC").replace("\u09A2\u09BC", "\u09DD").replace("\u200C", "").replace("\u200D", "").lowercase()
 
     /** Wallets named in the text, in order of appearance (each once). */
@@ -224,7 +235,7 @@ object WalletVoice {
      * Returns null when the sentence isn't a wallet move (then it's handled as spending/income as before).
      */
     fun parse(text: String, wallets: List<WalletRef>, cashId: String): WalletCmd? {
-        val t = norm(text.trim())
+        val t = fixHeard(norm(text.trim()))
         if (t.isEmpty()) return null
         val amountItem = ExpenseParser.parse(text).firstOrNull() ?: return null
         // "ক্যাশ আউট" / "cash in" are actions, not the cash wallet
@@ -245,9 +256,26 @@ object WalletVoice {
         val fromIt = followedByFrom(t, w)
         return when {
             has(t, outWords) -> WalletCmd(WalletMove.CASH_OUT, w.id, cashId, amountItem.amount, amountItem.currency, "")
-            has(t, inWords) && !fromIt -> WalletCmd(WalletMove.CASH_IN, cashId, w.id, amountItem.amount, amountItem.currency, "")
+            // "ক্যাশ ইন করলাম" = hand cash given at an agent; a plain "নগদে ঢুকালাম" = money came in from outside (someone sent it)
+            has(t, cashInPhrase) && !fromIt -> WalletCmd(WalletMove.CASH_IN, cashId, w.id, amountItem.amount, amountItem.currency, "")
+            has(t, inWords) && !fromIt -> WalletCmd(WalletMove.RECEIVED, null, w.id, amountItem.amount, amountItem.currency, party(text))
             has(t, receivedWords) && !fromIt -> WalletCmd(WalletMove.RECEIVED, null, w.id, amountItem.amount, amountItem.currency, party(text))
             has(t, sendWords) && fromIt -> WalletCmd(WalletMove.SEND, w.id, null, amountItem.amount, amountItem.currency, party(text))
+            else -> null
+        }
+    }
+
+    /**
+     * Sounds like a wallet move but no wallet name was understood ("… থেকে ৫০০ টাকা বের করলাম"):
+     * returns the move with "?" where the wallet goes, so the app can ask which wallet instead of saving it as spending.
+     */
+    fun unresolved(text: String, cashId: String): WalletCmd? {
+        val t = fixHeard(norm(text.trim()))
+        val amountItem = ExpenseParser.parse(text).firstOrNull() ?: return null
+        return when {
+            has(t, outWords) -> WalletCmd(WalletMove.CASH_OUT, "?", cashId, amountItem.amount, amountItem.currency, "")
+            has(t, cashInPhrase) -> WalletCmd(WalletMove.CASH_IN, cashId, "?", amountItem.amount, amountItem.currency, "")
+            has(t, listOf("ঢুকালাম", "ঢুকাইলাম", "ঢুকিয়েছি", "ঢুকাইছি", "ঢোকালাম")) -> WalletCmd(WalletMove.RECEIVED, null, "?", amountItem.amount, amountItem.currency, "")
             else -> null
         }
     }

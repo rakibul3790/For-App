@@ -757,6 +757,10 @@ class Strings private constructor(private val lang: String) {
         MfsType.ATM -> t("এটিএম থেকে তোলা", "ATM withdrawal")
     }
 
+    val whichWallet = t("কোন ওয়ালেট?", "Which wallet?")
+    fun whichWalletOut(x: String) = f("কোন ওয়ালেট থেকে {0} হাতে (ক্যাশে) এলো?", "Which wallet did {0} come out of, into your hand (cash)?", x)
+    fun whichWalletIn(x: String) = f("{0} কোন ওয়ালেটে ঢুকলো?", "Which wallet did {0} go into?", x)
+    val walletNotHeard = t("ওয়ালেটের নাম বোঝা যায়নি — কিছু সেভ হয়নি, আবার বলুন", "Didn't catch the wallet's name — nothing saved, please say it again")
     val backupOnLabel = t("চালু আছে", "On")
     val autoBackupRowDesc = t("প্রতিদিন বা সাপ্তাহিক — ফোন ও Google Drive", "Daily or weekly — phone and Google Drive")
     val backupEvery = t("কত দিন পর পর", "How often")

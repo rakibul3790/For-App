@@ -27,14 +27,19 @@ fun mfsTests(): Int {
         println((if (ok) "ok   " else "FAIL ") + body.replace("\n", " | ").take(70) + "  →  " + got + (if (!ok) "   (want $want)" else ""))
     }
     val refs = listOf(
-        WalletRef("cash", listOf("ক্যাশ", "cash", "হাতের টাকা")),
+        WalletRef("cash", listOf("ক্যাশ", "cash", "হাত", "in hand")),
         WalletRef("wn", listOf("Nagad", "nagad", "নগদ", "নাগাদ")),
         WalletRef("wb", listOf("bKash", "bkash", "বিকাশ")),
     )
     val voice = listOf(
         "আজকে নগদ থেকে 500 টাকা বের করলাম" to "CASH_OUT wn>cash 500.0",
-        "নগদে 500 টাকা ঢুকালাম" to "CASH_IN cash>wn 500.0",
-        "নগদ 500 টাকা ঢুকালাম" to "CASH_IN cash>wn 500.0",
+        "নগদে 500 টাকা ঢুকালাম" to "RECEIVED null>wn 500.0",
+        "নগদ 500 টাকা ঢুকালাম" to "RECEIVED null>wn 500.0",
+        "নগর থেকে 100 টাকা বের করলাম" to "CASH_OUT wn>cash 100.0",
+        "ক্যাশ থেকে নগদে 500 টাকা ঢুকালাম" to "TRANSFER cash>wn 500.0",
+        "নগদে 500 টাকা ক্যাশ ইন করলাম" to "CASH_IN cash>wn 500.0",
+        "নগদ থেকে 300 টাকা হাতে নিলাম" to "TRANSFER wn>cash 300.0",
+        "বিকাশ থেকে নগদে ২০০ ঢুকালাম" to "TRANSFER wb>wn 200.0",
         "বিকাশ থেকে ১০০০ টাকা ক্যাশ আউট করলাম" to "CASH_OUT wb>cash 1000.0",
         "বিকাশে ২০০০ টাকা এসেছে" to "RECEIVED null>wb 2000.0",
         "বিকাশ থেকে নগদে ৩০০ টাকা পাঠালাম" to "TRANSFER wb>wn 300.0",
@@ -44,6 +49,14 @@ fun mfsTests(): Int {
         "বিকাশ থেকে ৫০০ টাকার বাজার করলাম" to "",
         "চা ২০ টাকা" to "",
     )
+    // wallet move, wallet not caught → must ask, not save as spending
+    for ((t, want) in listOf("কোথা থেকে 100 টাকা বের করলাম" to "CASH_OUT", "500 টাকা ঢুকালাম" to "RECEIVED", "চা ২০ টাকা" to "")) {
+        val c = if (WalletVoice.parse(t, refs, "cash") == null) WalletVoice.unresolved(t, "cash") else null
+        val got = c?.move?.name ?: ""
+        val ok = got == want
+        if (!ok) bad++
+        println((if (ok) "ok   " else "FAIL ") + "ask: " + t + "  →  " + got + (if (!ok) "   (want $want)" else ""))
+    }
     for ((t, want) in voice) {
         val c = WalletVoice.parse(t, refs, "cash")
         val got = if (c == null) "" else "${c.move} ${c.from}>${c.to} ${c.amount}"

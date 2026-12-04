@@ -703,6 +703,10 @@ object Tr {
         "Bank debit",
         "Bank credit",
         "ATM withdrawal",
+        "Which wallet?",
+        "Which wallet did {0} come out of, into your hand (cash)?",
+        "Which wallet did {0} go into?",
+        "Didn't catch the wallet's name — nothing saved, please say it again",
     )
     private val HI = arrayOf(
         "आज",
@@ -1380,6 +1384,10 @@ object Tr {
         "बैंक डेबिट",
         "बैंक क्रेडिट",
         "ATM निकासी",
+        "कौन-सा वॉलेट?",
+        "{0} किस वॉलेट से निकलकर हाथ (कैश) में आए?",
+        "{0} किस वॉलेट में आए?",
+        "वॉलेट का नाम समझ नहीं आया — कुछ सेव नहीं हुआ, फिर बोलें",
     )
     private val ES = arrayOf(
         "Hoy",
@@ -2057,6 +2065,10 @@ object Tr {
         "Cargo bancario",
         "Abono bancario",
         "Retiro en cajero",
+        "¿Qué cartera?",
+        "¿De qué cartera salieron {0} a tu mano (efectivo)?",
+        "¿En qué cartera entraron {0}?",
+        "No se entendió la cartera — no se guardó nada, dilo otra vez",
     )
     private val ID = arrayOf(
         "Hari ini",
@@ -2734,5 +2746,9 @@ object Tr {
         "Debit bank",
         "Kredit bank",
         "Tarik tunai ATM",
+        "Dompet yang mana?",
+        "Dari dompet mana {0} keluar ke tangan (tunai)?",
+        "{0} masuk ke dompet mana?",
+        "Nama dompet tidak tertangkap — tidak ada yang disimpan, ucapkan lagi",
     )
 }
