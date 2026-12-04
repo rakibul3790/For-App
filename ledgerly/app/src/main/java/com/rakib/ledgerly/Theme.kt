@@ -140,7 +140,8 @@ fun LedgerlyTheme(dark: Boolean, content: @Composable () -> Unit) {
         labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
         labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
     )
-    CompositionLocalProvider(LocalPalette provides p) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(LocalPalette provides p, androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * PlusPrefs.textScale)) {
         MaterialTheme(colorScheme = scheme, typography = type, content = content)
     }
 }

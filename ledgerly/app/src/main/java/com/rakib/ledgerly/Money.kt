@@ -16,7 +16,8 @@ import java.time.YearMonth
 /* ---------------------------------------------------------------- money planner model */
 
 /** [link]: which messages update this wallet ("bkash", "nagad", "rocket", "upay", "bank" or "bank:<name>"; "" = guess from the name). */
-data class Wallet(val id: String, val name: String, val kind: String = "other", val opening: Double = 0.0, val link: String = "")
+data class Wallet(val id: String, val name: String, val kind: String = "other", val opening: Double = 0.0, val link: String = "",
+                  val hidden: Boolean = false, val currency: String = "")
 
 /** Money moved from one wallet to another (cash out, cash in, add money) — neither spending nor income. */
 data class Transfer(
@@ -43,7 +44,11 @@ data class Income(
     val date: LocalDate get() = java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
 }
 
-data class Goal(val id: Long, val name: String, val target: Double, val saved: Double = 0.0, val deadline: String = "")
+data class Goal(val id: Long, val name: String, val target: Double, val saved: Double = 0.0, val deadline: String = "", val wallet: String = "")
+
+/** A loan paid back in equal monthly instalments (EMI). [ratePct] = yearly interest %, [day] = due day of the month. */
+data class Loan(val id: Long, val name: String, val principal: Double, val ratePct: Double, val months: Int, val start: String,
+                val paid: Int = 0, val wallet: String = "", val day: Int = 1, val emiFixed: Double = 0.0)
 
 /** A monthly repeating bill/subscription (or a monthly income such as salary). */
 data class Bill(
@@ -80,6 +85,11 @@ object Money {
     /** Days the user marked as "spent nothing" (keeps the streak alive). */
     val noSpendDays = androidx.compose.runtime.mutableStateListOf<String>()
     private val alerted = HashSet<String>()
+    /** Learned "word → category" rules (from edits, or added by hand). */
+    val rules = mutableStateMapOf<String, String>()
+    val loans = mutableStateListOf<Loan>()
+    /** AI monthly reports, by "yyyy-MM". */
+    val aiMonth = mutableStateMapOf<String, String>()
     var aiTips by mutableStateOf("")
     var aiTipsWeek by mutableStateOf("")
     var updated by mutableLongStateOf(0L)
@@ -92,11 +102,15 @@ object Money {
     fun init(ctx: Context) {
         file = File(ctx.filesDir, "money.json")
         try { load(JSONObject(file!!.takeIf { it.exists() }?.readText() ?: "{}")) } catch (_: Exception) { load(JSONObject()) }
+        ExpenseParser.userRule = { ruleFor(it) }
     }
 
     private fun load(o: JSONObject) {
         wallets.clear(); incomes.clear(); goals.clear(); bills.clear(); debts.clear(); budgets.clear(); alerted.clear(); challenges.clear(); noSpendDays.clear()
-        transfers.clear(); adjusts.clear(); detected.clear(); sources.clear()
+        transfers.clear(); adjusts.clear(); detected.clear(); sources.clear(); rules.clear(); loans.clear(); aiMonth.clear()
+        o.optJSONObject("rules")?.let { b -> b.keys().forEach { k -> rules[k] = b.optString(k) } }
+        o.optJSONObject("aiMonth")?.let { b -> b.keys().forEach { k -> aiMonth[k] = b.optString(k) } }
+        o.optJSONArray("loans")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { loans += Loan(it.getLong("id"), it.optString("name"), it.optDouble("principal", 0.0), it.optDouble("rate", 0.0), it.optInt("months", 12), it.optString("start"), it.optInt("paid"), it.optString("wallet"), it.optInt("day", 1), it.optDouble("emi", 0.0)) } }
         o.optJSONArray("transfers")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { transfers += Transfer(it.getLong("id"), it.optString("from", CASH), it.optString("to", CASH), it.optDouble("amount", 0.0), it.optString("currency", Prefs.currencyCode), it.getLong("time"), it.optString("note"), it.optString("rateDate")) } }
         o.optJSONArray("adjusts")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { adjusts += Adjust(it.getLong("id"), it.optString("wallet", CASH), it.optDouble("delta", 0.0), it.optString("currency", Prefs.currencyCode), it.getLong("time"), it.optString("note"), it.optString("rateDate")) } }
         o.optJSONArray("detected")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { d ->
@@ -107,10 +121,10 @@ object Money {
         o.optJSONObject("sources")?.let { b -> b.keys().forEach { k -> sources[k] = b.optString(k) } }
         o.optJSONArray("challenges")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { challenges += Challenge(it.getLong("id"), it.optString("type"), it.optDouble("target", 0.0), it.optString("start"), it.optInt("days", 7), it.optString("category")) } }
         o.optJSONArray("noSpend")?.let { a -> for (i in 0 until a.length()) noSpendDays += a.getString(i) }
-        o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { wallets += Wallet(it.getString("id"), it.optString("name"), it.optString("kind", "other"), it.optDouble("opening", 0.0), it.optString("link")) } }
+        o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { wallets += Wallet(it.getString("id"), it.optString("name"), it.optString("kind", "other"), it.optDouble("opening", 0.0), it.optString("link"), it.optBoolean("hidden"), it.optString("currency")) } }
         if (wallets.none { it.id == CASH }) wallets.add(0, Wallet(CASH, "", "cash"))
         o.optJSONArray("incomes")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { incomes += Income(it.getLong("id"), it.optString("title"), it.optDouble("amount", 0.0), it.optString("currency", Prefs.currencyCode), it.optString("wallet", CASH), it.getLong("time"), it.optString("rateDate")) } }
-        o.optJSONArray("goals")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { goals += Goal(it.getLong("id"), it.optString("name"), it.optDouble("target", 0.0), it.optDouble("saved", 0.0), it.optString("deadline")) } }
+        o.optJSONArray("goals")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { goals += Goal(it.getLong("id"), it.optString("name"), it.optDouble("target", 0.0), it.optDouble("saved", 0.0), it.optString("deadline"), it.optString("wallet")) } }
         o.optJSONArray("bills")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { bills += Bill(it.getLong("id"), it.optString("item"), it.optDouble("amount", 0.0), it.optString("category", "bills"), it.optString("wallet", CASH), it.optInt("day", 1), it.optBoolean("income"), it.optString("lastPosted"), it.optBoolean("active", true)) } }
         o.optJSONArray("debts")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { debts += Debt(it.getLong("id"), it.optString("person"), it.optDouble("amount", 0.0), it.optBoolean("theyOwe"), it.optString("note"), it.optString("due"), it.optBoolean("settled"), it.optLong("time")) } }
         o.optJSONObject("budgets")?.let { b -> b.keys().forEach { k -> budgets[k] = b.optDouble(k, 0.0) } }
@@ -121,13 +135,13 @@ object Money {
 
     fun toJson(): JSONObject {
         val o = JSONObject()
-        o.put("wallets", JSONArray().apply { wallets.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind).put("opening", it.opening).put("link", it.link)) } })
+        o.put("wallets", JSONArray().apply { wallets.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind).put("opening", it.opening).put("link", it.link).put("hidden", it.hidden).put("currency", it.currency)) } })
         o.put("transfers", JSONArray().apply { transfers.forEach { put(JSONObject().put("id", it.id).put("from", it.from).put("to", it.to).put("amount", it.amount).put("currency", it.currency).put("time", it.time).put("note", it.note).put("rateDate", it.rateDate)) } })
         o.put("adjusts", JSONArray().apply { adjusts.forEach { put(JSONObject().put("id", it.id).put("wallet", it.wallet).put("delta", it.delta).put("currency", it.currency).put("time", it.time).put("note", it.note).put("rateDate", it.rateDate)) } })
         o.put("detected", JSONArray().apply { detected.take(400).forEach { d -> put(JSONObject().put("id", d.id).put("provider", d.provider).put("ref", d.ref).put("via", d.via).put("type", d.type).put("amount", d.amount).put("wallet", d.wallet).put("time", d.time).put("undone", d.undone).put("summary", d.summary).put("parts", JSONArray(d.parts.map { "${it.first}:${it.second}" }))) } })
         o.put("sources", JSONObject().apply { sources.entries.toList().takeLast(3000).forEach { (k, v) -> put(k, v) } })
         o.put("incomes", JSONArray().apply { incomes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("amount", it.amount).put("currency", it.currency).put("wallet", it.wallet).put("time", it.time).put("rateDate", it.rateDate)) } })
-        o.put("goals", JSONArray().apply { goals.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("target", it.target).put("saved", it.saved).put("deadline", it.deadline)) } })
+        o.put("goals", JSONArray().apply { goals.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("target", it.target).put("saved", it.saved).put("deadline", it.deadline).put("wallet", it.wallet)) } })
         o.put("bills", JSONArray().apply { bills.forEach { put(JSONObject().put("id", it.id).put("item", it.item).put("amount", it.amount).put("category", it.category).put("wallet", it.wallet).put("day", it.day).put("income", it.income).put("lastPosted", it.lastPosted).put("active", it.active)) } })
         o.put("debts", JSONArray().apply { debts.forEach { put(JSONObject().put("id", it.id).put("person", it.person).put("amount", it.amount).put("theyOwe", it.theyOwe).put("note", it.note).put("due", it.due).put("settled", it.settled).put("time", it.time)) } })
         o.put("budgets", JSONObject().apply { budgets.forEach { (k, v) -> put(k, v) } })
@@ -135,6 +149,9 @@ object Money {
         o.put("challenges", JSONArray().apply { challenges.forEach { put(JSONObject().put("id", it.id).put("type", it.type).put("target", it.target).put("start", it.start).put("days", it.days).put("category", it.category)) } })
         o.put("noSpend", JSONArray(noSpendDays.toList()))
         o.put("aiTips", aiTips).put("aiTipsWeek", aiTipsWeek)
+        o.put("rules", JSONObject().apply { rules.forEach { (k, v) -> put(k, v) } })
+        o.put("aiMonth", JSONObject().apply { aiMonth.entries.toList().takeLast(24).forEach { (k, v) -> put(k, v) } })
+        o.put("loans", JSONArray().apply { loans.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("principal", it.principal).put("rate", it.ratePct).put("months", it.months).put("start", it.start).put("paid", it.paid).put("wallet", it.wallet).put("day", it.day).put("emi", it.emiFixed)) } })
         o.put("updated", updated)
         return o
     }
@@ -324,6 +341,24 @@ object Money {
 
     fun upsertGoal(g: Goal) { val i = goals.indexOfFirst { it.id == g.id }; if (i >= 0) goals[i] = g else goals += g; save() }
     fun deleteGoal(id: Long) { goals.removeAll { it.id == id }; save() }
+    /** Saved so far: a goal tied to a wallet follows that wallet's balance. */
+    fun goalSaved(g: Goal): Double = if (g.wallet.isNotBlank() && wallets.any { it.id == g.wallet }) maxOf(0.0, balance(g.wallet)) else g.saved
+    fun upsertLoan(l: Loan) { val i = loans.indexOfFirst { it.id == l.id }; if (i >= 0) loans[i] = l else loans += l; save() }
+    fun deleteLoan(id: Long) { loans.removeAll { it.id == id }; save() }
+    fun learnRule(item: String, category: String) {
+        val k = item.trim().lowercase()
+        if (k.length < 2 || k.length > 40) return
+        if (rules[k] == category) return
+        rules[k] = category; save()
+    }
+    fun deleteRule(k: String) { rules.remove(k); save() }
+    /** The learned category for an item: exact name first, then a learned word inside it. */
+    fun ruleFor(item: String): String? {
+        val t = item.trim().lowercase()
+        if (t.isEmpty()) return null
+        rules[t]?.let { return it }
+        return rules.entries.filter { it.key.length >= 3 && t.contains(it.key) }.maxByOrNull { it.key.length }?.value
+    }
 
     /* ---- bills ---- */
 
@@ -372,7 +407,7 @@ object Boot {
         synchronized(this) {
             if (ready) return
             val app = ctx.applicationContext
-            Prefs.init(app); Store.init(app); Notes.init(app); Fx.init(app); Money.init(app); BackupPrefs.init(app); DetectPrefs.init(app)
+            Prefs.init(app); Store.init(app); Notes.init(app); Fx.init(app); Money.init(app); BackupPrefs.init(app); DetectPrefs.init(app); PlusPrefs.init(app)
             ready = true
         }
     }

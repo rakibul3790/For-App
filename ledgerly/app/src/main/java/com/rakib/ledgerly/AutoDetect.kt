@@ -90,6 +90,7 @@ object DetectPrefs {
     var autoCreate by mutableStateOf(true); private set        // make a wallet when a message comes from a provider with none
     var syncBalance by mutableStateOf(true); private set       // match the wallet to the balance written in the message
     var sources by mutableStateOf(setOf("bkash", "nagad", "rocket", "upay", "bank")); private set
+    var sim by mutableStateOf("all"); private set               // "all" | "0" (SIM 1) | "1" (SIM 2)
 
     fun init(ctx: Context) {
         if (sp != null) return
@@ -101,6 +102,7 @@ object DetectPrefs {
             sources = setOf("bkash", "nagad", "rocket", "upay", "bank")
             p.edit().putStringSet("sources", sources).putBoolean("srcFix1", true).apply()
         }
+        sim = p.getString("sim", "all") ?: "all"
     }
 
     private fun edit(b: SharedPreferences.Editor.() -> Unit) { sp?.edit()?.apply(b)?.apply() }
@@ -108,6 +110,7 @@ object DetectPrefs {
     fun updateAsk(v: Boolean) { ask = v; edit { putBoolean("ask", v) } }
     fun updateAutoCreate(v: Boolean) { autoCreate = v; edit { putBoolean("autoCreate", v) } }
     fun updateSyncBalance(v: Boolean) { syncBalance = v; edit { putBoolean("syncBalance", v) } }
+    fun updateSim(v: String) { sim = v; edit { putString("sim", v) } }
     fun toggleSource(s: String) { sources = if (s in sources) sources - s else sources + s; edit { putStringSet("sources", sources) } }
 
     /** Time of the newest message whose balance we copied, per wallet (older messages never overwrite it). */
@@ -417,6 +420,14 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val msgs = try { Telephony.Sms.Intents.getMessagesFromIntent(intent) } catch (_: Exception) { null } ?: return
         // long messages arrive in parts: join them per sender
+        DetectPrefs.init(ctx)
+        // two SIMs: only the chosen one (phones name the slot extra differently)
+        if (DetectPrefs.sim != "all") {
+            val slot = listOf("android.telephony.extra.SLOT_INDEX", "slot", "simSlot", "slot_id", "simId", "phone").firstNotNullOfOrNull { k ->
+                intent.extras?.get(k)?.toString()?.toIntOrNull()
+            }
+            if (slot != null && slot.toString() != DetectPrefs.sim) return
+        }
         msgs.groupBy { it.originatingAddress ?: "" }.forEach { (addr, parts) ->
             AutoDetect.handle(ctx, addr, parts.joinToString("") { it.messageBody ?: "" }, "sms", parts.first().timestampMillis)
         }
@@ -473,10 +484,11 @@ fun AutoDetectScreen(a: Actions) {
 
     val askSms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }
     fun openListener() { AppLock.external = true; runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-    @android.annotation.SuppressLint("BatteryLife")
+    // Play-safe: open the phone's battery list (the user picks Ledgerly → Unrestricted) instead of asking directly
     fun openBattery() {
         AppLock.external = true
-        runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))) }
+        a.toast(S.batteryHowTo)
+        runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))) } }
     }
     fun askSmsPerms() { AppLock.external = true; askSms.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)) }
@@ -518,6 +530,18 @@ fun AutoDetectScreen(a: Actions) {
                 }
                 Text(if (DetectPrefs.sources.isEmpty()) S.sourcesNoneWarn else S.sourcesHint, style = MaterialTheme.typography.bodySmall,
                     color = if (DetectPrefs.sources.isEmpty()) P.danger else P.muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
+            }
+
+            DLabel(S.simLabel)
+            DCard {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("all" to S.simBoth, "0" to "SIM 1", "1" to "SIM 2").forEach { (k, label) ->
+                        val sel = DetectPrefs.sim == k
+                        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (sel) P.onAccent else P.muted, maxLines = 1,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (sel) P.accent else P.line.copy(alpha = 0.6f))
+                                .clickable { DetectPrefs.updateSim(k) }.padding(vertical = 9.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
             }
 
             DLabel(S.detectHow)

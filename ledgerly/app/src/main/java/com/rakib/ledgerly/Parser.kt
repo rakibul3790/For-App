@@ -238,7 +238,11 @@ object ExpenseParser {
         ).map { (c, words) -> c to words.map { normalize(it).lowercase() } }
     }
 
+    /** The user's own learned rules ("word → category key"), checked before the built-in words. */
+    var userRule: ((String) -> String?)? = null
+
     fun categorize(item: String): Category {
+        userRule?.invoke(item)?.let { k -> Category.entries.firstOrNull { it.key == k }?.let { return it } }
         val s = " " + normalize(item).lowercase() + " "
         // Whole-word hit first, then substring hit (Bangla words often carry suffixes: "মুরগির").
         for ((c, words) in categoryWords) if (words.any { w -> s.contains(" $w ") }) return c

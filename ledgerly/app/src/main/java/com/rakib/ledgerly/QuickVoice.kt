@@ -167,7 +167,7 @@ private fun QuickVoiceScreen(startDelay: Long = 0L, onClose: () -> Unit) {
                 if (g == null) {
                     val r = QuickSave.commit(text, today)
                     Widget.refresh(ctx)
-                    if (r != null) result = r else message = S.nothingHeard
+                    if (r != null) { result = r; Speaker.say(r.title + ". " + r.sub) } else message = S.nothingHeard
                 } else if (Prefs.hasKey && isOnline(ctx)) {
                     // sounds like a debt but the direction is unclear: Gemini first, then ask (the orb keeps "thinking" meanwhile)
                     phase = VoicePhase.PROCESSING

@@ -331,6 +331,10 @@ fun ExpenseEditor(
     var error by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val entryId = remember { initial?.id ?: Store.newId() }
+    val photo = remember { mutableStateOf<android.net.Uri?>(null) }
+    val photoGone = remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = P.bg) {
         Column(
@@ -457,6 +461,8 @@ fun ExpenseEditor(
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            ReceiptRow(entryId, photo, photoGone)
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
@@ -466,7 +472,7 @@ fun ExpenseEditor(
                         else if (initial != null) millisOf(date, initial.clock) else millisOf(date)
                     onSave(
                         Expense(
-                            id = initial?.id ?: Store.newId(),
+                            id = entryId,
                             item = item.trim(),
                             amount = a,
                             category = cat.key,
@@ -478,6 +484,8 @@ fun ExpenseEditor(
                             wallet = wallet,
                         )
                     )
+                    photo.value?.let { Receipts.save(ctx, entryId, it) }
+                    if (photoGone.value && photo.value == null) Receipts.delete(ctx, entryId)
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -810,6 +818,7 @@ object VoiceToasts {
     fun show(title: String, sub: String, error: Boolean = false, undo: (() -> Unit)? = null): Boolean {
         if (bars <= 0) return false
         current = VoiceToast(System.nanoTime(), title, sub, undo, error)
+        if (!error) Speaker.say(title + ". " + sub)
         return true
     }
 }

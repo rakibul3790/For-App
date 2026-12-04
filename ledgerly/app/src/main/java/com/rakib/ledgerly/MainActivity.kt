@@ -128,6 +128,8 @@ class MainActivity : FragmentActivity() {
         Money.init(applicationContext)
         BackupPrefs.init(applicationContext)
         DetectPrefs.init(applicationContext)
+        PlusPrefs.init(applicationContext)
+        Speaker.init(applicationContext)
         Boot.ready = true
         if (!Prefs.demoSeeded) { seedDemoData(); Prefs.demoSeeded = true }
         Cloud.start()
@@ -175,6 +177,15 @@ sealed interface Route {
     data object Language : Route
     data object Backup : Route
     data object AutoDetect : Route
+    data object Tools : Route
+    data object Loans : Route
+    data object Zakat : Route
+    data object ZeroBudget : Route
+    data object Rules : Route
+    data object Badges : Route
+    data object YearReview : Route
+    data object ImportStatement : Route
+    data object AiMonth : Route
     data class WalletDetail(val id: String) : Route
     data object Money : Route
     data object Debts : Route
@@ -207,6 +218,7 @@ class Actions(
     val openBackup: () -> Unit,
     val openWallet: (String) -> Unit,
     val openAutoDetect: () -> Unit,
+    val go: (Route) -> Unit,
     val openMoney: () -> Unit,
     val openDebts: () -> Unit,
     val openCalendar: () -> Unit,
@@ -639,6 +651,7 @@ fun App(showIntro: Boolean = false) {
         openBackup = { stack.add(Route.Backup) },
         openWallet = { stack.add(Route.WalletDetail(it)) },
         openAutoDetect = { stack.add(Route.AutoDetect) },
+        go = { stack.add(it) },
         openMoney = { stack.add(Route.Money) },
         openDebts = { stack.add(Route.Debts) },
         openCalendar = { stack.add(Route.Calendar) },
@@ -729,6 +742,15 @@ fun App(showIntro: Boolean = false) {
                     Route.Language -> LanguageScreen(actions)
                     Route.Backup -> BackupScreen(actions)
                     Route.AutoDetect -> AutoDetectScreen(actions)
+                    Route.Tools -> ToolsScreen(actions)
+                    Route.Loans -> LoansScreen(actions)
+                    Route.Zakat -> ZakatScreen(actions)
+                    Route.ZeroBudget -> ZeroBudgetScreen(today, actions)
+                    Route.Rules -> RulesScreen(actions)
+                    Route.Badges -> BadgesScreen(actions)
+                    Route.YearReview -> YearReviewScreen(today, actions)
+                    Route.ImportStatement -> ImportStatementScreen(actions)
+                    Route.AiMonth -> AiMonthScreen(today, actions)
                     is Route.WalletDetail -> WalletScreen(top.id, actions)
                     Route.Money -> MoneyScreen(today, actions)
                     Route.Debts -> MoneyScreen(today, actions, focus = "debts")
@@ -753,7 +775,11 @@ fun App(showIntro: Boolean = false) {
             initial = req.initial,
             defaultDate = req.date,
             prefillItem = req.prefill,
-            onSave = { e -> if (req.initial == null) Store.add(e) else Store.update(e); editor = null; afterSpend() },
+            onSave = { e ->
+                // the user picked a different category than the guess: remember it for next time
+                if (e.item.isNotBlank() && ExpenseParser.categorize(e.item).key != e.category) Money.learnRule(e.item, e.category)
+                if (req.initial == null) Store.add(e) else Store.update(e); editor = null; afterSpend()
+            },
             onScan = { editor = null; scanChooser = true },
             onDelete = { e ->
                 Store.delete(e.id); editor = null

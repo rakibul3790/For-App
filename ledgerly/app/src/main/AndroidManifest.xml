@@ -13,7 +13,6 @@
     <!-- optional: auto-detect bKash / Nagad / bank messages (asked only when the user turns it on) -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <queries>
@@ -177,5 +176,12 @@
             </intent-filter>
         </service>
         <receiver android:name=".DetectActionReceiver" android:exported="false" />
+        <!-- quick settings tile: pull down the notification shade → mic → speak an expense -->
+        <service android:name=".VoiceTile" android:exported="true" android:label="@string/voice_alias" android:icon="@drawable/ic_tile_mic"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

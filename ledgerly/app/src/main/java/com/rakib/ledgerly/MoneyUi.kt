@@ -48,6 +48,8 @@ import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Share
 import java.time.ZoneId
 import java.time.Instant
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -168,6 +170,10 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                     }
                 }
             }
+            item {
+                ForecastCard(today)
+                RecurringCard(today) { a.toast(S.billAdded(it)) }
+            }
             // 1 · lent & borrowed, right under the balance
             item {
                 MoneySection(S.debts, S.add) { editDebt = null; debtPerson = ""; sheet = "debt" }
@@ -178,10 +184,26 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                 if (Money.wallets.size >= 3) MoneySection(S.wallets, if (walletsAll) S.showLess else S.seeAll(Money.wallets.size)) { walletsAll = !walletsAll }
                 else MoneySection(S.wallets, S.add) { editWallet = null; sheet = "wallet" }
                 Box(Modifier.animateContentSize()) { Wallets(ym, walletsAll) { w -> a.openWallet(w.id) } }
+                val hiddenCount = Money.wallets.count { it.hidden }
+                if (hiddenCount > 0) {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    Text(
+                        if (PlusState.showHidden) S.hideHidden else S.showHidden(hiddenCount), style = MaterialTheme.typography.labelLarge, color = P.muted,
+                        modifier = Modifier.padding(top = 10.dp, start = 4.dp).clip(RoundedCornerShape(10.dp)).clickable {
+                            if (PlusState.showHidden) PlusState.showHidden = false
+                            else if (Prefs.lockType != "none" && biometricAvailable(ctx)) askBiometric(ctx, S.showHidden(hiddenCount), onOk = { PlusState.showHidden = true })
+                            else PlusState.showHidden = true
+                        }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
                 if (Money.wallets.size >= 3) Text(
                     "+ " + S.addWallet, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 10.dp, start = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { editWallet = null; sheet = "wallet" }.padding(horizontal = 6.dp, vertical = 4.dp),
                 )
+            }
+            item {
+                MoneySection(S.toolsTitle, "") {}
+                ToolsGrid(a)
             }
             // 3 · budget
             item {
@@ -218,7 +240,8 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                     if (Money.goals.isEmpty()) EmptyLine(Icons.Outlined.Flag, S.goalsEmpty) { editGoal = null; sheet = "goal" }
                     Money.goals.forEachIndexed { i, g ->
                         if (i > 0) Divider(14.dp)
-                        val k = if (g.target > 0) (g.saved / g.target).toFloat().coerceIn(0f, 1f) else 0f
+                        val gs = Money.goalSaved(g)
+                        val k = if (g.target > 0) (gs / g.target).toFloat().coerceIn(0f, 1f) else 0f
                         val anim by animateFloatAsState(k, tween(700), label = "goal")
                         Column(Modifier.fillMaxWidth().clickable { editGoal = g; sheet = "goal" }.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,7 +249,7 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(g.name, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(money(g.saved) + " / " + money(g.target) + (goalHint(g, today)?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text((if (g.wallet.isNotBlank()) Money.walletName(g.wallet) + " · " else "") + money(gs) + " / " + money(g.target) + (goalHint(g, today)?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Text(digits((k * 100).toInt()) + "%", style = MaterialTheme.typography.titleSmall, color = P.accent, fontWeight = FontWeight.SemiBold)
                             }
@@ -455,6 +478,20 @@ private fun PersonSheet(key: String, today: LocalDate, onEntry: (Debt) -> Unit, 
                 Spacer(Modifier.height(6.dp))
                 Text(S.theyOweMe + " " + money(pd.owedToMe) + " · " + S.iOwe + " " + money(pd.iOwe), style = MaterialTheme.typography.bodySmall, color = P.muted)
             }
+            if (pd.net != 0.0) {
+                Spacer(Modifier.height(12.dp))
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(P.accentSoft)
+                        .clickable { shareDebtReminder(ctx, pd.name, kotlin.math.abs(pd.net), pd.theyOwe, pd.due?.due ?: "") }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Share, null, tint = P.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(if (pd.theyOwe) S.sendReminder else S.sendUpdate, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Card {
                 pd.entries.forEachIndexed { i, d ->
@@ -500,7 +537,8 @@ private fun PersonSheet(key: String, today: LocalDate, onEntry: (Debt) -> Unit, 
 /** Wallets fill the row: one full width, two side by side, three or more swipe sideways (with a peek and dots). */
 @Composable
 private fun Wallets(ym: YearMonth, expanded: Boolean, onWallet: (Wallet) -> Unit) = Column(Modifier.fillMaxWidth()) {
-    val list = Money.wallets.toList()
+    val list = Money.wallets.filter { !it.hidden || PlusState.showHidden }
+    if (list.isEmpty()) return@Column
     when {
         list.size == 1 -> {
             val w = list[0]; val c = walletColor(w.kind); val bal = Money.balance(w.id)
@@ -514,6 +552,7 @@ private fun Wallets(ym: YearMonth, expanded: Boolean, onWallet: (Wallet) -> Unit
                     Column(Modifier.weight(1f)) {
                         Text(Money.walletName(w.id), style = MaterialTheme.typography.labelLarge, color = P.muted)
                         FitText(money(bal), MaterialTheme.typography.headlineSmall, if (bal < -0.005) P.danger else P.text, fontWeight = FontWeight.Bold)
+                        foreignLine(w, bal)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = P.muted) }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(S.spentThisMonth, style = MaterialTheme.typography.labelMedium, color = P.muted)
@@ -586,6 +625,8 @@ private fun WalletCard(w: Wallet, modifier: Modifier = Modifier, onClick: () -> 
             Text(Money.walletName(w.id), style = MaterialTheme.typography.labelLarge, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             FitText(money(bal), MaterialTheme.typography.titleMedium, if (bal < -0.005) P.danger else P.text, fontWeight = FontWeight.SemiBold)
+            foreignLine(w, bal)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1) }
+            if (w.hidden) Text(S.hiddenWord, style = MaterialTheme.typography.labelSmall, color = P.faint)
         }
     }
 }
@@ -653,7 +694,7 @@ private fun IconTile(icon: ImageVector, color: Color) {
 private fun MoneySection(title: String, action: String, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = P.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
-        Row(
+        if (action.isNotEmpty()) Row(
             Modifier.clip(RoundedCornerShape(12.dp)).background(P.accentSoft).clickable(onClick = onAction).padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -808,12 +849,14 @@ private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: 
     var opening by remember { mutableStateOf(w?.opening?.takeIf { it != 0.0 }?.let { plainAmount(it) } ?: "") }
     val isCash = w?.id == Money.CASH
     var link by remember { mutableStateOf(w?.link ?: "") }
+    var hidden by remember { mutableStateOf(w?.hidden ?: false) }
+    var wcur by remember { mutableStateOf(w?.currency ?: "") }
     FormSheet(
         if (w == null) S.addWallet else S.editWallet, onDismiss = onDone, canSave = name.isNotBlank() || isCash,
         onDelete = if (w != null && !isCash) ({ Money.deleteWallet(w.id); undo(S.deleted) { Money.upsertWallet(w) } }) else null,
         onSave = {
             val open = amountOf(opening) ?: opening.trim().toDoubleOrNull() ?: 0.0
-            Money.upsertWallet(Wallet(w?.id ?: ("w" + Money.newId()), if (isCash && name == S.walletCash) "" else name.trim(), if (isCash) "cash" else kind, open, link))
+            Money.upsertWallet(Wallet(w?.id ?: ("w" + Money.newId()), if (isCash && name == S.walletCash) "" else name.trim(), if (isCash) "cash" else kind, open, link, hidden, wcur))
         },
     ) {
         if (w == null) {
@@ -856,6 +899,23 @@ private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: 
             }
             Text(S.walletLinkHint, style = MaterialTheme.typography.bodySmall, color = P.muted)
         }
+        Spacer(Modifier.height(14.dp))
+        Text(S.walletCurrency, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+            (listOf("" to Prefs.currencyCode) + listOf("USD", "EUR", "GBP", "INR", "SAR", "AED", "MYR", "SGD").filter { it != Prefs.currencyCode }.map { it to it }).forEach { (k, label) ->
+                val sel = wcur == k
+                Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) P.onAccent else P.text,
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) P.accent else P.accentSoft).clickable { wcur = k }.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+        }
+        Text(S.walletCurrencyHint, style = MaterialTheme.typography.bodySmall, color = P.muted, modifier = Modifier.padding(bottom = 12.dp))
+        if (!isCash) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { hidden = !hidden }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(S.hideWallet, style = MaterialTheme.typography.bodyLarge, color = P.text)
+                Text(S.hideWalletDesc, style = MaterialTheme.typography.bodySmall, color = P.muted)
+            }
+            androidx.compose.material3.Switch(checked = hidden, onCheckedChange = { hidden = it })
+        }
     }
 }
 
@@ -893,18 +953,30 @@ private fun GoalSheet(g: Goal?, undo: (String, () -> Unit) -> Unit, onDone: () -
     var saved by remember { mutableStateOf(g?.saved?.takeIf { it > 0 }?.let { plainAmount(it) } ?: "") }
     var add by remember { mutableStateOf("") }
     var deadline by remember { mutableStateOf(g?.deadline ?: "") }
+    var gw by remember { mutableStateOf(g?.wallet ?: "") }
     FormSheet(
         if (g == null) S.newGoal else g.name, onDismiss = onDone, canSave = name.isNotBlank() && amountOf(target) != null,
         onDelete = g?.let { { Money.deleteGoal(it.id); undo(S.deleted) { Money.upsertGoal(it) } } },
         onSave = {
             val base = amountOf(saved) ?: 0.0
-            Money.upsertGoal(Goal(g?.id ?: Money.newId(), name.trim(), amountOf(target)!!, base + (amountOf(add) ?: 0.0), deadline.trim()))
+            Money.upsertGoal(Goal(g?.id ?: Money.newId(), name.trim(), amountOf(target)!!, base + (amountOf(add) ?: 0.0), deadline.trim(), gw))
         },
     ) {
         Field(name, { name = it }, S.goalName, placeholder = S.goalNameHint)
         Field(target, { target = it }, S.targetAmount, number = true)
-        Field(saved, { saved = it }, S.savedSoFar, number = true)
-        if (g != null) Field(add, { add = it }, S.addToGoal, number = true)
+        Text(S.goalWallet, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+            (listOf("" to S.linkNone) + Money.wallets.map { it.id to Money.walletName(it.id) }).forEach { (id, label) ->
+                val sel = gw == id
+                Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) P.onAccent else P.text,
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) P.accent else P.accentSoft).clickable { gw = id }.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+        }
+        Text(S.goalWalletHint, style = MaterialTheme.typography.bodySmall, color = P.muted, modifier = Modifier.padding(bottom = 10.dp))
+        if (gw.isBlank()) {
+            Field(saved, { saved = it }, S.savedSoFar, number = true)
+            if (g != null) Field(add, { add = it }, S.addToGoal, number = true)
+        }
         DateField(S.goalByLabel, deadline) { deadline = it }
     }
 }
@@ -1083,6 +1155,7 @@ fun WalletScreen(id: String, a: Actions) {
                     }
                     Spacer(Modifier.height(10.dp))
                     AnimatedMoney(bal, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), Color.White)
+                    foreignLine(w, bal)?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.85f)) }
                     Spacer(Modifier.height(12.dp))
                     Row {
                         Column(Modifier.weight(1f)) {
@@ -1100,6 +1173,7 @@ fun WalletScreen(id: String, a: Actions) {
                     WAction(Icons.Outlined.SwapHoriz, S.transferWord, Modifier.weight(1f)) { sheet = "transfer" }
                     WAction(Icons.Outlined.Tune, S.setBalance, Modifier.weight(1f)) { sheet = "balance" }
                     WAction(Icons.Outlined.Edit, S.edit, Modifier.weight(1f)) { sheet = "edit" }
+                    WAction(Icons.Outlined.Description, S.statementShort, Modifier.weight(1f)) { sheet = "statement" }
                 }
                 MoneySection(S.walletTxns, S.transferWord) { sheet = "transfer" }
                 if (lines.isEmpty()) Card { EmptyLine(Icons.AutoMirrored.Outlined.ReceiptLong, S.noWalletTxns) { sheet = "transfer" } }
@@ -1141,6 +1215,7 @@ fun WalletScreen(id: String, a: Actions) {
         "transfer" -> TransferSheet(w.id, a.toastUndo, onDone = { sheet = null })
         "balance" -> SetBalanceSheet(w.id, onDone = { sheet = null })
         "edit" -> WalletSheet(w, a.toastUndo, onDone = { sheet = null })
+        "statement" -> StatementSheet(w.id, a, onDone = { sheet = null })
     }
     picked?.let { l ->
         AppSheet(onDismiss = { picked = null }) { ctl ->

@@ -268,6 +268,15 @@ fun SettingsScreen(a: Actions) {
 
 
             Spacer(Modifier.height(20.dp))
+            SectionLabel(S.textSize)
+            Panel(padding = 14.dp) {
+                val sizes = listOf(0.9f, 1f, 1.12f, 1.25f)
+                Segmented(listOf(S.textSmall, S.textNormal, S.textLarge, S.textHuge), sizes.indexOfFirst { kotlin.math.abs(it - PlusPrefs.textScale) < 0.01f }.coerceAtLeast(1)) { PlusPrefs.updateTextScale(sizes[it]) }
+                Spacer(Modifier.height(8.dp))
+                Text(S.textSizeDesc, style = MaterialTheme.typography.bodySmall, color = P.muted)
+            }
+
+            Spacer(Modifier.height(20.dp))
             SectionLabel(S.voice)
             Panel(padding = 0.dp) {
                 SettingRow(S.voiceLanguage, voiceLabel(Prefs.voiceLang), onClick = { showVoiceLang = true })
@@ -297,6 +306,8 @@ fun SettingsScreen(a: Actions) {
                 }
                 Divider(16.dp)
                 SwitchRow(S.autoConfirm, S.autoConfirmDesc, Prefs.autoConfirm) { Prefs.updateAutoConfirm(it) }
+                Divider(16.dp)
+                SwitchRow(S.voiceReply, S.voiceReplyDesc, PlusPrefs.voiceReply) { PlusPrefs.updateVoiceReply(it); if (it) { Speaker.init(ctx); Speaker.say(S.voiceReplyTest) } }
                 if (Prefs.hasKey) {
                     Divider(16.dp)
                     SwitchRow(S.smartVoice, S.smartVoiceDesc, Prefs.smartVoice) { Prefs.updateSmartVoice(it) }
@@ -412,6 +423,10 @@ fun SettingsScreen(a: Actions) {
                 SettingRow(S.autoBackup, if (BackupPrefs.on) S.backupOnLabel else S.autoBackupRowDesc, onClick = { a.openBackup() })
                 Divider(16.dp)
                 SettingRow(S.autoDetect, if (DetectPrefs.on) S.autoOn else S.autoDetectRow, onClick = { a.openAutoDetect() })
+                Divider(16.dp)
+                SettingRow(S.toolsTitle, S.toolsRow, onClick = { a.go(Route.Tools) })
+                Divider(16.dp)
+                SettingRow(S.importTitle, onClick = { a.go(Route.ImportStatement) })
                 Divider(16.dp)
                 SettingRow(S.fullBackup, onClick = { AppLock.external = true; fullExport.launch("ledgerly-full-${LocalDate.now()}.json") })
                 Divider(16.dp)

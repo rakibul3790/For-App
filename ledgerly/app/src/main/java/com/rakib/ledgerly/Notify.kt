@@ -99,6 +99,10 @@ object Reminders {
             if (due.isNotEmpty()) Notify.show(ctx, 2, S.billsTomorrow, due.joinToString(" · ") { it.item + " " + money(it.amount) }, "money")
             val debts = Money.debts.filter { !it.settled && it.due == today.toString() }
             if (debts.isNotEmpty()) Notify.show(ctx, 3, S.debtsDueToday, debts.joinToString(" · ") { it.person + " " + money(it.amount) }, "money")
+            val loans = Money.loans.filter { it.paid < it.months && it.day == tomorrow.dayOfMonth }
+            if (loans.isNotEmpty()) Notify.show(ctx, 5, S.emiTomorrow, loans.joinToString(" · ") { it.name + " " + money(Loans.emi(it)) }, "money")
+            val soon = Money.debts.filter { !it.settled && it.due == tomorrow.toString() }
+            if (soon.isNotEmpty()) Notify.show(ctx, 6, S.debtsDueTomorrow, soon.joinToString(" · ") { it.person + " " + money(it.amount) }, "money")
         }
         Widget.refresh(ctx)
     }
@@ -185,6 +189,10 @@ object Widget {
         if (size == Size.SQUARE) return v
         v.setTextViewText(R.id.w_in, "↑ " + money(Money.incomeIn(ym)))
         v.setTextViewText(R.id.w_out, "↓ " + money(Money.spentIn(ym)))
+        // wallet balances (hidden wallets stay hidden)
+        val shown = Money.wallets.filter { !it.hidden }.sortedByDescending { Money.balance(it.id) }.take(3)
+        v.setTextViewText(R.id.w_wallets, shown.joinToString("  ·  ") { Money.walletName(it.id) + " " + money(Money.balance(it.id)) })
+        v.setOnClickPendingIntent(R.id.w_wallets, Launch.pi(ctx, "money", 42))
         if (size == Size.LARGE) return v
 
         v.setTextViewText(R.id.w_bal, S.totalBalance + " · " + money(Money.totalBalance()))
