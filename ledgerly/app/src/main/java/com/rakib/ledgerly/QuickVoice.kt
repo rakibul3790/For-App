@@ -71,6 +71,7 @@ object QuickSave {
     fun commit(text: String, today: LocalDate): Result? {
         if (text.isBlank()) return null
         DebtParser.parse(text)?.let { return debt(it, today) }
+        VoiceWallet.parse(text)?.let { c -> val r = VoiceWallet.apply(c, today); return Result(r.title, r.sub, r.undo) }
         val v = ExpenseParser.parseVoice(text)
         val wallet = Money.detectWallet(text) ?: ""
         val tag = spokenTag(text)
@@ -160,7 +161,7 @@ private fun QuickVoiceScreen(startDelay: Long = 0L, onClose: () -> Unit) {
                 }
                 open = false
                 said = text
-                val g = if (DebtParser.parse(text) == null) DebtParser.suspect(text) else null
+                val g = if (DebtParser.parse(text) == null && VoiceWallet.parse(text) == null) DebtParser.suspect(text) else null
                 if (g == null) {
                     val r = QuickSave.commit(text, today)
                     Widget.refresh(ctx)

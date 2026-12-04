@@ -127,6 +127,7 @@ class MainActivity : FragmentActivity() {
         Fx.init(applicationContext)
         Money.init(applicationContext)
         BackupPrefs.init(applicationContext)
+        DetectPrefs.init(applicationContext)
         Boot.ready = true
         if (!Prefs.demoSeeded) { seedDemoData(); Prefs.demoSeeded = true }
         Cloud.start()
@@ -173,6 +174,8 @@ sealed interface Route {
     data object FxHistory : Route
     data object Language : Route
     data object Backup : Route
+    data object AutoDetect : Route
+    data class WalletDetail(val id: String) : Route
     data object Money : Route
     data object Debts : Route
     data object Calendar : Route
@@ -202,6 +205,8 @@ class Actions(
     val openFxHistory: () -> Unit,
     val openLanguage: () -> Unit,
     val openBackup: () -> Unit,
+    val openWallet: (String) -> Unit,
+    val openAutoDetect: () -> Unit,
     val openMoney: () -> Unit,
     val openDebts: () -> Unit,
     val openCalendar: () -> Unit,
@@ -308,6 +313,19 @@ fun App(showIntro: Boolean = false) {
         return true
     }
 
+    /** A spoken/typed wallet move (cash out, cash in, between wallets…). */
+    fun saveWalletCmd(c: WalletCmd, date: LocalDate, fromVoice: Boolean) {
+        val r = VoiceWallet.apply(c, date)
+        Widget.refresh(ctx)
+        val undo: (() -> Unit)? = if (r.duplicate) null else r.undo
+        if (fromVoice && VoiceToasts.show(r.title, r.sub, undo = undo)) return
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val res = snackbar.showSnackbar(r.title + "\n" + r.sub, actionLabel = if (undo != null) S.undo else null, duration = SnackbarDuration.Long)
+            if (res == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
+
     fun saveIncome(items: List<ParsedItem>, date: LocalDate, wallet: String, fromVoice: Boolean) {
         val base = millisOf(date)
         val list = items.mapIndexed { i, p -> Income(Money.newId(), p.item, p.amount, resolveCurrency(p.currency), wallet.ifBlank { Money.CASH }, base + i, Fx.lockKey()) }
@@ -377,6 +395,7 @@ fun App(showIntro: Boolean = false) {
                 if (items.isEmpty() && note.isBlank()) { voiceNotice(S.nothingHeard); return }
                 val said = raw.ifBlank { note }
                 DebtParser.parse(said)?.let { saveDebt(it, fromVoice = true); return }
+                VoiceWallet.parse(said)?.let { saveWalletCmd(it, voiceDate, fromVoice = true); return }
                 val tag = pendingTag
                 fun asSpending() {
                     pendingTag = tag
@@ -421,6 +440,7 @@ fun App(showIntro: Boolean = false) {
         val t = text.trim()
         if (t.isEmpty()) return
         DebtParser.parse(t)?.let { saveDebt(it, fromVoice = false); return }
+        VoiceWallet.parse(t)?.let { saveWalletCmd(it, date, fromVoice = false); return }
         if (askDebt(t, fromVoice = false) { handleSpendingText(t, date) }) return
         handleSpendingText(t, date)
     }
@@ -611,6 +631,8 @@ fun App(showIntro: Boolean = false) {
         openFxHistory = { stack.add(Route.FxHistory) },
         openLanguage = { stack.add(Route.Language) },
         openBackup = { stack.add(Route.Backup) },
+        openWallet = { stack.add(Route.WalletDetail(it)) },
+        openAutoDetect = { stack.add(Route.AutoDetect) },
         openMoney = { stack.add(Route.Money) },
         openDebts = { stack.add(Route.Debts) },
         openCalendar = { stack.add(Route.Calendar) },
@@ -700,6 +722,8 @@ fun App(showIntro: Boolean = false) {
                     Route.FxHistory -> ConversionHistoryScreen(actions)
                     Route.Language -> LanguageScreen(actions)
                     Route.Backup -> BackupScreen(actions)
+                    Route.AutoDetect -> AutoDetectScreen(actions)
+                    is Route.WalletDetail -> WalletScreen(top.id, actions)
                     Route.Money -> MoneyScreen(today, actions)
                     Route.Debts -> MoneyScreen(today, actions, focus = "debts")
                     Route.Calendar -> CalendarScreen(today, actions)

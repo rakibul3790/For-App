@@ -411,6 +411,8 @@ fun SettingsScreen(a: Actions) {
                 Divider(16.dp)
                 SettingRow(S.autoBackup, if (BackupPrefs.on) S.backupOnLabel else S.autoBackupRowDesc, onClick = { a.openBackup() })
                 Divider(16.dp)
+                SettingRow(S.autoDetect, if (DetectPrefs.on) S.autoOn else S.autoDetectRow, onClick = { a.openAutoDetect() })
+                Divider(16.dp)
                 SettingRow(S.fullBackup, onClick = { AppLock.external = true; fullExport.launch("ledgerly-full-${LocalDate.now()}.json") })
                 Divider(16.dp)
                 SettingRow(S.fullRestore, onClick = { AppLock.external = true; fullImport.launch(arrayOf("application/json", "text/*", "application/octet-stream", "*/*")) })

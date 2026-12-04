@@ -61,4 +61,5 @@ fun main() {
     }
     println("suspect: " + listOf("রহিমের কাছে ৫০০ টাকা ধার", "রহিম ৫০০ টাকা ধার", "চা ২০ টাকা", "রহিমকে ৫০০ টাকা দিলাম").map { it + "=" + DebtParser.suspect(it) })
     println("bad=$bad / ${cases.size}")
+    mfsTests()
 }

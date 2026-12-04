@@ -15,7 +15,26 @@ import java.time.YearMonth
 
 /* ---------------------------------------------------------------- money planner model */
 
-data class Wallet(val id: String, val name: String, val kind: String = "other", val opening: Double = 0.0)
+/** [link]: which messages update this wallet ("bkash", "nagad", "rocket", "upay", "bank" or "bank:<name>"; "" = guess from the name). */
+data class Wallet(val id: String, val name: String, val kind: String = "other", val opening: Double = 0.0, val link: String = "")
+
+/** Money moved from one wallet to another (cash out, cash in, add money) — neither spending nor income. */
+data class Transfer(
+    val id: Long, val from: String, val to: String, val amount: Double, val currency: String, val time: Long,
+    val note: String = "", val rateDate: String = "",
+)
+
+/** A correction to one wallet's balance (e.g. matched to the balance written in a bank/MFS message). */
+data class Adjust(val id: Long, val wallet: String, val delta: Double, val currency: String, val time: Long, val note: String = "", val rateDate: String = "")
+
+/**
+ * One transaction picked up from an SMS or a notification. Keeps the message ID (TrxID) so the same transaction is
+ * never added twice, and what it created so it can be undone. kind of each part: "e" expense, "i" income, "t" transfer, "a" adjust.
+ */
+data class Detected(
+    val id: Long, val provider: String, val ref: String, val via: String, val type: String, val amount: Double, val wallet: String,
+    val time: Long, val parts: List<Pair<String, Long>>, val undone: Boolean = false, val summary: String = "",
+)
 
 data class Income(
     val id: Long, val title: String, val amount: Double, val currency: String,
@@ -52,6 +71,12 @@ object Money {
     /** Monthly limits in the display currency: "all" or a category key. */
     val budgets = mutableStateMapOf<String, Double>()
     val challenges = mutableStateListOf<Challenge>()
+    val transfers = mutableStateListOf<Transfer>()
+    val adjusts = mutableStateListOf<Adjust>()
+    /** Recently detected transactions (newest first, last 400 kept). */
+    val detected = mutableStateListOf<Detected>()
+    /** Where an entry came from: "voice", "sms", "notif" (key: "e:<id>", "i:<id>", "t:<id>", "a:<id>"). Manual entries aren't listed. */
+    val sources = mutableStateMapOf<String, String>()
     /** Days the user marked as "spent nothing" (keeps the streak alive). */
     val noSpendDays = androidx.compose.runtime.mutableStateListOf<String>()
     private val alerted = HashSet<String>()
@@ -71,9 +96,18 @@ object Money {
 
     private fun load(o: JSONObject) {
         wallets.clear(); incomes.clear(); goals.clear(); bills.clear(); debts.clear(); budgets.clear(); alerted.clear(); challenges.clear(); noSpendDays.clear()
+        transfers.clear(); adjusts.clear(); detected.clear(); sources.clear()
+        o.optJSONArray("transfers")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { transfers += Transfer(it.getLong("id"), it.optString("from", CASH), it.optString("to", CASH), it.optDouble("amount", 0.0), it.optString("currency", Prefs.currencyCode), it.getLong("time"), it.optString("note"), it.optString("rateDate")) } }
+        o.optJSONArray("adjusts")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { adjusts += Adjust(it.getLong("id"), it.optString("wallet", CASH), it.optDouble("delta", 0.0), it.optString("currency", Prefs.currencyCode), it.getLong("time"), it.optString("note"), it.optString("rateDate")) } }
+        o.optJSONArray("detected")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { d ->
+            val parts = ArrayList<Pair<String, Long>>()
+            d.optJSONArray("parts")?.let { pa -> for (k in 0 until pa.length()) pa.getString(k).split(":").let { if (it.size == 2) parts += it[0] to (it[1].toLongOrNull() ?: 0L) } }
+            detected += Detected(d.getLong("id"), d.optString("provider"), d.optString("ref"), d.optString("via"), d.optString("type"), d.optDouble("amount", 0.0), d.optString("wallet"), d.optLong("time"), parts, d.optBoolean("undone"), d.optString("summary"))
+        } } }
+        o.optJSONObject("sources")?.let { b -> b.keys().forEach { k -> sources[k] = b.optString(k) } }
         o.optJSONArray("challenges")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { challenges += Challenge(it.getLong("id"), it.optString("type"), it.optDouble("target", 0.0), it.optString("start"), it.optInt("days", 7), it.optString("category")) } }
         o.optJSONArray("noSpend")?.let { a -> for (i in 0 until a.length()) noSpendDays += a.getString(i) }
-        o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { wallets += Wallet(it.getString("id"), it.optString("name"), it.optString("kind", "other"), it.optDouble("opening", 0.0)) } }
+        o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { wallets += Wallet(it.getString("id"), it.optString("name"), it.optString("kind", "other"), it.optDouble("opening", 0.0), it.optString("link")) } }
         if (wallets.none { it.id == CASH }) wallets.add(0, Wallet(CASH, "", "cash"))
         o.optJSONArray("incomes")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { incomes += Income(it.getLong("id"), it.optString("title"), it.optDouble("amount", 0.0), it.optString("currency", Prefs.currencyCode), it.optString("wallet", CASH), it.getLong("time"), it.optString("rateDate")) } }
         o.optJSONArray("goals")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { goals += Goal(it.getLong("id"), it.optString("name"), it.optDouble("target", 0.0), it.optDouble("saved", 0.0), it.optString("deadline")) } }
@@ -87,7 +121,11 @@ object Money {
 
     fun toJson(): JSONObject {
         val o = JSONObject()
-        o.put("wallets", JSONArray().apply { wallets.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind).put("opening", it.opening)) } })
+        o.put("wallets", JSONArray().apply { wallets.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind).put("opening", it.opening).put("link", it.link)) } })
+        o.put("transfers", JSONArray().apply { transfers.forEach { put(JSONObject().put("id", it.id).put("from", it.from).put("to", it.to).put("amount", it.amount).put("currency", it.currency).put("time", it.time).put("note", it.note).put("rateDate", it.rateDate)) } })
+        o.put("adjusts", JSONArray().apply { adjusts.forEach { put(JSONObject().put("id", it.id).put("wallet", it.wallet).put("delta", it.delta).put("currency", it.currency).put("time", it.time).put("note", it.note).put("rateDate", it.rateDate)) } })
+        o.put("detected", JSONArray().apply { detected.take(400).forEach { d -> put(JSONObject().put("id", d.id).put("provider", d.provider).put("ref", d.ref).put("via", d.via).put("type", d.type).put("amount", d.amount).put("wallet", d.wallet).put("time", d.time).put("undone", d.undone).put("summary", d.summary).put("parts", JSONArray(d.parts.map { "${it.first}:${it.second}" }))) } })
+        o.put("sources", JSONObject().apply { sources.entries.toList().takeLast(3000).forEach { (k, v) -> put(k, v) } })
         o.put("incomes", JSONArray().apply { incomes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("amount", it.amount).put("currency", it.currency).put("wallet", it.wallet).put("time", it.time).put("rateDate", it.rateDate)) } })
         o.put("goals", JSONArray().apply { goals.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("target", it.target).put("saved", it.saved).put("deadline", it.deadline)) } })
         o.put("bills", JSONArray().apply { bills.forEach { put(JSONObject().put("id", it.id).put("item", it.item).put("amount", it.amount).put("category", it.category).put("wallet", it.wallet).put("day", it.day).put("income", it.income).put("lastPosted", it.lastPosted).put("active", it.active)) } })
@@ -141,7 +179,34 @@ object Money {
     fun deleteWallet(id: String) {
         if (id == CASH) return
         wallets.removeAll { it.id == id }
+        transfers.removeAll { it.from == id || it.to == id }
+        adjusts.removeAll { it.wallet == id }
         save()
+    }
+
+    /** Words that name each wallet in speech: its own name, plus the provider's names (বিকাশ/bKash …). */
+    fun walletRefs(): List<WalletRef> = wallets.map { w ->
+        val words = ArrayList<String>()
+        if (w.id == CASH) words += listOf("ক্যাশ", "cash", "হাতের টাকা", "হাতে থাকা")
+        if (w.name.isNotBlank()) words += w.name
+        val prov = providerOf(w)
+        providerWords[prov]?.let { words += it }
+        WalletRef(w.id, words.distinct())
+    }
+
+    val providerWords = mapOf(
+        "bkash" to listOf("bkash", "বিকাশ", "বিকাস"),
+        "nagad" to listOf("nagad", "নগদ", "নাগাদ"),
+        "rocket" to listOf("rocket", "রকেট"),
+        "upay" to listOf("upay", "উপায়", "উপায়"),
+    )
+
+    /** The message source a wallet follows: its explicit link, else guessed from its name. */
+    fun providerOf(w: Wallet): String {
+        if (w.link.isNotBlank()) return w.link.substringBefore(":")
+        val n = w.name.lowercase()
+        providerWords.forEach { (p, ws) -> if (ws.any { it in n }) return p }
+        return if (w.kind == "bank") "bank" else ""
     }
 
     private fun conv(amount: Double, currency: String, time: Long, rateDate: String): Double =
@@ -149,13 +214,34 @@ object Money {
 
     fun incomeShown(i: Income): Double = conv(i.amount, i.currency, i.time, i.rateDate)
 
-    /** Opening + income − spending, in the display currency. */
+    fun transferShown(t: Transfer): Double = conv(t.amount, t.currency, t.time, t.rateDate)
+    fun adjustShown(a: Adjust): Double = conv(a.delta, a.currency, a.time, a.rateDate)
+
+    /** Opening + income − spending ± transfers ± corrections, in the display currency. */
     fun balance(id: String): Double {
         val w = wallet(id)
         val key = w.id
         val inc = incomes.filter { it.wallet.ifBlank { CASH } == key }.sumOf { incomeShown(it) }
         val out = Store.expenses.filter { it.wallet.ifBlank { CASH } == key }.sumOf { it.shown }
-        return w.opening + inc - out
+        val tin = transfers.filter { it.to == key }.sumOf { transferShown(it) }
+        val tout = transfers.filter { it.from == key }.sumOf { transferShown(it) }
+        val adj = adjusts.filter { it.wallet == key }.sumOf { adjustShown(it) }
+        return w.opening + inc - out + tin - tout + adj
+    }
+
+    /* ---- transfers & corrections ---- */
+
+    fun addTransfer(t: Transfer, source: String = "") { transfers += t; if (source.isNotEmpty()) sources["t:${t.id}"] = source; save() }
+    fun deleteTransfer(id: Long) { transfers.removeAll { it.id == id }; sources.remove("t:$id"); save() }
+    fun addAdjust(a: Adjust, source: String = "") { adjusts += a; if (source.isNotEmpty()) sources["a:${a.id}"] = source; save() }
+    fun deleteAdjust(id: Long) { adjusts.removeAll { it.id == id }; sources.remove("a:$id"); save() }
+    fun markSource(kind: String, id: Long, source: String) { sources["$kind:$id"] = source; save(touch = false) }
+
+    /** Sets a wallet to an exact balance by adding a correction (the difference). */
+    fun setBalance(walletId: String, target: Double, note: String, source: String = "") {
+        val diff = target - balance(walletId)
+        if (kotlin.math.abs(diff) < 0.005) return
+        addAdjust(Adjust(newId(), walletId, diff, Prefs.currencyCode, System.currentTimeMillis(), note, Fx.lockKey()), source)
     }
 
     fun totalBalance(): Double = wallets.sumOf { balance(it.id) }
@@ -284,7 +370,7 @@ object Boot {
         synchronized(this) {
             if (ready) return
             val app = ctx.applicationContext
-            Prefs.init(app); Store.init(app); Notes.init(app); Fx.init(app); Money.init(app); BackupPrefs.init(app)
+            Prefs.init(app); Store.init(app); Notes.init(app); Fx.init(app); Money.init(app); BackupPrefs.init(app); DetectPrefs.init(app)
             ready = true
         }
     }

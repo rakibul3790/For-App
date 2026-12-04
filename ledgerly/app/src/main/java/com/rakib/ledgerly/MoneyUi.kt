@@ -48,6 +48,15 @@ import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Info
+import java.time.ZoneId
+import java.time.Instant
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Payments
@@ -60,6 +69,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -167,7 +177,7 @@ fun MoneyScreen(today: LocalDate, a: Actions, focus: String? = null) {
             item {
                 if (Money.wallets.size >= 3) MoneySection(S.wallets, if (walletsAll) S.showLess else S.seeAll(Money.wallets.size)) { walletsAll = !walletsAll }
                 else MoneySection(S.wallets, S.add) { editWallet = null; sheet = "wallet" }
-                Box(Modifier.animateContentSize()) { Wallets(ym, walletsAll) { w -> editWallet = w; sheet = "wallet" } }
+                Box(Modifier.animateContentSize()) { Wallets(ym, walletsAll) { w -> a.openWallet(w.id) } }
                 if (Money.wallets.size >= 3) Text(
                     "+ " + S.addWallet, style = MaterialTheme.typography.labelLarge, color = P.accent, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 10.dp, start = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { editWallet = null; sheet = "wallet" }.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -797,12 +807,13 @@ private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: 
     var kind by remember { mutableStateOf(w?.kind ?: "mobile") }
     var opening by remember { mutableStateOf(w?.opening?.takeIf { it != 0.0 }?.let { plainAmount(it) } ?: "") }
     val isCash = w?.id == Money.CASH
+    var link by remember { mutableStateOf(w?.link ?: "") }
     FormSheet(
         if (w == null) S.addWallet else S.editWallet, onDismiss = onDone, canSave = name.isNotBlank() || isCash,
         onDelete = if (w != null && !isCash) ({ Money.deleteWallet(w.id); undo(S.deleted) { Money.upsertWallet(w) } }) else null,
         onSave = {
             val open = amountOf(opening) ?: opening.trim().toDoubleOrNull() ?: 0.0
-            Money.upsertWallet(Wallet(w?.id ?: ("w" + Money.newId()), if (isCash && name == S.walletCash) "" else name.trim(), if (isCash) "cash" else kind, open))
+            Money.upsertWallet(Wallet(w?.id ?: ("w" + Money.newId()), if (isCash && name == S.walletCash) "" else name.trim(), if (isCash) "cash" else kind, open, link))
         },
     ) {
         if (w == null) {
@@ -834,6 +845,17 @@ private fun WalletSheet(w: Wallet?, undo: (String, () -> Unit) -> Unit, onDone: 
             }
         }
         Field(opening, { opening = it }, S.openingBalance, number = true)
+        if (!isCash) {
+            Text(S.walletLink, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                listOf("" to S.linkAuto, "bkash" to "bKash", "nagad" to "Nagad", "rocket" to "Rocket", "upay" to "Upay", "bank" to S.bankWord, "none" to S.linkNone).forEach { (k, label) ->
+                    val sel = link.substringBefore(":") == k
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) P.onAccent else P.text,
+                        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) P.accent else P.accentSoft).clickable { link = k }.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+            }
+            Text(S.walletLinkHint, style = MaterialTheme.typography.bodySmall, color = P.muted)
+        }
     }
 }
 
@@ -999,5 +1021,220 @@ private fun DateField(label: String, value: String, onChange: (String) -> Unit) 
         if (d != null) Box(Modifier.size(32.dp).clip(CircleShape).clickable { onChange("") }, contentAlignment = Alignment.Center) {
             Icon(androidx.compose.material.icons.Icons.Filled.Close, null, tint = P.faint, modifier = Modifier.size(16.dp))
         }
+    }
+}
+
+/* ---------------------------------------------------------------- one wallet: balance + every transaction */
+
+private class WLine(val key: String, val time: Long, val title: String, val sub: String, val delta: Double,
+                    val icon: ImageVector, val tint: Color, val source: String, val open: () -> Unit)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WalletScreen(id: String, a: Actions) {
+    val w = Money.wallets.firstOrNull { it.id == id }
+    if (w == null) { LaunchedEffect(id) { a.back() }; return }
+    val c = walletColor(w.kind)
+    val bal = Money.balance(w.id)
+    val ym = YearMonth.now()
+    var sheet by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<WLine?>(null) }
+
+    val lines = buildList {
+        Store.expenses.filter { it.wallet.ifBlank { Money.CASH } == w.id }.forEach { e ->
+            val cat = Category.of(e.category)
+            add(WLine("e:${e.id}", e.time, e.item.ifBlank { S.categoryName(cat) }, S.categoryName(cat), -e.shown, cat.icon(), cat.color(), Money.sources["e:${e.id}"] ?: "") {
+                a.openEditor(EditorRequest(e, e.date))
+            })
+        }
+        Money.incomes.filter { it.wallet.ifBlank { Money.CASH } == w.id }.forEach { i ->
+            add(WLine("i:${i.id}", i.time, i.title.ifBlank { S.income }, S.income, Money.incomeShown(i), Icons.Outlined.Payments, Green, Money.sources["i:${i.id}"] ?: "") {})
+        }
+        Money.transfers.filter { it.from == w.id || it.to == w.id }.forEach { t ->
+            val out = t.from == w.id
+            add(WLine("t:${t.id}", t.time,
+                if (out) S.movedTo(Money.walletName(t.to)) else S.movedFrom(Money.walletName(t.from)),
+                t.note.ifBlank { S.transferWord }, if (out) -Money.transferShown(t) else Money.transferShown(t),
+                Icons.Outlined.SwapHoriz, Color(0xFF2F6FDE), Money.sources["t:${t.id}"] ?: "") {})
+        }
+        Money.adjusts.filter { it.wallet == w.id }.forEach { j ->
+            add(WLine("a:${j.id}", j.time, j.note.ifBlank { S.balanceFixed }, S.balanceFixed, Money.adjustShown(j), Icons.Outlined.Tune, P.muted, Money.sources["a:${j.id}"] ?: "") {})
+        }
+    }.sortedByDescending { it.time }
+    val monthIn = lines.filter { it.delta > 0 && YearMonth.from(Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault())) == ym }.sumOf { it.delta }
+    val monthOut = lines.filter { it.delta < 0 && YearMonth.from(Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault())) == ym }.sumOf { -it.delta }
+
+    Column(Modifier.fillMaxSize()) {
+        SubTopBar(Money.walletName(w.id), a.back)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp)) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(c, c.copy(alpha = 0.78f)))).padding(20.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                            Icon(walletIcon(w.kind), null, tint = Color.White, modifier = Modifier.size(21.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(S.balanceWord, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+                        val prov = Money.providerOf(w)
+                        if (prov.isNotBlank() && prov != "none" && DetectPrefs.on) Text(S.autoOn, style = MaterialTheme.typography.labelSmall, color = Color.White,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    AnimatedMoney(bal, MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), Color.White)
+                    Spacer(Modifier.height(12.dp))
+                    Row {
+                        Column(Modifier.weight(1f)) {
+                            Text(S.inThisMonth, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                            Text("+" + money(monthIn), style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(S.outThisMonth, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                            Text("−" + money(monthOut), style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WAction(Icons.Outlined.SwapHoriz, S.transferWord, Modifier.weight(1f)) { sheet = "transfer" }
+                    WAction(Icons.Outlined.Tune, S.setBalance, Modifier.weight(1f)) { sheet = "balance" }
+                    WAction(Icons.Outlined.Edit, S.edit, Modifier.weight(1f)) { sheet = "edit" }
+                }
+                MoneySection(S.walletTxns, S.transferWord) { sheet = "transfer" }
+                if (lines.isEmpty()) Card { EmptyLine(Icons.AutoMirrored.Outlined.ReceiptLong, S.noWalletTxns) { sheet = "transfer" } }
+            }
+            val byDay = lines.groupBy { Instant.ofEpochMilli(it.time).atZone(ZoneId.systemDefault()).toLocalDate() }
+            byDay.forEach { (day, list) ->
+                item(key = "d$day") {
+                    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)) {
+                        Text(dateFull(day), style = MaterialTheme.typography.labelLarge, color = P.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        val net = list.sumOf { it.delta }
+                        Text((if (net >= 0) "+" else "−") + money(kotlin.math.abs(net)), style = MaterialTheme.typography.labelLarge, color = P.muted)
+                    }
+                    Card {
+                        list.forEachIndexed { i, l ->
+                            if (i > 0) Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(1.dp).background(P.line))
+                            Row(Modifier.fillMaxWidth().clickable { if (l.key.startsWith("e:")) l.open() else picked = l }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconTile(l.icon, l.tint)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(l.title, style = MaterialTheme.typography.bodyLarge, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val dt = Instant.ofEpochMilli(l.time).atZone(ZoneId.systemDefault())
+                                        Text(digits("%02d:%02d".format(dt.hour, dt.minute)) + " · " + l.sub, style = MaterialTheme.typography.labelMedium, color = P.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                        SourceChip(l.source)
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text((if (l.delta >= 0) "+" else "−") + money(kotlin.math.abs(l.delta)), style = MaterialTheme.typography.titleSmall,
+                                    color = if (l.delta >= 0) Green else P.text, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    when (sheet) {
+        "transfer" -> TransferSheet(w.id, a.toastUndo, onDone = { sheet = null })
+        "balance" -> SetBalanceSheet(w.id, onDone = { sheet = null })
+        "edit" -> WalletSheet(w, a.toastUndo, onDone = { sheet = null })
+    }
+    picked?.let { l ->
+        AppSheet(onDismiss = { picked = null }) { ctl ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                Text(l.title, style = MaterialTheme.typography.titleLarge, color = P.text, fontWeight = FontWeight.Bold)
+                val dt = Instant.ofEpochMilli(l.time).atZone(ZoneId.systemDefault())
+                Text(dateFull(dt.toLocalDate()) + " " + digits("%02d:%02d".format(dt.hour, dt.minute)) + " · " + l.sub, style = MaterialTheme.typography.bodySmall, color = P.muted)
+                Spacer(Modifier.height(10.dp))
+                Text((if (l.delta >= 0) "+" else "−") + money(kotlin.math.abs(l.delta)), style = MaterialTheme.typography.headlineSmall, color = if (l.delta >= 0) Green else P.text, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(16.dp)).background(P.danger.copy(alpha = 0.1f)).clickable {
+                        val (k, idText) = l.key.split(":").let { it[0] to it[1] }
+                        val pid = idText.toLong()
+                        when (k) {
+                            "i" -> Money.incomes.firstOrNull { it.id == pid }?.let { inc -> Money.deleteIncome(pid); a.toastUndo(S.deleted) { Money.addIncome(inc) } }
+                            "t" -> Money.transfers.firstOrNull { it.id == pid }?.let { t -> Money.deleteTransfer(pid); a.toastUndo(S.deleted) { Money.addTransfer(t) } }
+                            "a" -> Money.adjusts.firstOrNull { it.id == pid }?.let { j -> Money.deleteAdjust(pid); a.toastUndo(S.deleted) { Money.addAdjust(j) } }
+                        }
+                        ctl.close()
+                    },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Outlined.DeleteOutline, null, tint = P.danger, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(S.delete, style = MaterialTheme.typography.labelLarge, color = P.danger, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(P.card).border(1.dp, P.line, RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = P.accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Small marker for entries that came from voice, an SMS or a notification. */
+@Composable
+private fun SourceChip(source: String) {
+    val (icon, label) = when (source) {
+        "voice" -> Icons.Outlined.Mic to S.voiceWord
+        "sms" -> Icons.Outlined.Sms to "SMS"
+        "notif" -> Icons.Outlined.Notifications to S.notifWord
+        else -> return
+    }
+    Spacer(Modifier.width(6.dp))
+    Row(Modifier.clip(RoundedCornerShape(6.dp)).background(P.accentSoft).padding(horizontal = 5.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = P.accent, modifier = Modifier.size(10.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = P.accent)
+    }
+}
+
+/** Move money between two wallets. */
+@Composable
+private fun TransferSheet(from0: String, undo: (String, () -> Unit) -> Unit, onDone: () -> Unit) {
+    var from by remember { mutableStateOf(from0) }
+    var to by remember { mutableStateOf(Money.wallets.firstOrNull { it.id != from0 }?.id ?: Money.CASH) }
+    var amount by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    FormSheet(
+        S.transferWord, onDismiss = onDone, canSave = amountOf(amount) != null && from != to,
+        onSave = {
+            val t = Transfer(Money.newId(), from, to, amountOf(amount)!!, Prefs.currencyCode, System.currentTimeMillis(), note.trim(), Fx.lockKey())
+            Money.addTransfer(t)
+        },
+    ) {
+        Text(S.fromWallet, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
+        WalletChips(from) { from = it }
+        Text(S.toWallet, style = MaterialTheme.typography.labelLarge, color = P.muted, modifier = Modifier.padding(bottom = 8.dp))
+        WalletChips(to) { to = it }
+        Field(amount, { amount = it }, S.amount + " (" + Prefs.currency + ")", number = true)
+        Field(note, { note = it }, S.note)
+    }
+}
+
+/** Set the exact balance (adds a correction for the difference). */
+@Composable
+private fun SetBalanceSheet(walletId: String, onDone: () -> Unit) {
+    var value by remember { mutableStateOf(plainAmount(Money.balance(walletId))) }
+    FormSheet(
+        S.setBalance, onDismiss = onDone, canSave = amountOf(value) != null || value.trim().toDoubleOrNull() != null,
+        onSave = { Money.setBalance(walletId, amountOf(value) ?: value.trim().toDouble(), S.balanceFixed) },
+    ) {
+        Text(S.setBalanceHint, style = MaterialTheme.typography.bodySmall, color = P.muted, modifier = Modifier.padding(bottom = 10.dp))
+        Field(value, { value = it }, S.balanceWord + " (" + Prefs.currency + ")", number = true)
     }
 }

@@ -8,4 +8,5 @@ open(f'{src}/Parser.kt', 'w').write(s[:s.index('/** What a spoken/typed currency
 d = open(f'{L}/Smart.kt').read()
 a = d.index('object DebtParser'); b = d.index('    /** Saves it (amount in the display currency)')
 open(f'{src}/Debt.kt', 'w').write('package com.rakib.ledgerly\n' + d[a:b] + '}\n')
-for f in ('Stub.kt', 'Test.kt'): shutil.copy(f'{T}/{f}', f'{src}/{f}')
+shutil.copy(f'{L}/Mfs.kt', f'{src}/Mfs.kt')
+for f in ('Stub.kt', 'Test.kt', 'MfsTest.kt'): shutil.copy(f'{T}/{f}', f'{src}/{f}')
