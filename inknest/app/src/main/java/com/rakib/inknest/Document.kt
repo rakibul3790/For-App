@@ -165,8 +165,21 @@ enum class LayerBlend(val label: String, val mode: BlendMode) {
 
 data class LayerProps(
     val name: String, val opacity: Float, val blend: LayerBlend, val visible: Boolean,
-    val locked: Boolean, val alphaLock: Boolean, val clipping: Boolean, val reference: Boolean
+    val locked: Boolean, val alphaLock: Boolean, val clipping: Boolean, val reference: Boolean,
+    val group: String = ""
 )
+
+/** A folder of layers. Its members are always next to each other in the layer list. */
+class LayerGroup(val uid: String, var name: String) {
+    var visible = true
+    var opacity = 1f
+    var blend = LayerBlend.NORMAL
+    var collapsed = false
+    fun snapshot() = GroupState(name, visible, opacity, blend, collapsed)
+    fun restore(s: GroupState) { name = s.name; visible = s.visible; opacity = s.opacity; blend = s.blend; collapsed = s.collapsed }
+}
+
+data class GroupState(val name: String, val visible: Boolean, val opacity: Float, val blend: LayerBlend, val collapsed: Boolean)
 
 class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     val tiles: Array<Tile?> = arrayOfNulls(cols * rows)
@@ -177,6 +190,8 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     var alphaLock = false
     var clipping = false
     var reference = false
+    /** uid of the [LayerGroup] this layer is in, or "" */
+    var group = ""
     /** Tile indexes changed since the last save (null tile = file to delete). */
     val dirty = HashSet<Int>()
     var thumb: Bitmap? = null
@@ -185,10 +200,11 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     var previewFilter: android.graphics.ColorFilter? = null
 
     fun markAllDirty() { for (i in tiles.indices) dirty.add(i); thumbDirty = true }
-    fun props() = LayerProps(name, opacity, blend, visible, locked, alphaLock, clipping, reference)
+    fun props() = LayerProps(name, opacity, blend, visible, locked, alphaLock, clipping, reference, group)
     fun apply(p: LayerProps) {
         name = p.name; opacity = p.opacity; blend = p.blend; visible = p.visible
         locked = p.locked; alphaLock = p.alphaLock; clipping = p.clipping; reference = p.reference
+        group = p.group
         thumbDirty = true
     }
 
@@ -218,6 +234,47 @@ class Document(val width: Int, val height: Int) {
     val active: Layer get() = layers[activeIndex.coerceIn(0, layers.size - 1)]
 
     fun createLayer(name: String) = Layer(Layer.newUid(), name, cols, rows)
+
+    val groups = LinkedHashMap<String, LayerGroup>()
+
+    fun groupOf(l: Layer): LayerGroup? = if (l.group.isEmpty()) null else groups[l.group]
+
+    /** False when the layer sits in a hidden folder. */
+    fun shownInGroup(l: Layer): Boolean = groupOf(l)?.visible ?: true
+
+    /** Index range of a group's members (bottom..top), or null. */
+    fun groupRange(uid: String): IntRange? {
+        val first = layers.indexOfFirst { it.group == uid }
+        if (first < 0) return null
+        var last = first
+        while (last + 1 < layers.size && layers[last + 1].group == uid) last++
+        return first..last
+    }
+
+    /** A new layer put at [idx] joins the folder of the layer under it, so folders stay in one piece. */
+    fun adoptGroup(idx: Int) {
+        val l = layers.getOrNull(idx) ?: return
+        val below = layers.getOrNull(idx - 1)
+        val above = layers.getOrNull(idx + 1)
+        l.group = when {
+            below != null && below.group.isNotEmpty() -> below.group
+            above != null && above.group.isNotEmpty() && below?.group == above.group -> above.group
+            else -> ""
+        }
+    }
+
+    /** Group keys of layers that are not in [groups] are dropped; folders split in two are joined back. */
+    fun fixGroups() {
+        for (l in layers) if (l.group.isNotEmpty() && !groups.containsKey(l.group)) l.group = ""
+        val seen = HashSet<String>()
+        var prev = ""
+        for (l in layers) {
+            if (l.group.isNotEmpty() && l.group != prev) {
+                if (!seen.add(l.group)) l.group = "" // a second, separate piece leaves the folder
+            }
+            prev = l.group
+        }
+    }
     fun bytesPerFullLayer(): Long = cols.toLong() * rows * TILE * TILE * 4
 
     fun nextLayerName(prefix: String): String {
@@ -293,6 +350,14 @@ class PaperEdit(private var color: Int, private var type: PaperType, private var
         val c = doc.paperColor; val t = doc.paperType; val v = doc.paperVisible
         doc.paperColor = color; doc.paperType = type; doc.paperVisible = visible
         color = c; type = t; visible = v
+    }
+}
+
+class GroupPropsEdit(private val group: LayerGroup, private var state: GroupState) : UndoEntry() {
+    override fun swap(doc: Document) {
+        val cur = group.snapshot()
+        group.restore(state)
+        state = cur
     }
 }
 

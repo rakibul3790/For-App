@@ -83,6 +83,8 @@
     <string name="delete_folder">ফোল্ডার ডিলিট (প্রজেক্ট থাকবে)</string>
     <string name="delete_forever">চিরতরে ডিলিট</string>
     <string name="delete_forever_msg">এই প্রজেক্ট আর এর সব লেয়ার মুছে যাবে। এটা আর ফেরানো যাবে না।</string>
+    <string name="delete_group">ফোল্ডার ও এর লেয়ার মুছুন</string>
+    <string name="delete_group_q">এই ফোল্ডার ও এর সব লেয়ার মুছবেন?</string>
     <string name="delete_saved_grid">এই সেভ করা গ্রিড ডিলিট করবেন?</string>
     <string name="delete_shape">শেপ মুছুন</string>
     <string name="delete_shape_q">এই সেভ করা শেপটি মুছবেন?</string>
@@ -157,6 +159,12 @@
     <string name="grid_square">বর্গ</string>
     <string name="grid_thirds">তৃতীয়াংশ</string>
     <string name="grid_type">গ্রিড</string>
+    <string name="group">ফোল্ডার</string>
+    <string name="group_count">%dটি লেয়ার</string>
+    <string name="group_created">ফোল্ডার তৈরি — লেয়ার টেনে ভিতরে আনুন</string>
+    <string name="group_deleted">ফোল্ডার মুছে ফেলা হয়েছে</string>
+    <string name="group_opacity_blend">অপাসিটি ও ব্লেন্ড</string>
+    <string name="group_with_below">নিচের লেয়ারসহ ফোল্ডার</string>
     <string name="guides">গাইড</string>
     <string name="hardness">হার্ডনেস</string>
     <string name="hex_code">কালার কোড</string>
@@ -193,6 +201,7 @@
     <string name="layers">লেয়ার</string>
     <string name="layers_drag_hint">লেয়ার চেপে ধরে উপরে-নিচে টেনে সাজান। আবার ট্যাপ করলে নাম বদলানো যাবে।</string>
     <string name="layers_estimate">এই সাইজে প্রায় %dটি লেয়ারের জায়গা</string>
+    <string name="leave_group">ফোল্ডার থেকে বের করুন</string>
     <string name="left_handed">বাঁহাতি মোড</string>
     <string name="left_handed_hint">সাইজ/অপাসিটি বার ডানে আর প্যানেল বামে যাবে। ক্যানভাস আবার খুললে কার্যকর হবে।</string>
     <string name="liq_expand">এক্সপ্যান্ড</string>
@@ -205,6 +214,7 @@
     <string name="liquify_mode">মোড</string>
     <string name="liquify_tip">সাইজ আর শক্তি পাশের বারেও আছে। আনডু আগের মতোই কাজ করে।</string>
     <string name="merge_down">নিচের সাথে মার্জ</string>
+    <string name="merge_group">এক লেয়ারে মার্জ</string>
     <string name="min_opacity">হালকা চাপে সর্বনিম্ন অপাসিটি</string>
     <string name="min_size">হালকা চাপে সর্বনিম্ন সাইজ</string>
     <string name="mirror_section">মিরর</string>
@@ -221,6 +231,7 @@
     <string name="new_canvas_hint">সাইজ ও কাগজ বাছুন</string>
     <string name="new_color_set">নতুন কালার সেট</string>
     <string name="new_folder">নতুন ফোল্ডার</string>
+    <string name="new_group">নতুন ফোল্ডার</string>
     <string name="no_custom_yet">এখনো কাস্টম ব্রাশ নেই। ব্রাশ ফাইল ইমপোর্ট করলে ঠিক ক্যাটাগরিতে চলে যাবে।</string>
     <string name="no_folder">ফোল্ডার নেই</string>
     <string name="no_patterns_yet">এখনো কোনো প্যাটার্ন নেই। ছবি ইমপোর্ট করে প্যাটার্ন ব্রাশ বানান।</string>
@@ -283,6 +294,8 @@
     <string name="quick_shape_hint">লাইন বা বৃত্ত এঁকে শেষে পেন একটু স্থির রাখুন: সেটা সোজা লাইন, নিখুঁত বৃত্ত বা উপবৃত্ত হয়ে যাবে।</string>
     <string name="quick_swatches">দ্রুত রং</string>
     <string name="recent_colors">সাম্প্রতিক</string>
+    <string name="record_timelapse">টাইমল্যাপস রেকর্ড</string>
+    <string name="record_timelapse_hint">প্রতিটি স্ট্রোকের পর ছোট ছবি রাখে, যাতে স্পিড-ড্রয়িং ভিডিও বানানো যায়</string>
     <string name="red">লাল</string>
     <string name="redo">রিডু</string>
     <string name="reference">রেফারেন্স</string>
@@ -392,7 +405,20 @@
     <string name="taper_start">শুরুতে চিকন</string>
     <string name="three_finger_redo">তিন আঙুলে ট্যাপ = রিডু</string>
     <string name="tilt_shading">কাত করে শেডিং</string>
+    <string name="timelapse">টাইমল্যাপস</string>
+    <string name="timelapse_empty">এখনো কিছু রেকর্ড হয়নি। আঁকলেই নিজে রেকর্ড হবে।</string>
+    <string name="timelapse_frames">%dটি ফ্রেম রেকর্ড হয়েছে। দৈর্ঘ্য বেছে নিন:</string>
     <string name="tip_rotation">টিপ ঘোরানো</string>
+    <string name="tl_15s">১৫ সেকেন্ড ভিডিও</string>
+    <string name="tl_30s">৩০ সেকেন্ড ভিডিও</string>
+    <string name="tl_60s">৬০ সেকেন্ড ভিডিও</string>
+    <string name="tl_clear">টাইমল্যাপস মুছুন</string>
+    <string name="tl_clear_q">এই ছবির রেকর্ড করা ফ্রেমগুলো মুছবেন?</string>
+    <string name="tl_cleared">টাইমল্যাপস মুছে ফেলা হয়েছে</string>
+    <string name="tl_failed">ভিডিও তৈরি করা যায়নি</string>
+    <string name="tl_full">সব ফ্রেম</string>
+    <string name="tl_making">ভিডিও তৈরি হচ্ছে… %d%%</string>
+    <string name="tl_saved">ভিডিও Movies/InkNest-এ সেভ হয়েছে</string>
     <string name="tool_brush">ব্রাশ</string>
     <string name="tool_eraser">ইরেজার</string>
     <string name="tool_fill">ফিল</string>
@@ -406,6 +432,7 @@
     <string name="two_finger_undo">দুই আঙুলে ট্যাপ = আনডু</string>
     <string name="undo">আনডু</string>
     <string name="undo_last_line">শেষ লাইন মুছুন</string>
+    <string name="ungroup">আনগ্রুপ (লেয়ার থাকবে)</string>
     <string name="untitled">নামহীন</string>
     <string name="vanishing_1">ভ্যানিশিং পয়েন্ট ১</string>
     <string name="vanishing_2">ভ্যানিশিং পয়েন্ট ২</string>

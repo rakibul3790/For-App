@@ -553,7 +553,7 @@ class CanvasView(ctx: Context) : View(ctx) {
             requestUnbufferedDispatch(e)
             if (!customGridEdit && (tool == Tool.SELECT || tool == Tool.SHAPE)) {
                 val d = doc
-                if (d != null && (d.active.locked || !d.active.visible)) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
+                if (d != null && (d.active.locked || !d.active.visible || !d.shownInGroup(d.active))) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
                 val p = toDoc(e.x, e.y)
                 selSX = p[0]; selSY = p[1]; selEX = p[0]; selEY = p[1]
                 if (tool == Tool.SHAPE) { mode = M_SHAPE; invalidate(); return }
@@ -871,6 +871,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         nl.markAllDirty()
         val at = (d.layers.indexOf(fs.layer) + 1).coerceIn(0, d.layers.size)
         d.layers.add(at, nl)
+        d.adoptGroup(at)
         d.activeIndex = at
         floating = null
         d.undo.push(GroupEdit(listOf(fs.edit, stack)))

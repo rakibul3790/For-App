@@ -66,6 +66,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var customBar: LinearLayout
     private lateinit var selBar: View
     private var miniSide: View? = null
+    private var timelapse: Timelapse? = null
+    private var busyText: TextView? = null
     private lateinit var sound: StrokeSound
     private var lastTapTool: CanvasView.Tool? = null
     private var lastTapTime = 0L
@@ -142,6 +144,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onDestroy() {
         if (::sound.isInitialized) try { sound.release() } catch (_: Throwable) { }
+        timelapse?.shutdown()
         super.onDestroy()
     }
 
@@ -186,6 +189,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             ins
         }
         sound = StrokeSound(this)
+        timelapse = Timelapse(dir)
         buildChrome()
         selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
     }
@@ -1045,6 +1049,23 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             actionButton(getString(R.string.jpg)) { exportImage(jpg = true, paper = true) }
         )))
         c.addView(label(getString(R.string.export_image_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+        c.addView(sectionTitle(getString(R.string.timelapse)))
+        val n = timelapse?.count ?: 0
+        c.addView(label(if (n == 0) getString(R.string.timelapse_empty) else getString(R.string.timelapse_frames, n), 12f, C.TEXT2))
+        if (n > 0) {
+            c.addView(buttonGrid(2, listOf(
+                actionButton(getString(R.string.tl_15s)) { exportTimelapse(15) },
+                actionButton(getString(R.string.tl_30s)) { exportTimelapse(30) },
+                actionButton(getString(R.string.tl_60s)) { exportTimelapse(60) },
+                actionButton(getString(R.string.tl_full)) { exportTimelapse(0) }
+            )), llp(MATCH, WRAP).apply { topMargin = dp(6) })
+        }
+        c.addView(switchRow(getString(R.string.record_timelapse), prefs.timelapseEnabled) { prefs.timelapseEnabled = it })
+        if (n > 0) c.addView(actionButton(getString(R.string.tl_clear)) {
+            confirm(getString(R.string.tl_clear), getString(R.string.tl_clear_q), getString(R.string.delete)) {
+                timelapse?.clear(); flash(getString(R.string.tl_cleared)); handler.postDelayed({ if (openPanel == "export") showPanel("export") }, 300)
+            }
+        }, llp(MATCH, WRAP))
         c.addView(sectionTitle(getString(R.string.export_psd)))
         c.addView(actionButton(getString(R.string.export_psd_btn)) {
             val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -1178,18 +1199,30 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         handler.postDelayed(hideFlash, 1100)
     }
 
-    private fun showBusy(on: Boolean) {
+    private fun recordFrame() {
+        val d = doc ?: return
+        if (prefs.timelapseEnabled) timelapse?.capture(d)
+    }
+
+    private fun showBusy(on: Boolean, text: String? = null) {
         if (on) {
-            if (busyView != null) return
+            if (busyView != null) { if (text != null) busyText?.text = text; return }
             val f = FrameLayout(this)
             f.setBackgroundColor(0x33000000)
             f.isClickable = true
-            f.addView(ProgressBar(this), flp(WRAP, WRAP, Gravity.CENTER))
+            val box = vbox().apply { gravity = Gravity.CENTER_HORIZONTAL }
+            box.addView(ProgressBar(this))
+            busyText = label(text ?: "", 13f, 0xFFFFFFFF.toInt(), true).apply {
+                background = rounded(0xCC2A2824.toInt(), dp(12).toFloat()); setPadding(dp(12), dp(6), dp(12), dp(6))
+                visibility = if (text == null) View.GONE else View.VISIBLE
+            }
+            box.addView(busyText, llp(WRAP, WRAP).apply { topMargin = dp(10) })
+            f.addView(box, flp(WRAP, WRAP, Gravity.CENTER))
             root.addView(f, FrameLayout.LayoutParams(MATCH, MATCH))
             busyView = f
         } else {
             busyView?.let { root.removeView(it) }
-            busyView = null
+            busyView = null; busyText = null
         }
     }
 
@@ -1217,6 +1250,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onStrokeCommitted() {
         if (canvas.tool == CanvasView.Tool.BRUSH) prefs.pushHistory(color)
         layersPanel?.refreshThumbs()
+        recordFrame()
         scheduleSave()
     }
 
@@ -1242,7 +1276,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             runOnUiThread {
                 if (mask != null) {
                     val e = FloodFill.apply(d, layer, mask, c)
-                    if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); scheduleSave() }
+                    if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); recordFrame(); scheduleSave() }
                 } else toast(getString(R.string.err_memory))
                 canvas.inputEnabled = true
                 showBusy(false)
@@ -1423,6 +1457,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 afterDocChange(); redraw()
                 flash(getString(R.string.adjust_applied))
             }
+        }
+    }
+
+    // ------------------------------------------------------------ timelapse
+
+    private fun exportTimelapse(seconds: Int) {
+        val d = doc ?: return
+        val tl = timelapse ?: return
+        closePanel()
+        showBusy(true, getString(R.string.tl_making, 0))
+        worker.execute {
+            val ok = try {
+                tl.export(this, d, name, seconds) { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } }
+            } catch (e: Throwable) { Log.e("InkNest", "timelapse", e); false }
+            runOnUiThread { showBusy(false); toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) }
         }
     }
 
@@ -1616,6 +1665,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 try { ImageUtil.placeFit(d, l, b) } catch (t: Throwable) { toast(getString(R.string.err_memory)); return@runOnUiThread }
                 d.layers.add(d.activeIndex + 1, l)
                 d.activeIndex += 1
+                d.adoptGroup(d.activeIndex)
                 d.undo.push(e)
                 b.recycle()
                 afterDocChange(); canvas.invalidate(); layersPanel?.refresh()

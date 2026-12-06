@@ -63,9 +63,35 @@ object Renderer {
         }
         var i = 0
         while (i < layers.size) {
+            val g = layers[i].group
+            var j = i + 1
+            if (g.isNotEmpty()) while (j < layers.size && layers[j].group == g) j++
+            val grp = if (g.isEmpty()) null else doc.groups[g]
+            if (grp == null) {
+                drawRun(c, doc, layers, i, j, vis, filter, p)
+            } else if (grp.visible) {
+                if (grp.opacity >= 0.999f && grp.blend == LayerBlend.NORMAL) {
+                    drawRun(c, doc, layers, i, j, vis, filter, p)
+                } else {
+                    val lp = Paint()
+                    lp.alpha = (grp.opacity * 255f).roundToInt().coerceIn(0, 255)
+                    if (grp.blend != LayerBlend.NORMAL) lp.blendMode = grp.blend.mode
+                    val sc = c.saveLayer(vis, lp)
+                    drawRun(c, doc, layers, i, j, vis, filter, p)
+                    c.restoreToCount(sc)
+                }
+            }
+            i = j
+        }
+    }
+
+    /** Draws layers [from, to) with clipping masks. */
+    private fun drawRun(c: Canvas, doc: Document, layers: List<Layer>, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint) {
+        var i = from
+        while (i < to) {
             val base = layers[i]
             var j = i + 1
-            while (j < layers.size && layers[j].clipping) j++
+            while (j < to && layers[j].clipping) j++
             if (base.visible) {
                 if (j == i + 1) {
                     drawTiles(c, doc, base, vis, base.opacity, base.blend.mode, filter, p)

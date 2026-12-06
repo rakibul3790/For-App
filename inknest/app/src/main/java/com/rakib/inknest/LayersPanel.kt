@@ -21,6 +21,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     private val props: LinearLayout = a.vbox()
     private var opacityStart: LayerProps? = null
     private val rows = ArrayList<View>()
+    /** Layer index shown by each draggable row. */
+    private val rowLayer = ArrayList<Int>()
     private var dragFrom = -1
     private var dragTo = -1
 
@@ -32,7 +34,9 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val img = IconButton(a, Icon.IMAGE).onClick { a.requestLayerImage() }
         val dup = IconButton(a, Icon.DUPLICATE).onClick { duplicate() }
         val del = IconButton(a, Icon.TRASH).onClick { deleteLayer() }
-        view = a.panelCard(a.getString(R.string.layers), a.panelMaxHeight(), listOf(add, img, dup, del), { a.closePanel() }, content)
+        val grp = IconButton(a, Icon.FOLDER).onClick { newGroup() }
+        grp.tooltipText = a.getString(R.string.new_group)
+        view = a.panelCard(a.getString(R.string.layers), a.panelMaxHeight(), listOf(add, grp, img, dup, del), { a.closePanel() }, content)
         refresh()
     }
 
@@ -54,13 +58,20 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
 
     private fun buildList() {
         list.removeAllViews()
-        rows.clear()
+        rows.clear(); rowLayer.clear()
         list.addView(a.label(a.getString(R.string.layers_drag_hint), 11f, C.TEXT2).apply { setPadding(a.dp(2), 0, 0, a.dp(6)) })
+        var prevGroup = ""
         for (i in doc.layers.indices.reversed()) {
             val l = doc.layers[i]
+            val g = doc.groupOf(l)
+            if (g != null && l.group != prevGroup) list.addView(groupHeader(g), llp(MATCH, WRAP).apply { bottomMargin = a.dp(5) })
+            prevGroup = if (g != null) l.group else ""
+            if (g != null && g.collapsed) continue
             val active = i == doc.activeIndex
             val row = a.hbox()
-            row.setPadding(a.dp(if (l.clipping) 20 else 8), a.dp(6), a.dp(4), a.dp(6))
+            val indent = (if (g != null) 18 else 0) + (if (l.clipping) 12 else 0)
+            row.setPadding(a.dp(8 + indent), a.dp(6), a.dp(4), a.dp(6))
+            if (g != null && !g.visible) row.alpha = 0.55f
             row.background = if (active) rounded(C.SURFACE2, a.dp(12).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(12).toFloat())
             if (l.clipping) row.addView(ImageView(a).apply { setImageDrawable(IconDrawable(Icon.CLIP, C.TEXT2)) }, llp(a.dp(14), a.dp(14)).apply { rightMargin = a.dp(4) })
             val th = ImageView(a)
@@ -85,7 +96,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             lock.isOn = l.locked
             row.addView(lock, llp(a.dp(38), a.dp(38)))
             attachDrag(row, rows.size, i, active)
-            rows.add(row)
+            rows.add(row); rowLayer.add(i)
             list.addView(row, llp(MATCH, WRAP).apply { bottomMargin = a.dp(5) })
         }
         // Paper
@@ -172,14 +183,24 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val from = dragFrom; val to = dragTo
         dragFrom = -1; dragTo = -1
         if (from < 0 || to < 0 || from == to) { buildList(); return }
-        val n = doc.layers.size
-        val fromL = n - 1 - from
-        val toL = n - 1 - to
+        val fromL = rowLayer[from]
+        val toL = rowLayer[to]
         val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
-        val l = doc.layers.removeAt(fromL)
+        val l = doc.layers[fromL]
+        val pe = PropsEdit(l, l.props())
+        doc.layers.removeAt(fromL)
         doc.layers.add(toL, l)
+        // Folder membership: inside when dropped between two members, stays when at its own folder's edge
+        val below = doc.layers.getOrNull(toL - 1)?.group ?: ""
+        val above = doc.layers.getOrNull(toL + 1)?.group ?: ""
+        l.group = when {
+            below.isNotEmpty() && below == above -> below
+            l.group.isNotEmpty() && (below == l.group || above == l.group) -> l.group
+            else -> ""
+        }
+        doc.fixGroups()
         doc.activeIndex = toL
-        doc.undo.push(e)
+        doc.undo.push(GroupEdit(listOf(e, pe)))
         a.flash(a.getString(R.string.layer_moved))
         changed()
     }
@@ -219,7 +240,10 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         })
         val btns = listOf(
             a.actionButton(a.getString(R.string.merge_down)) { mergeDown() },
-            a.actionButton(a.getString(R.string.clear_layer)) { clear() }
+            a.actionButton(a.getString(R.string.clear_layer)) { clear() },
+            if (l.group.isEmpty()) a.actionButton(a.getString(R.string.new_group)) { newGroup() }
+            else a.actionButton(a.getString(R.string.leave_group)) { leaveGroup(l) },
+            a.actionButton(a.getString(R.string.group_with_below)) { groupWithBelow() }
         )
         props.addView(a.buttonGrid(2, btns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
     }
@@ -236,6 +260,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val l = doc.createLayer(doc.nextLayerName(a.getString(R.string.layer)))
         doc.layers.add(doc.activeIndex + 1, l)
         doc.activeIndex += 1
+        doc.adoptGroup(doc.activeIndex)
         doc.undo.push(e)
         changed()
     }
@@ -247,6 +272,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val l = try { src.duplicate(src.name + " " + a.getString(R.string.copy_suffix)) } catch (t: Throwable) { a.toast(a.getString(R.string.err_memory)); return }
         doc.layers.add(doc.activeIndex + 1, l)
         doc.activeIndex += 1
+        doc.adoptGroup(doc.activeIndex)
         doc.undo.push(e)
         changed()
     }
@@ -309,5 +335,220 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         a.askText(a.getString(R.string.rename_layer), l.name) { n ->
             val e = PropsEdit(l, l.props()); l.name = n; doc.undo.push(e); changed()
         }
+    }
+
+    // ------------------------------------------------------------ folders
+
+    private fun groupHeader(g: LayerGroup): View {
+        val members = doc.layers.count { it.group == g.uid }
+        val row = a.hbox()
+        row.setPadding(a.dp(8), a.dp(6), a.dp(4), a.dp(6))
+        row.background = rounded(C.ACCENT_DIM, a.dp(12).toFloat())
+        row.addView(IconButton(a, if (g.collapsed) Icon.CHEVRON_RIGHT else Icon.DOWN, null, 18).onClick {
+            g.collapsed = !g.collapsed; a.afterDocChange(); buildList()
+        }, llp(a.dp(34), a.dp(38)))
+        row.addView(ImageView(a).apply { setImageDrawable(IconDrawable(Icon.FOLDER, C.ACCENT).apply { filled = true }) }, llp(a.dp(24), a.dp(24)))
+        val texts = a.vbox()
+        texts.addView(a.label(g.name, 14f, C.TEXT, true).apply { maxLines = 1 })
+        val sub = StringBuilder(a.getString(R.string.group_count, members))
+        if (g.opacity < 0.999f) sub.append(" · ${(g.opacity * 100).roundToInt()}%")
+        if (g.blend != LayerBlend.NORMAL) sub.append(" · ").append(g.blend.label)
+        texts.addView(a.label(sub.toString(), 11f, C.TEXT2).apply { maxLines = 1 })
+        row.addView(texts, llp(0, WRAP, 1f).apply { leftMargin = a.dp(10) })
+        row.addView(IconButton(a, if (g.visible) Icon.EYE else Icon.EYE_OFF).onClick {
+            val e = GroupPropsEdit(g, g.snapshot()); g.visible = !g.visible; doc.undo.push(e); changed()
+        }, llp(a.dp(38), a.dp(38)))
+        row.addView(IconButton(a, Icon.MORE_V).onClick { groupMenu(g) }, llp(a.dp(38), a.dp(38)))
+        row.setOnClickListener { g.collapsed = !g.collapsed; a.afterDocChange(); buildList() }
+        row.setOnLongClickListener { groupMenu(g); true }
+        return row
+    }
+
+    private fun groupMenu(g: LayerGroup) {
+        val items = arrayOf(
+            a.getString(R.string.rename), a.getString(R.string.group_opacity_blend), a.getString(R.string.move_up),
+            a.getString(R.string.move_down), a.getString(R.string.merge_group), a.getString(R.string.ungroup), a.getString(R.string.delete_group)
+        )
+        a.dialogBuilder().setTitle(g.name).setItems(items) { _, w ->
+            when (w) {
+                0 -> a.askText(a.getString(R.string.rename), g.name) { n ->
+                    if (n.isNotBlank()) { val e = GroupPropsEdit(g, g.snapshot()); g.name = n.trim(); doc.undo.push(e); changed() }
+                }
+                1 -> groupPropsDialog(g)
+                2 -> moveGroup(g, true)
+                3 -> moveGroup(g, false)
+                4 -> mergeGroup(g)
+                5 -> ungroup(g)
+                6 -> deleteGroup(g)
+            }
+        }.show()
+    }
+
+    private fun groupPropsDialog(g: LayerGroup) {
+        val start = g.snapshot()
+        val box = a.vbox()
+        box.setPadding(a.dp(20), a.dp(8), a.dp(20), 0)
+        box.addView(a.sliderRow(a.getString(R.string.opacity), 100, (g.opacity * 100).roundToInt(), { "$it%" }) {
+            g.opacity = it / 100f; a.redraw()
+        })
+        box.addView(a.label(a.getString(R.string.blend_mode), 13f).apply { setPadding(0, a.dp(8), 0, a.dp(4)) })
+        val chips = a.hbox()
+        fun rebuildChips() {
+            chips.removeAllViews()
+            for (b in LayerBlend.values()) chips.addView(a.chip(b.label, g.blend == b) { g.blend = b; a.redraw(); rebuildChips() },
+                llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+        }
+        rebuildChips()
+        val hs = HorizontalScrollView(a); hs.isHorizontalScrollBarEnabled = false; hs.addView(chips)
+        box.addView(hs, llp(MATCH, WRAP))
+        a.dialogBuilder().setTitle(g.name).setView(box)
+            .setPositiveButton(R.string.done) { _, _ ->
+                if (g.snapshot() != start) doc.undo.push(GroupPropsEdit(g, start))
+                changed()
+            }
+            .setOnCancelListener { g.restore(start); a.redraw() }
+            .show()
+    }
+
+    private fun newGroup() {
+        val l = doc.active
+        val name = run {
+            var k = doc.groups.size + 1
+            var n = a.getString(R.string.group) + " " + k
+            while (doc.groups.values.any { it.name == n }) { k++; n = a.getString(R.string.group) + " " + k }
+            n
+        }
+        val g = LayerGroup(Layer.newUid(), name)
+        doc.groups[g.uid] = g
+        val edits = ArrayList<UndoEntry>()
+        if (l.group.isNotEmpty()) {
+            // take the layer out of its old folder first (to its top edge)
+            edits += leaveGroupEdits(l)
+        }
+        edits += PropsEdit(l, l.props())
+        l.group = g.uid
+        doc.undo.push(GroupEdit(edits))
+        a.flash(a.getString(R.string.group_created))
+        changed()
+    }
+
+    /** Active layer and the one under it go into one folder (the folder of the lower one if it has one). */
+    private fun groupWithBelow() {
+        val i = doc.activeIndex
+        if (i <= 0) { a.toast(a.getString(R.string.nothing_below)); return }
+        val top = doc.layers[i]; val below = doc.layers[i - 1]
+        val edits = ArrayList<UndoEntry>()
+        val target = if (below.group.isNotEmpty()) below.group else {
+            val g = LayerGroup(Layer.newUid(), a.getString(R.string.group) + " " + (doc.groups.size + 1))
+            doc.groups[g.uid] = g
+            edits += PropsEdit(below, below.props()); below.group = g.uid
+            g.uid
+        }
+        if (top.group != target) {
+            edits += PropsEdit(top, top.props())
+            val old = top.group
+            top.group = target
+            if (old.isNotEmpty()) {
+                // anything of the old folder above this layer stays together
+                doc.fixGroups()
+            }
+        }
+        if (edits.isEmpty()) return
+        doc.undo.push(GroupEdit(edits))
+        changed()
+    }
+
+    /** Moves the layer to just above its folder and takes it out. */
+    private fun leaveGroupEdits(l: Layer): List<UndoEntry> {
+        val r = doc.groupRange(l.group) ?: return emptyList()
+        val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+        val pe = PropsEdit(l, l.props())
+        val idx = doc.layers.indexOf(l)
+        doc.layers.removeAt(idx)
+        val at = r.last // after removal the folder top moved down by one
+        doc.layers.add(at, l)
+        l.group = ""
+        doc.activeIndex = at
+        return listOf(stack, pe)
+    }
+
+    private fun leaveGroup(l: Layer) {
+        val e = leaveGroupEdits(l)
+        if (e.isEmpty()) return
+        doc.undo.push(GroupEdit(e))
+        changed()
+    }
+
+    private fun moveGroup(g: LayerGroup, up: Boolean) {
+        val r = doc.groupRange(g.uid) ?: return
+        val block = doc.layers.subList(r.first, r.last + 1).toList()
+        // the neighbour item: a single layer or a whole other folder
+        val nIdx = if (up) r.last + 1 else r.first - 1
+        val n = doc.layers.getOrNull(nIdx) ?: return
+        val nRange = if (n.group.isNotEmpty()) doc.groupRange(n.group) ?: nIdx..nIdx else nIdx..nIdx
+        val activeLayer = doc.active
+        val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+        val other = doc.layers.subList(nRange.first, nRange.last + 1).toList()
+        val start = minOf(r.first, nRange.first)
+        val end = maxOf(r.last, nRange.last)
+        val newOrder = if (up) other + block else block + other
+        for (k in start..end) doc.layers[k] = newOrder[k - start]
+        doc.activeIndex = doc.layers.indexOf(activeLayer)
+        doc.undo.push(stack)
+        changed()
+    }
+
+    private fun ungroup(g: LayerGroup) {
+        val edits = ArrayList<UndoEntry>()
+        for (l in doc.layers) if (l.group == g.uid) { edits += PropsEdit(l, l.props()); l.group = "" }
+        if (edits.isNotEmpty()) doc.undo.push(GroupEdit(edits))
+        changed()
+    }
+
+    private fun deleteGroup(g: LayerGroup) {
+        a.confirm(g.name, a.getString(R.string.delete_group_q), a.getString(R.string.delete)) {
+            val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+            val active = doc.active
+            doc.layers.removeAll { it.group == g.uid }
+            if (doc.layers.isEmpty()) doc.layers.add(doc.createLayer(doc.nextLayerName(a.getString(R.string.layer))))
+            doc.activeIndex = doc.layers.indexOf(active).let { if (it < 0) (doc.layers.size - 1) else it }
+            doc.undo.push(stack)
+            a.flash(a.getString(R.string.group_deleted))
+            changed()
+        }
+    }
+
+    /** Flattens the folder into one layer. */
+    private fun mergeGroup(g: LayerGroup) {
+        val r = doc.groupRange(g.uid) ?: return
+        val members = doc.layers.subList(r.first, r.last + 1).toList()
+        val merged = doc.createLayer(g.name)
+        try {
+            val tmpDoc = Document(doc.width, doc.height)
+            tmpDoc.layers.addAll(members.map { m -> m })
+            val full = android.graphics.RectF(0f, 0f, TILE.toFloat(), TILE.toFloat())
+            for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
+                val idx = ty * doc.cols + tx
+                if (members.none { it.tiles[idx] != null }) continue
+                val t = Tile.blank()
+                val c = t.canvas
+                c.save()
+                c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+                full.offsetTo(tx * TILE.toFloat(), ty * TILE.toFloat())
+                Renderer.drawLayers(c, tmpDoc, full, false)
+                c.restore()
+                merged.tiles[idx] = t
+            }
+        } catch (t: Throwable) { a.toast(a.getString(R.string.err_memory)); return }
+        merged.opacity = g.opacity
+        merged.blend = g.blend
+        merged.visible = g.visible
+        merged.markAllDirty()
+        val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+        for (k in r.last downTo r.first) doc.layers.removeAt(k)
+        doc.layers.add(r.first, merged)
+        doc.activeIndex = r.first
+        doc.undo.push(stack)
+        changed()
     }
 }

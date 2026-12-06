@@ -68,8 +68,16 @@ object ProjectStore {
             put("uid", l.uid); put("name", l.name); put("opacity", l.opacity.toDouble()); put("blend", l.blend.name)
             put("visible", l.visible); put("locked", l.locked); put("alphaLock", l.alphaLock)
             put("clipping", l.clipping); put("reference", l.reference)
+            if (l.group.isNotEmpty()) put("group", l.group)
         })
         j.put("layers", arr)
+        val used = doc.layers.map { it.group }.toHashSet()
+        val garr = JSONArray()
+        for (g in doc.groups.values) if (g.uid in used) garr.put(JSONObject().apply {
+            put("uid", g.uid); put("name", g.name); put("visible", g.visible); put("opacity", g.opacity.toDouble())
+            put("blend", g.blend.name); put("collapsed", g.collapsed)
+        })
+        j.put("groups", garr)
         return j
     }
 
@@ -158,6 +166,7 @@ object ProjectStore {
             l.alphaLock = o.optBoolean("alphaLock", false)
             l.clipping = o.optBoolean("clipping", false)
             l.reference = o.optBoolean("reference", false)
+            l.group = o.optString("group", "")
             File(dir, "layers/${l.uid}").listFiles()?.forEach { f ->
                 if (!f.name.endsWith(".png")) return@forEach
                 val idx = f.name.removeSuffix(".png").toIntOrNull() ?: return@forEach
@@ -167,6 +176,18 @@ object ProjectStore {
             }
             doc.layers.add(l)
         }
+        j.optJSONArray("groups")?.let { ga ->
+            for (k in 0 until ga.length()) {
+                val o = ga.getJSONObject(k)
+                val g = LayerGroup(o.getString("uid"), o.optString("name", "Group"))
+                g.visible = o.optBoolean("visible", true)
+                g.opacity = o.optDouble("opacity", 1.0).toFloat()
+                g.blend = LayerBlend.of(o.optString("blend"))
+                g.collapsed = o.optBoolean("collapsed", false)
+                doc.groups[g.uid] = g
+            }
+        }
+        doc.fixGroups()
         if (doc.layers.isEmpty()) doc.layers.add(doc.createLayer("Layer 1"))
         doc.activeIndex = j.optInt("active", doc.layers.size - 1).coerceIn(0, doc.layers.size - 1)
         return Loaded(doc, j.optString("name", "Untitled"), j.optString("folder", ""), j.optLong("created", System.currentTimeMillis()))
@@ -201,6 +222,7 @@ object ProjectStore {
             val base = dir.canonicalFile
             base.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { f ->
                 val rel = f.canonicalFile.relativeTo(base).invariantSeparatorsPath
+                if (rel.startsWith("timelapse/")) return@forEach
                 zip.putNextEntry(ZipEntry(rel))
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()

@@ -128,39 +128,69 @@ object PsdWriter {
         out.writeInt(0) // colour mode data
         out.writeInt(0) // image resources
 
-        // layers (bottom first)
-        val layers = doc.layers.map { layerPixels(doc, it) }
+        // layers (bottom first); folders become Photoshop groups
+        class Rec(val ld: LayerData?, val name: String, val blend: String, val opacity: Float, val clip: Boolean,
+                  val alphaLock: Boolean, val hidden: Boolean, val section: Int)
+        val recs = ArrayList<Rec>()
+        val all = doc.layers
+        var i = 0
+        while (i < all.size) {
+            val g = doc.groupOf(all[i])
+            if (g == null) {
+                val l = all[i]
+                recs += Rec(layerPixels(doc, l), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
+                i++; continue
+            }
+            recs += Rec(null, "</Layer group>", "norm", 1f, false, false, false, 3)
+            while (i < all.size && all[i].group == g.uid) {
+                val l = all[i]
+                recs += Rec(layerPixels(doc, l), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
+                i++
+            }
+            recs += Rec(null, g.name, if (g.blend == LayerBlend.NORMAL) "pass" else blendKey(g.blend), g.opacity, false, false,
+                !g.visible, if (g.collapsed) 2 else 1)
+        }
         val info = ByteArrayOutputStream()
         val d = DataOutputStream(info)
-        d.writeShort(layers.size)
+        d.writeShort(recs.size)
         val chanIds = intArrayOf(-1, 0, 1, 2)
-        for (ld in layers) {
-            val l = ld.layer
-            d.writeInt(ld.top); d.writeInt(ld.left); d.writeInt(ld.bottom); d.writeInt(ld.right)
+        for (r in recs) {
+            val ld = r.ld
+            if (ld != null) { d.writeInt(ld.top); d.writeInt(ld.left); d.writeInt(ld.bottom); d.writeInt(ld.right) }
+            else repeat(4) { d.writeInt(0) }
             d.writeShort(4)
             for (k in 0 until 4) {
                 d.writeShort(chanIds[k])
-                val len = if (ld.channels.isEmpty()) 2 else 2 + ld.channels[k].first.size * 2 + ld.channels[k].second.size
+                val len = if (ld == null || ld.channels.isEmpty()) 2 else 2 + ld.channels[k].first.size * 2 + ld.channels[k].second.size
                 d.writeInt(len)
             }
-            d.writeBytes("8BIM"); d.writeBytes(blendKey(l.blend))
-            d.writeByte((l.opacity * 255f).toInt().coerceIn(0, 255))
-            d.writeByte(if (l.clipping) 1 else 0)
+            d.writeBytes("8BIM"); d.writeBytes(r.blend)
+            d.writeByte((r.opacity * 255f).toInt().coerceIn(0, 255))
+            d.writeByte(if (r.clip) 1 else 0)
             var flags = 0
-            if (l.alphaLock) flags = flags or 1
-            if (!l.visible) flags = flags or 2
+            if (r.alphaLock) flags = flags or 1
+            if (r.hidden) flags = flags or 2
+            if (r.section == 3) flags = flags or 0x18 // pixel data irrelevant
             d.writeByte(flags)
             d.writeByte(0)
-            val name = pascalName(l.name)
-            val uni = unicodeName(l.name)
-            d.writeInt(4 + 4 + name.size + uni.size)
+            val name = pascalName(r.name)
+            val uni = unicodeName(r.name)
+            val sect = if (r.section < 0) ByteArray(0) else ByteArrayOutputStream().also { bo ->
+                val sd = DataOutputStream(bo)
+                sd.writeBytes("8BIM"); sd.writeBytes("lsct")
+                if (r.section == 3) { sd.writeInt(4); sd.writeInt(3) }
+                else { sd.writeInt(12); sd.writeInt(r.section); sd.writeBytes("8BIM"); sd.writeBytes(r.blend) }
+            }.toByteArray()
+            d.writeInt(4 + 4 + name.size + uni.size + sect.size)
             d.writeInt(0) // mask
             d.writeInt(0) // blending ranges
             d.write(name)
             d.write(uni)
+            d.write(sect)
         }
+        val layers = recs.map { it.ld }
         for (ld in layers) {
-            if (ld.channels.isEmpty()) { repeat(4) { d.writeShort(0) }; continue }
+            if (ld == null || ld.channels.isEmpty()) { repeat(4) { d.writeShort(0) }; continue }
             for (k in 0 until 4) {
                 val (counts, data) = ld.channels[k]
                 d.writeShort(1)

@@ -215,6 +215,10 @@ class SettingsActivity : BaseActivity() {
         }
         if (custom.isNotEmpty()) row(snd, Icon.CLOSE, getString(R.string.custom_sound_clear), null, null) { prefs.customSound = ""; build() }
 
+        // Timelapse
+        val tl = group(getString(R.string.timelapse))
+        switchRow(tl, Icon.FILE, getString(R.string.record_timelapse), getString(R.string.record_timelapse_hint), prefs.timelapseEnabled) { prefs.timelapseEnabled = it }
+
         // Gestures
         val ges = group(getString(R.string.gestures))
         switchRow(ges, Icon.UNDO, getString(R.string.two_finger_undo), null, prefs.twoFingerUndo) { prefs.twoFingerUndo = it }

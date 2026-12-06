@@ -92,6 +92,9 @@ class Prefs(ctx: Context) {
     var customBrushes: String
         get() = str("custom_brushes", "[]")
         set(v) = put("custom_brushes", v)
+    var timelapseEnabled: Boolean
+        get() = sp.getBoolean("timelapse_enabled", true)
+        set(v) = putB("timelapse_enabled", v)
     var verticalMode: Boolean
         get() = sp.getBoolean("vertical_mode", false)
         set(v) = putB("vertical_mode", v)
