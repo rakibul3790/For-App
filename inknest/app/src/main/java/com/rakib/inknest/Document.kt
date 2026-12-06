@@ -181,6 +181,8 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     val dirty = HashSet<Int>()
     var thumb: Bitmap? = null
     var thumbDirty = true
+    /** Live preview of an adjustment (not saved until applied). */
+    var previewFilter: android.graphics.ColorFilter? = null
 
     fun markAllDirty() { for (i in tiles.indices) dirty.add(i); thumbDirty = true }
     fun props() = LayerProps(name, opacity, blend, visible, locked, alphaLock, clipping, reference)
@@ -209,7 +211,7 @@ class Document(val width: Int, val height: Int) {
     val layers = ArrayList<Layer>()
     var activeIndex = 0
     var paperColor = Color.WHITE
-    var paperType = PaperType.FINE
+    var paperType = PaperType.NONE
     var paperVisible = true
     val undo = UndoManager(this)
 

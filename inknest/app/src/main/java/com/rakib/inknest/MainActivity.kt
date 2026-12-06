@@ -334,7 +334,7 @@ class MainActivity : BaseActivity() {
             Preset("HD 1920 × 1080", 1920, 1080),
             Preset("4K 3840 × 2160", 3840, 2160)
         )
-        var paperType = PaperType.FINE
+        var paperType = PaperType.NONE
         var paperColor = Color.WHITE
         var folderSel = currentFolderForNew()
 
@@ -518,7 +518,7 @@ class MainActivity : BaseActivity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
-            REQ_IMPORT_IMAGE -> createCanvas(getString(R.string.untitled), 0, 0, PaperType.FINE, Color.WHITE, currentFolderForNew(), uri)
+            REQ_IMPORT_IMAGE -> createCanvas(getString(R.string.untitled), 0, 0, PaperType.NONE, Color.WHITE, currentFolderForNew(), uri)
             REQ_IMPORT_PROJECT -> importProject(uri)
             REQ_EXPORT -> {
                 val m = pendingExport ?: return

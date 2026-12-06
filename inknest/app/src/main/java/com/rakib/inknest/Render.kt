@@ -99,6 +99,7 @@ object Renderer {
         p.isFilterBitmap = filter
         p.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
         if (mode != null && mode != BlendMode.SRC_OVER) p.blendMode = mode
+        p.colorFilter = layer.previewFilter
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
             val t = layer.tiles[ty * doc.cols + tx] ?: continue
             c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)

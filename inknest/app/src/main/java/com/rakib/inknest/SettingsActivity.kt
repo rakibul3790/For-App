@@ -21,7 +21,7 @@ import kotlin.math.exp
 import kotlin.math.pow
 
 class SettingsActivity : BaseActivity() {
-    companion object { const val REQ_TREE = 21 }
+    companion object { const val REQ_TREE = 21; const val REQ_SOUND = 22 }
 
     private lateinit var body: LinearLayout
 
@@ -186,6 +186,35 @@ class SettingsActivity : BaseActivity() {
         }.apply { setPadding(dp(50), 0, 0, 0) })
         pen.addView(curveBox, llp(MATCH, WRAP))
 
+        // S Pen pointer
+        val ptr = group(getString(R.string.pointer_section))
+        val styles = listOf(
+            "outline" to R.string.pointer_outline, "crosshair" to R.string.pointer_crosshair, "dot" to R.string.pointer_dot,
+            "outline_cross" to R.string.pointer_outline_cross, "system" to R.string.pointer_system, "none" to R.string.pointer_none
+        )
+        val curStyle = styles.firstOrNull { it.first == prefs.pointerStyle }?.second ?: R.string.pointer_outline
+        row(ptr, Icon.POINTER, getString(R.string.pointer_style), getString(R.string.pointer_style_hint), valueText(getString(curStyle))) {
+            dialogBuilder().setTitle(R.string.pointer_style).setItems(styles.map { getString(it.second) }.toTypedArray()) { _, w ->
+                prefs.pointerStyle = styles[w].first; build()
+            }.show()
+        }
+        switchRow(ptr, Icon.CROSSHAIR, getString(R.string.pointer_tool_icon), getString(R.string.pointer_tool_icon_hint), prefs.pointerToolIcon) { prefs.pointerToolIcon = it }
+
+        // Drawing sounds
+        val snd = group(getString(R.string.sound_section))
+        switchRow(snd, Icon.VOLUME, getString(R.string.drawing_sounds), getString(R.string.drawing_sounds_hint), prefs.soundEnabled) { prefs.soundEnabled = it }
+        divider(snd)
+        val vol = sliderRow(getString(R.string.sound_volume), 100, (prefs.soundVolume * 100).toInt(), { "$it%" }) { prefs.soundVolume = it / 100f }
+        vol.setPadding(dp(60), dp(4), dp(12), dp(8))
+        snd.addView(vol, llp(MATCH, WRAP))
+        val custom = prefs.customSound
+        row(snd, Icon.MUSIC, getString(R.string.custom_sound),
+            if (custom.isEmpty()) getString(R.string.custom_sound_none) else getString(R.string.custom_sound_set), chevron()) {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
+            startActivityForResult(i, REQ_SOUND)
+        }
+        if (custom.isNotEmpty()) row(snd, Icon.CLOSE, getString(R.string.custom_sound_clear), null, null) { prefs.customSound = ""; build() }
+
         // Gestures
         val ges = group(getString(R.string.gestures))
         switchRow(ges, Icon.UNDO, getString(R.string.two_finger_undo), null, prefs.twoFingerUndo) { prefs.twoFingerUndo = it }
@@ -222,6 +251,12 @@ class SettingsActivity : BaseActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
+        if (requestCode == REQ_SOUND && resultCode == RESULT_OK && uri != null) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            prefs.customSound = uri.toString()
+            build()
+            return
+        }
         if (requestCode == REQ_TREE && resultCode == RESULT_OK && uri != null) {
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)

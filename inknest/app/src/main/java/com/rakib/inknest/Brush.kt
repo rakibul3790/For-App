@@ -26,7 +26,7 @@ enum class ToolKind { PAINT, SMUDGE, ERASE }
 enum class TipShape { ROUND, NIB }
 
 class Brush(
-    val id: String, val name: String, val category: String,
+    val id: String, var name: String, val category: String,
     var size: Float,
     var opacity: Float = 1f,
     var flow: Float = 1f,
@@ -49,7 +49,14 @@ class Brush(
     /** Own pressure curve for this brush (0 soft … 1 firm), or -1 to use the app setting. */
     var curve: Float = -1f,
     /** How long the thin ending of a stroke is (0 = no end taper). */
-    var taperEnd: Float = 0f
+    var taperEnd: Float = 0f,
+    /** Imported brush tip image (black with alpha) or null for the round tip. */
+    var tip: String? = null,
+    /** Imported grain / pattern texture (grey, white = paint) or null to use the paper. */
+    var grainImg: String? = null,
+    /** 0 = fixed, 1 = follows the stroke, 2 = random. */
+    var tipRotation: Int = 0,
+    val custom: Boolean = false
 ) {
     private var defaults: JSONObject? = null
 
@@ -63,6 +70,7 @@ class Brush(
         put("stabilizer", stabilizer.toDouble()); put("taper", taper.toDouble()); put("scatter", scatter.toDouble())
         put("strength", strength.toDouble()); put("angle", angle.toDouble()); put("roundness", roundness.toDouble())
         put("curve", curve.toDouble()); put("taperEnd", taperEnd.toDouble())
+        put("tip", tip ?: ""); put("grainImg", grainImg ?: ""); put("tipRotation", tipRotation)
     }
 
     fun load(j: JSONObject) {
@@ -76,17 +84,21 @@ class Brush(
         stabilizer = f("stabilizer", stabilizer); taper = f("taper", taper); scatter = f("scatter", scatter)
         strength = f("strength", strength); angle = f("angle", angle); roundness = f("roundness", roundness)
         curve = f("curve", curve); taperEnd = f("taperEnd", taperEnd)
+        tip = j.optString("tip", tip ?: "").ifEmpty { null }
+        grainImg = j.optString("grainImg", grainImg ?: "").ifEmpty { null }
+        tipRotation = j.optInt("tipRotation", tipRotation)
     }
 
     fun reset() { defaults?.let { load(it) } }
+    fun markDefaults() { defaults = toJson() }
 
-    fun copy(): Brush = Brush(id, name, category, size, shape = shape, maxSize = maxSize).also { it.load(toJson()) }
+    fun copy(): Brush = Brush(id, name, category, size, shape = shape, maxSize = maxSize, custom = custom).also { it.load(toJson()) }
 }
 
 object BrushLibrary {
-    val categories = listOf("sketch", "shading", "charcoal", "ink", "paint", "airbrush", "blend", "erase")
+    val categories = listOf("sketch", "shading", "charcoal", "ink", "paint", "airbrush", "pattern", "custom", "blend", "erase")
 
-    val all: List<Brush> = listOf(
+    val all: MutableList<Brush> = mutableListOf(
         // Sketch — graphite grades from hard/light to soft/dark
         Brush("pencil_2h", "2H Pencil", "sketch", 4f, opacity = 0.38f, hardness = 0.7f, grain = 0.85f, spacing = 0.08f, minSize = 0.45f, minOpacity = 0.12f, tilt = true, stabilizer = 0.15f),
         Brush("pencil_hb", "HB Pencil", "sketch", 5f, opacity = 0.55f, hardness = 0.68f, grain = 0.72f, spacing = 0.08f, minSize = 0.42f, minOpacity = 0.12f, tilt = true, stabilizer = 0.15f),
@@ -144,7 +156,47 @@ object BrushLibrary {
     }
 
     fun load(prefs: Prefs) {
+        // imported brushes
+        try {
+            val arr = org.json.JSONArray(prefs.customBrushes)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val id = o.getString("id")
+                if (all.any { it.id == id }) continue
+                val b = Brush(id, o.optString("name", "Custom"), o.optString("category", "custom"), 30f, custom = true)
+                b.load(o.getJSONObject("params"))
+                b.markDefaults()
+                all.add(b)
+            }
+        } catch (_: Exception) { }
         for (b in all) prefs.brushOverride(b.id)?.let { s -> runCatching { b.load(JSONObject(s)) } }
+    }
+
+    fun categoryName(c: String): Int = when (c) {
+        "sketch" -> R.string.cat_sketch; "shading" -> R.string.cat_shading; "charcoal" -> R.string.cat_charcoal
+        "ink" -> R.string.cat_ink; "paint" -> R.string.cat_paint; "airbrush" -> R.string.cat_airbrush
+        "blend" -> R.string.cat_blend; "pattern" -> R.string.cat_pattern; "custom" -> R.string.cat_custom
+        else -> R.string.cat_erase
+    }
+
+    fun addCustom(prefs: Prefs, b: Brush) {
+        all.add(b)
+        saveCustomList(prefs)
+    }
+
+    fun removeCustom(prefs: Prefs, b: Brush) {
+        all.remove(b)
+        prefs.setBrushOverride(b.id, null)
+        saveCustomList(prefs)
+        b.tip?.let { java.io.File(it).parentFile?.deleteRecursively() }
+    }
+
+    fun saveCustomList(prefs: Prefs) {
+        val arr = org.json.JSONArray()
+        for (b in all) if (b.custom) arr.put(JSONObject().apply {
+            put("id", b.id); put("name", b.name); put("category", b.category); put("params", b.toJson())
+        })
+        prefs.customBrushes = arr.toString()
     }
 
     fun save(prefs: Prefs, b: Brush) = prefs.setBrushOverride(b.id, b.toJson().toString())
@@ -175,12 +227,13 @@ class StrokeEngine(
     private val solid = color or 0xFF000000.toInt()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val grainShader: BitmapShader? =
-        if (brush.grain > 0.01f && mode != ToolKind.SMUDGE)
-            BitmapShader(
-                Paper.grainBitmap(doc.paperType, if (mode == ToolKind.ERASE) Color.BLACK else solid, brush.grain),
-                Shader.TileMode.REPEAT, Shader.TileMode.REPEAT
-            )
-        else null
+        if (brush.grain > 0.01f && mode != ToolKind.SMUDGE) {
+            val c = if (mode == ToolKind.ERASE) Color.BLACK else solid
+            val g = brush.grainImg?.let { PatternGrain.colored(it, c, brush.grain) } ?: Paper.grainBitmap(doc.paperType, c, brush.grain)
+            BitmapShader(g, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        } else null
+    private val tipBmp: Bitmap? = if (mode != ToolKind.SMUDGE) brush.tip?.let { TipCache.get(it) } else null
+    private var dirDeg = 0f
     private val eraseMode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     private val atopMode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
     private val addMode = PorterDuffXfermode(PorterDuff.Mode.ADD)
@@ -255,6 +308,7 @@ class StrokeEngine(
     private fun segment(ax: Float, ay: Float, ap: Float, at: Float, bx: Float, by: Float, bp: Float, bt: Float, o: Float) {
         val d = hypot(bx - ax, by - ay)
         if (d < 1e-4f) return
+        dirDeg = Math.toDegrees(kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble())).toFloat()
         var pos = 0f
         while (true) {
             val p0 = ap + (bp - ap) * (pos / d)
@@ -318,7 +372,52 @@ class StrokeEngine(
         return RadialGradient(cx, cy, max(r, 0.5f), intArrayOf(c, c, c and 0x00FFFFFF), floatArrayOf(0f, h, 1f), Shader.TileMode.CLAMP)
     }
 
+    private fun stampTip(tip: Bitmap, cx: Float, cy: Float, r: Float, a: Int) {
+        val tw = tip.width.toFloat(); val th = tip.height.toFloat()
+        val s = 2f * r / max(tw, th)
+        val rot = when (brush.tipRotation) { 1 -> dirDeg; 2 -> rnd.nextFloat() * 360f; else -> 0f }
+        val m = Matrix()
+        m.setTranslate(-tw / 2f, -th / 2f); m.postScale(s, s); m.postRotate(rot); m.postTranslate(cx, cy)
+        val ts = BitmapShader(tip, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        ts.setLocalMatrix(m)
+        val gs = grainShader
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.isFilterBitmap = true
+        if (gs != null) paint.shader = ComposeShader(gs, ts, PorterDuff.Mode.DST_IN)
+        else { paint.shader = ts; paint.colorFilter = android.graphics.PorterDuffColorFilter(solid, PorterDuff.Mode.SRC_IN) }
+        paint.alpha = a
+        paint.xfermode = when {
+            mode == ToolKind.ERASE -> eraseMode
+            layer.alphaLock -> atopMode
+            else -> null
+        }
+        val ext = r * 1.45f + 2f
+        val tx0 = floor((cx - ext) / TILE).toInt().coerceAtLeast(0)
+        val tx1 = floor((cx + ext) / TILE).toInt().coerceAtMost(doc.cols - 1)
+        val ty0 = floor((cy - ext) / TILE).toInt().coerceAtLeast(0)
+        val ty1 = floor((cy + ext) / TILE).toInt().coerceAtMost(doc.rows - 1)
+        for (ty in ty0..ty1) for (tx in tx0..tx1) {
+            val idx = ty * doc.cols + tx
+            val existing = layer.tiles[idx]
+            val tile: Tile
+            if (existing == null) {
+                if (mode == ToolKind.ERASE || layer.alphaLock) continue
+                edit.record(idx); tile = Tile.blank(); layer.tiles[idx] = tile
+            } else { edit.record(idx); tile = existing }
+            layer.dirty.add(idx)
+            touched = true
+            val c = tile.canvas
+            c.save()
+            c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+            c.drawRect(cx - ext, cy - ext, cx + ext, cy + ext, paint)
+            c.restore()
+        }
+        layer.thumbDirty = true
+    }
+
     private fun stamp(cx: Float, cy: Float, r: Float, a: Int, round: Float, angle: Float) {
+        tipBmp?.let { stampTip(it, cx, cy, r, a); return }
         val ext = r + 2f
         val tx0 = floor((cx - ext) / TILE).toInt().coerceAtLeast(0)
         val tx1 = floor((cx + ext) / TILE).toInt().coerceAtMost(doc.cols - 1)
@@ -470,5 +569,46 @@ object BrushPreview {
             c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), null)
         }
         return out
+    }
+}
+
+
+/** Imported brush tips (black with alpha), kept in memory once loaded. */
+object TipCache {
+    private val map = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 24
+    }
+    @Synchronized fun get(path: String): Bitmap? = map[path] ?: try {
+        android.graphics.BitmapFactory.decodeFile(path)?.also { map[path] = it }
+    } catch (e: Throwable) { null }
+}
+
+/** Imported grain / pattern textures turned into a coloured, alpha-shaped tile. */
+object PatternGrain {
+    private val heights = HashMap<String, Pair<IntArray, IntArray>>() // path -> (size, values)
+    private val cache = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 10
+    }
+
+    @Synchronized fun colored(path: String, color: Int, amount: Float): Bitmap? {
+        val q = (amount * 20f).roundToInt().coerceIn(0, 20)
+        val key = "$path:$color:$q"
+        cache[key]?.let { return it }
+        val hv = heights.getOrPut(path) {
+            val b = android.graphics.BitmapFactory.decodeFile(path) ?: return null
+            val px = IntArray(b.width * b.height)
+            b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+            Pair(intArrayOf(b.width, b.height), IntArray(px.size) { (px[it] shr 16) and 255 })
+        }
+        val w = hv.first[0]; val h = hv.first[1]
+        val g = q / 20f
+        val rgb = color and 0x00FFFFFF
+        val out = IntArray(w * h) { i ->
+            val a = (1f - g + g * (hv.second[i] / 255f)).coerceIn(0f, 1f)
+            ((a * 255f).toInt() shl 24) or rgb
+        }
+        val bmp = Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+        cache[key] = bmp
+        return bmp
     }
 }

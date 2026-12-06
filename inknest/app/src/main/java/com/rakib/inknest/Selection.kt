@@ -198,7 +198,7 @@ object SelectionOps {
     }
 }
 
-enum class ShapeType { LINE, RECT, ROUND_RECT, ELLIPSE, TRIANGLE, RIGHT_TRIANGLE, DIAMOND, PENTAGON, HEXAGON, STAR, ARROW, HEART }
+enum class ShapeType { LINE, RECT, ROUND_RECT, ELLIPSE, TRIANGLE, RIGHT_TRIANGLE, DIAMOND, PENTAGON, HEXAGON, STAR, ARROW, HEART, CUSTOM }
 
 /** Ready-made shapes as point lists (canvas pixels), drawn with the current brush. */
 object ShapeGen {
@@ -216,6 +216,7 @@ object ShapeGen {
         }
         return when (t) {
             ShapeType.LINE -> floatArrayOf(x0, y0, x1, y1)
+            ShapeType.CUSTOM -> poly(l, tp, r, tp, r, b, l, b)
             ShapeType.RECT -> poly(l, tp, r, tp, r, b, l, b)
             ShapeType.ROUND_RECT -> {
                 val rad = min(rx, ry) * 0.35f

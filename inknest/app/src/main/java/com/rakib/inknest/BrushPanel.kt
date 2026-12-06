@@ -1,5 +1,6 @@
 package com.rakib.inknest
 
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -27,17 +28,19 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
             a.flash(a.getString(R.string.brush_reset_done))
         }
         reset.tooltipText = a.getString(R.string.reset_brush)
+        val imp = IconButton(a, Icon.IMPORT).onClick { a.importBrushMenu() }
+        imp.tooltipText = a.getString(R.string.import_brushes)
         val title = when (kind) {
             ToolKind.SMUDGE -> R.string.blend_studio
             ToolKind.ERASE -> R.string.eraser_studio
             else -> R.string.brush_studio
         }
-        view = a.panelCard(a.getString(title), a.panelMaxHeight(), listOf(reset), { a.closePanel() }, body)
+        view = a.panelCard(a.getString(title), a.panelMaxHeight(), listOf(imp, reset), { a.closePanel() }, body)
         rebuild()
     }
 
     private fun categories(): List<String> {
-        val paint = listOf("sketch", "shading", "charcoal", "ink", "paint", "airbrush")
+        val paint = listOf("sketch", "shading", "charcoal", "ink", "paint", "airbrush", "pattern", "custom")
         return when (kind) {
             ToolKind.SMUDGE -> listOf("blend") + paint
             ToolKind.ERASE -> listOf("erase") + paint
@@ -45,13 +48,13 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         }
     }
 
-    private fun catName(c: String): String = a.getString(
-        when (c) {
-            "sketch" -> R.string.cat_sketch; "shading" -> R.string.cat_shading; "charcoal" -> R.string.cat_charcoal
-            "ink" -> R.string.cat_ink; "paint" -> R.string.cat_paint; "airbrush" -> R.string.cat_airbrush
-            "blend" -> R.string.cat_blend; else -> R.string.cat_erase
-        }
-    )
+    private fun catName(c: String): String = a.getString(BrushLibrary.categoryName(c))
+
+    private fun catIcon(c: String): Icon = when (c) {
+        "sketch" -> Icon.SKETCH; "shading" -> Icon.SHADING; "charcoal" -> Icon.CHARCOAL; "ink" -> Icon.INK
+        "paint" -> Icon.PAINT; "airbrush" -> Icon.AIRBRUSH; "pattern" -> Icon.PATTERN; "custom" -> Icon.CUSTOM
+        "blend" -> Icon.BLEND; else -> Icon.ERASER
+    }
 
     fun rebuild() {
         body.removeAllViews()
@@ -64,42 +67,67 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
 
     private fun buildList() {
         val cur = a.brushFor(kind)
-        val tabs = a.hbox()
+        val row = a.hbox()
+        row.gravity = Gravity.TOP
+        // Categories down the side: picture + name (like the Samsung pen app)
+        val side = a.vbox()
         for (c in categories()) {
-            tabs.addView(a.chip(catName(c), c == category) { category = c; rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+            val sel = c == category
+            val t = a.vbox()
+            t.gravity = Gravity.CENTER
+            t.setPadding(a.dp(4), a.dp(8), a.dp(4), a.dp(7))
+            t.background = if (sel) rounded(C.ACCENT_DIM, a.dp(14).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(14).toFloat())
+            val ic = IconDrawable(catIcon(c), if (sel) C.ACCENT else C.TEXT).apply { filled = sel }
+            t.addView(ImageView(a).apply { setImageDrawable(ic) }, llp(a.dp(26), a.dp(26)))
+            t.addView(a.label(catName(c), 11f, if (sel) C.ACCENT else C.TEXT, sel).apply { gravity = Gravity.CENTER; maxLines = 1 }, llp(MATCH, WRAP).apply { topMargin = a.dp(3) })
+            t.setOnClickListener { category = c; rebuild() }
+            side.addView(t, llp(MATCH, a.dp(64)).apply { bottomMargin = a.dp(6) })
         }
-        val hs = android.widget.HorizontalScrollView(a)
-        hs.isHorizontalScrollBarEnabled = false
-        hs.addView(tabs)
-        body.addView(hs, llp(MATCH, WRAP))
-        body.addView(a.label(a.getString(R.string.brush_list_hint), 11f, C.TEXT2).apply { setPadding(a.dp(2), a.dp(8), 0, a.dp(4)) })
+        row.addView(side, llp(a.dp(78), WRAP))
 
-        val pw = a.dp(300); val ph = a.dp(36)
-        for (b in BrushLibrary.inCategory(category)) {
+        val list = a.vbox()
+        val pw = a.dp(240); val ph = a.dp(34)
+        val brushes = BrushLibrary.inCategory(category)
+        if (brushes.isEmpty()) {
+            list.addView(a.label(a.getString(if (category == "pattern") R.string.no_patterns_yet else R.string.no_custom_yet), 12f, C.TEXT2).apply { setPadding(a.dp(4), a.dp(8), 0, a.dp(8)) })
+            list.addView(a.actionButton(a.getString(R.string.import_brushes), primary = true) { a.importBrushMenu() }, llp(MATCH, WRAP))
+        }
+        for (b in brushes) {
             val sel = b.id == cur.id
             val item = a.hbox()
-            item.setPadding(a.dp(12), a.dp(8), a.dp(8), a.dp(8))
+            item.setPadding(a.dp(10), a.dp(7), a.dp(6), a.dp(7))
             item.background = if (sel) rounded(C.ACCENT_DIM, a.dp(16).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(16).toFloat())
             val texts = a.vbox()
-            texts.addView(a.label(b.name, 13f, if (sel) C.ACCENT else C.TEXT, true))
+            val nameRow = a.hbox()
+            nameRow.addView(a.label(b.name, 13f, if (sel) C.ACCENT else C.TEXT, true).apply { maxLines = 1 }, llp(0, WRAP, 1f))
+            if (b.custom) nameRow.addView(a.label(a.getString(R.string.imported_tag), 9f, C.ACCENT, true).apply {
+                background = rounded(C.ACCENT_DIM, a.dp(8).toFloat()); setPadding(a.dp(5), a.dp(1), a.dp(5), a.dp(1))
+            })
+            texts.addView(nameRow, llp(MATCH, WRAP))
             val iv = ImageView(a)
             iv.scaleType = ImageView.ScaleType.FIT_START
             iv.setImageBitmap(BrushPreview.get(b, pw, ph))
             texts.addView(iv, llp(MATCH, ph))
             item.addView(texts, llp(0, WRAP, 1f))
             if (sel) {
-                val gear = IconButton(a, Icon.TUNE, null, 20).onClick { settingsOpen = true; rebuild() }
+                val gear = IconButton(a, Icon.TUNE, null, 18).onClick { settingsOpen = true; rebuild() }
                 gear.background = rounded(C.ACCENT, a.dp(100).toFloat())
                 (gear.getChildAt(0) as ImageView).setImageDrawable(IconDrawable(Icon.TUNE, 0xFFFFFFFF.toInt()))
-                item.addView(gear, llp(a.dp(38), a.dp(38)))
+                item.addView(gear, llp(a.dp(34), a.dp(34)))
             }
             item.setOnClickListener {
                 if (sel) { settingsOpen = true; rebuild() }
                 else { a.prefs.setToolBrush(kind, b.id); a.onBrushChanged(); rebuild() }
             }
-            body.addView(item, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+            item.setOnLongClickListener { a.brushMenu(b) { rebuild() }; true }
+            list.addView(item, llp(MATCH, WRAP).apply { bottomMargin = a.dp(6) })
         }
+        list.addView(a.label(a.getString(R.string.brush_list_hint), 11f, C.TEXT2).apply { setPadding(a.dp(2), a.dp(2), 0, 0) })
+        row.addView(list, llp(0, WRAP, 1f).apply { leftMargin = a.dp(8) })
+        body.addView(row, llp(MATCH, WRAP))
     }
+
+    fun showCategory(c: String) { category = c; settingsOpen = false; rebuild() }
 
     // ------------------------------------------------------------ settings page
 
@@ -145,6 +173,14 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
             body.addView(a.sliderRow(a.getString(R.string.flow), 100, (b.flow * 100).roundToInt(), ::pct, onStop = { save() }) { b.flow = (it / 100f).coerceAtLeast(0.01f) })
         }
         body.addView(a.sliderRow(a.getString(R.string.spacing), 100, (b.spacing * 100).roundToInt(), ::pct, onStop = { save() }) { b.spacing = (it / 100f).coerceAtLeast(0.02f) })
+        if (b.tip != null) {
+            body.addView(a.label(a.getString(R.string.tip_rotation), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
+            val rr = a.hbox()
+            listOf(R.string.rot_fixed, R.string.rot_follow, R.string.rot_random).forEachIndexed { k, res ->
+                rr.addView(a.chip(a.getString(res), b.tipRotation == k) { b.tipRotation = k; save(); rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+            }
+            body.addView(rr)
+        }
         body.addView(a.sliderRow(a.getString(R.string.scatter), 100, (b.scatter * 100).roundToInt(), ::pct, onStop = { save() }) { b.scatter = it / 100f })
 
         body.addView(a.sectionTitle(a.getString(R.string.pen_settings)))

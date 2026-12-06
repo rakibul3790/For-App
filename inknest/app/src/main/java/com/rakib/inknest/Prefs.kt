@@ -89,6 +89,33 @@ class Prefs(ctx: Context) {
     var gridColor: Int
         get() = sp.getInt("grid_color", C.ACCENT)
         set(v) { sp.edit().putInt("grid_color", v).apply() }
+    var customBrushes: String
+        get() = str("custom_brushes", "[]")
+        set(v) = put("custom_brushes", v)
+    var verticalMode: Boolean
+        get() = sp.getBoolean("vertical_mode", false)
+        set(v) = putB("vertical_mode", v)
+    var shapeUniform: Boolean
+        get() = sp.getBoolean("shape_uniform", true)
+        set(v) = putB("shape_uniform", v)
+    var customShapePath: String
+        get() = str("custom_shape_path", "")
+        set(v) = put("custom_shape_path", v)
+    var pointerStyle: String
+        get() = str("pointer_style", "outline")
+        set(v) = put("pointer_style", v)
+    var pointerToolIcon: Boolean
+        get() = sp.getBoolean("pointer_tool_icon", true)
+        set(v) = putB("pointer_tool_icon", v)
+    var soundEnabled: Boolean
+        get() = sp.getBoolean("sound_enabled", true)
+        set(v) = putB("sound_enabled", v)
+    var soundVolume: Float
+        get() = sp.getFloat("sound_volume", 0.5f)
+        set(v) { sp.edit().putFloat("sound_volume", v).apply() }
+    var customSound: String
+        get() = str("custom_sound", "")
+        set(v) = put("custom_sound", v)
     var sidebarHidden: Boolean
         get() = sp.getBoolean("sidebar_hidden", false)
         set(v) = putB("sidebar_hidden", v)

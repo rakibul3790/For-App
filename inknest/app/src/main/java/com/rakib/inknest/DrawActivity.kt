@@ -36,6 +36,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         const val REQ_REF = 11
         const val REQ_LAYER_IMG = 12
         const val REQ_EXPORT_PROJECT = 13
+        const val REQ_BRUSH_FILE = 14
+        const val REQ_BRUSH_IMAGE = 15
+        const val REQ_PATTERN = 16
+        const val REQ_BRUSH_EXPORT = 17
+        const val REQ_PSD = 18
+        const val REQ_PALETTE = 19
     }
 
     private var doc: Document? = null
@@ -59,6 +65,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var refBtn: IconButton
     private lateinit var customBar: LinearLayout
     private lateinit var selBar: View
+    private var miniSide: View? = null
+    private lateinit var sound: StrokeSound
     private var lastTapTool: CanvasView.Tool? = null
     private var lastTapTime = 0L
     private lateinit var colorDot: ColorDot
@@ -128,7 +136,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onPause() {
         super.onPause()
         if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
+        if (::sound.isInitialized) sound.stop()
         saveNow()
+    }
+
+    override fun onDestroy() {
+        if (::sound.isInitialized) try { sound.release() } catch (_: Throwable) { }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -138,10 +152,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (doc != null) {
-            closePanel()
-            (panelHost.layoutParams as FrameLayout.LayoutParams).width = panelWidth()
-            panelHost.requestLayout()
+        if (doc != null && ::ui.isInitialized) {
+            try { ui.post { buildChrome() } } catch (e: Throwable) { reportError("Rotating the screen", e) }
         }
     }
 
@@ -173,33 +185,63 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             v.setPadding(i.left, i.top, i.right, i.bottom)
             ins
         }
+        sound = StrokeSound(this)
+        buildChrome()
+        selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
+    }
+
+    /** Builds (or rebuilds) all the bars. Called again when the layout mode or screen size changes. */
+    private fun buildChrome() {
+        val vertical = prefs.verticalMode
+        requestedOrientation = if (vertical) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        closePanel()
+        ui.removeAllViews()
+        tools.clear()
+        val keepTool = if (::canvas.isInitialized) canvas.tool else CanvasView.Tool.BRUSH
 
         topBar = buildTopBar()
         ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
 
         val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
-        sideBar = buildSideBar()
-        ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
-        sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
-        sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
-        sideTab.elevation = dp(5).toFloat()
-        sideTab.setPadding(0, 0, 0, 0)
-        sideTab.tooltipText = getString(R.string.show_side_bar)
-        ui.addView(sideTab, flp(dp(26), dp(64), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        if (vertical) {
+            // Vertical mode: size / opacity go to a strip on top, only colour (and S Pen) stay on the side
+            sideBar = buildTopStrip()
+            ui.addView(sideBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(70); leftMargin = dp(10); rightMargin = dp(10) })
+            miniSide = buildMiniSide()
+            ui.addView(miniSide, flp(dp(56), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
+            sideTab = IconButton(this, Icon.ARROW_DOWN, null, 20).onClick { setSidebarHidden(false) }
+            sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+            sideTab.elevation = dp(5).toFloat()
+            sideTab.setPadding(0, 0, 0, 0)
+            sideTab.tooltipText = getString(R.string.show_side_bar)
+            ui.addView(sideTab, flp(dp(64), dp(26), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(70) })
+        } else {
+            miniSide = null
+            sideBar = buildSideBar()
+            ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
+            sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
+            sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+            sideTab.elevation = dp(5).toFloat()
+            sideTab.setPadding(0, 0, 0, 0)
+            sideTab.tooltipText = getString(R.string.show_side_bar)
+            ui.addView(sideTab, flp(dp(26), dp(64), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        }
 
         bottomBar = buildBottomBar()
-        ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(2); leftMargin = dp(6); rightMargin = dp(6) })
+        ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
 
         panelHost = FrameLayout(this)
         panelHost.visibility = View.GONE
         val pg = Gravity.BOTTOM or (if (prefs.leftHanded) Gravity.START else Gravity.END)
         ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(80); rightMargin = dp(10); leftMargin = dp(10) })
 
+        val below = dp(if (vertical) 134 else 76)
         flashText = label("", 13f, 0xFFFFFFFF.toInt(), true).apply {
             background = rounded(0xEE2A2824.toInt(), dp(16).toFloat())
             setPadding(dp(14), dp(7), dp(14), dp(7)); alpha = 0f
         }
-        ui.addView(flashText, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(80) })
+        ui.addView(flashText, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = below + dp(4) })
 
         customBar = hbox().apply {
             background = rounded(C.ACCENT, dp(20).toFloat())
@@ -211,13 +253,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 setPadding(dp(12), dp(5), dp(12), dp(5))
                 setOnClickListener { setCustomGridEdit(false) }
             }, llp(WRAP, WRAP).apply { leftMargin = dp(10) })
-            visibility = View.GONE
+            visibility = if (canvas.customGridEdit) View.VISIBLE else View.GONE
         }
-        ui.addView(customBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(74) })
+        ui.addView(customBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = below })
 
         selBar = buildSelectionBar()
-        selBar.visibility = View.GONE
-        ui.addView(selBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(76); leftMargin = dp(10); rightMargin = dp(10) })
+        selBar.visibility = if (canvas.floating != null) View.VISIBLE else View.GONE
+        ui.addView(selBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = below; leftMargin = dp(10); rightMargin = dp(10) })
 
         restoreBtn = IconButton(this, Icon.FULLSCREEN).onClick { setUiHidden(false) }
         restoreBtn.background = rounded(C.PANEL, dp(22).toFloat(), C.STROKE, 1)
@@ -225,11 +267,68 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         restoreBtn.visibility = View.GONE
         ui.addView(restoreBtn, flp(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
 
+        reference?.let { ui.addView(it.card) }
+
         applyCanvasSettings()
-        selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
+        canvas.tool = keepTool
+        for ((k, b) in tools) b.isOn = k == keepTool
+        syncSliders()
         updateUndoButtons()
         updateSidebar()
         onViewChanged()
+    }
+
+    private fun buildTopStrip(): View {
+        val bar = hbox()
+        bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
+        bar.elevation = dp(6).toFloat()
+        bar.setPadding(dp(10), dp(2), dp(4), dp(2))
+        sizeText = label("", 11f, C.TEXT, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(C.SURFACE2, dp(10).toFloat())
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            minWidth = dp(34)
+        }
+        bar.addView(sizeText, llp(WRAP, WRAP))
+        sizeSlider = VSlider(this)
+        sizeSlider.kind = VSlider.Kind.SIZE
+        sizeSlider.horizontal = true
+        bar.addView(sizeSlider, llp(0, dp(44), 1f))
+        bar.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(40), dp(40)))
+        opacityLabel = label(getString(R.string.opacity_short), 10f, C.TEXT2).apply { visibility = View.GONE }
+        opacitySlider = VSlider(this)
+        opacitySlider.kind = VSlider.Kind.OPACITY
+        opacitySlider.horizontal = true
+        opacitySlider.tint = color
+        bar.addView(opacitySlider, llp(0, dp(44), 1f))
+        bar.addView(IconButton(this, Icon.ARROW_UP, null, 20).onClick { setSidebarHidden(true) }
+            .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(40)))
+        wireSliders()
+        return bar
+    }
+
+    private fun buildMiniSide(): View {
+        val v = vbox()
+        v.gravity = Gravity.CENTER_HORIZONTAL
+        v.background = rounded(C.PANEL, dp(28).toFloat(), C.STROKE, 1)
+        v.elevation = dp(6).toFloat()
+        v.setPadding(dp(4), dp(8), dp(4), dp(8))
+        spenBtn = IconButton(this, Icon.PEN, getString(R.string.spen_short), 20).onClick {
+            prefs.spenOnly = !prefs.spenOnly
+            applyCanvasSettings()
+            flash(getString(if (prefs.spenOnly) R.string.spen_only_on else R.string.spen_only_off))
+        }
+        spenBtn.isOn = prefs.spenOnly
+        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.GONE
+        v.addView(spenBtn, llp(dp(48), WRAP))
+        spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
+        v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(4); bottomMargin = dp(6) })
+        colorDot = ColorDot(this)
+        colorDot.color = color
+        colorDot.contentDescription = getString(R.string.color_studio)
+        colorDot.setOnClickListener { togglePanel("color") }
+        v.addView(colorDot, llp(dp(40), dp(40)))
+        return v
     }
 
     private fun panelWidth(): Int {
@@ -256,6 +355,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.shapeType = try { ShapeType.valueOf(prefs.shapeType) } catch (e: Exception) { ShapeType.RECT }
         canvas.shapeFill = prefs.shapeFill
         canvas.shapeOutline = prefs.shapeOutline
+        canvas.shapeUniform = prefs.shapeUniform
+        if (canvas.shapeType == ShapeType.CUSTOM && canvas.customShape == null) {
+            val bm = prefs.customShapePath.takeIf { it.isNotEmpty() }?.let { try { android.graphics.BitmapFactory.decodeFile(it) } catch (_: Throwable) { null } }
+            if (bm != null) canvas.customShape = bm else { canvas.shapeType = ShapeType.RECT; prefs.shapeType = ShapeType.RECT.name }
+        }
+        canvas.pointerStyle = prefs.pointerStyle
+        canvas.pointerToolIcon = prefs.pointerToolIcon
+        if (::sound.isInitialized) {
+            sound.enabled = prefs.soundEnabled
+            sound.volume = prefs.soundVolume
+            sound.setCustom(prefs.customSound.takeIf { it.isNotEmpty() })
+        }
         if (::spenBtn.isInitialized) spenBtn.isOn = prefs.spenOnly
     }
 
@@ -344,6 +455,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         v.addView(IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_RIGHT else Icon.CHEVRON_LEFT, null, 18).onClick { setSidebarHidden(true) }
             .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(30)).apply { topMargin = dp(4) })
 
+        wireSliders()
+        return v
+    }
+
+    private fun wireSliders() {
         sizeSlider.onChange = onChange@{ p ->
             if (canvas.tool == CanvasView.Tool.LIQUIFY) {
                 canvas.liquifySize = sliderToSize(p, 400f).coerceAtLeast(4f)
@@ -376,21 +492,23 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             BrushLibrary.save(prefs, currentBrush())
             brushPanel?.syncFromBrush()
         }
-        return v
     }
 
+    /** Bottom tool bar: always one rounded pill. Tools (and Reference) scroll inside it; Grid stays fixed at the end. */
     private fun buildBottomBar(): View {
-        val bar = hbox()
-        bar.background = rounded(C.PANEL, dp(30).toFloat(), C.STROKE, 1)
-        bar.elevation = dp(6).toFloat()
-        bar.setPadding(dp(7), dp(6), dp(7), dp(6))
+        val pill = hbox()
+        pill.background = rounded(C.PANEL, dp(30).toFloat(), C.STROKE, 1)
+        pill.elevation = dp(6).toFloat()
+        pill.clipToOutline = true
+        pill.setPadding(dp(7), dp(6), dp(7), dp(6))
+        val row = hbox()
         fun tool(t: CanvasView.Tool, icon: Icon, label: Int) {
             val b = IconButton(this, icon, null, 23)
             b.contentDescription = getString(label)
             b.tooltipText = getString(label)
             b.onClick { toolTapped(t) }
             tools[t] = b
-            bar.addView(b, llp(dp(44), dp(44)))
+            row.addView(b, llp(dp(44), dp(44)))
         }
         tool(CanvasView.Tool.BRUSH, Icon.BRUSH, R.string.tool_brush)
         tool(CanvasView.Tool.SMUDGE, Icon.SMUDGE, R.string.tool_smudge)
@@ -399,22 +517,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tool(CanvasView.Tool.SELECT, Icon.SELECT, R.string.tool_select)
         tool(CanvasView.Tool.SHAPE, Icon.SHAPE, R.string.tool_shapes)
         tool(CanvasView.Tool.LIQUIFY, Icon.LIQUIFY, R.string.tool_liquify)
-        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(26)).apply { leftMargin = dp(5); rightMargin = dp(5) })
         refBtn = IconButton(this, Icon.IMAGE, null, 23).onClick { toggleReference() }
         refBtn.contentDescription = getString(R.string.reference); refBtn.tooltipText = getString(R.string.reference)
-        bar.addView(refBtn, llp(dp(44), dp(44)))
-        gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
-        gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
-        bar.addView(gridBtn, llp(dp(44), dp(44)))
-        updateGridButton()
+        row.addView(refBtn, llp(dp(44), dp(44)))
+
         val sc = android.widget.HorizontalScrollView(this)
         sc.isHorizontalScrollBarEnabled = false
+        sc.overScrollMode = View.OVER_SCROLL_NEVER
         sc.isFillViewport = false
-        sc.addView(bar)
-        sc.clipToPadding = false
-        sc.setPadding(dp(4), dp(8), dp(4), dp(8))
-        sc.clipChildren = false
-        return sc
+        sc.addView(row)
+        val contentW = dp(44) * 8
+        val avail = resources.displayMetrics.widthPixels - dp(16) - dp(14) - dp(44 + 11)
+        pill.addView(sc, llp(min(contentW, max(dp(132), avail)), dp(44)))
+
+        pill.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(26)).apply { leftMargin = dp(5); rightMargin = dp(5) })
+        gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
+        gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
+        pill.addView(gridBtn, llp(dp(44), dp(44)))
+        updateGridButton()
+        return pill
     }
 
     private fun buildSelectionBar(): View {
@@ -433,6 +554,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             if (d != null && d.layers.size >= d.maxLayers()) toast(getString(R.string.layer_limit, d.maxLayers()))
             else canvas.selectionToNewLayer(d?.nextLayerName(getString(R.string.layer)) ?: getString(R.string.layer))
         }
+        b(Icon.SAVE_SHAPE, R.string.save_as_shape) { saveSelectionAsShape() }
         b(Icon.TRASH, R.string.delete) { canvas.deleteSelection() }
         val done = topIcon(Icon.CHECK, R.string.done) { canvas.commitSelection() }
         done.background = rounded(C.ACCENT, dp(100).toFloat())
@@ -476,19 +598,22 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun updateSidebar() {
         if (!::sideBar.isInitialized) return
         val panel = openPanel.isNotEmpty()
+        val vertical = prefs.verticalMode
         val show = !uiHidden && !panel && !prefs.sidebarHidden
         val tab = !uiHidden && !panel && prefs.sidebarHidden
-        val off = (if (prefs.leftHanded) 1 else -1) * dp(80).toFloat()
+        val offX = if (vertical) 0f else (if (prefs.leftHanded) 1 else -1) * dp(80).toFloat()
+        val offY = if (vertical) -dp(60).toFloat() else 0f
         if (show && sideBar.visibility != View.VISIBLE) {
             sideBar.visibility = View.VISIBLE
-            sideBar.translationX = off; sideBar.alpha = 0f
-            sideBar.animate().translationX(0f).alpha(1f).setDuration(180).start()
+            sideBar.translationX = offX; sideBar.translationY = offY; sideBar.alpha = 0f
+            sideBar.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(180).start()
         } else if (!show && sideBar.visibility == View.VISIBLE) {
-            sideBar.animate().translationX(off).alpha(0f).setDuration(160).withEndAction {
+            sideBar.animate().translationX(offX).translationY(offY).alpha(0f).setDuration(160).withEndAction {
                 if (!(!uiHidden && openPanel.isEmpty() && !prefs.sidebarHidden)) sideBar.visibility = View.GONE
             }.start()
         }
         sideTab.visibility = if (tab) View.VISIBLE else View.GONE
+        miniSide?.visibility = if (!uiHidden && !panel) View.VISIBLE else View.GONE
     }
 
     private fun setSidebarHidden(h: Boolean) {
@@ -600,6 +725,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     fun showPanel(n: String, brushSettings: Boolean = false) {
         val d = doc ?: return
         if (n in listOf("layers", "more", "export") && canvas.floating != null) canvas.commitSelection()
+        if (n != "adjust") clearAdjustPreview()
         panelHost.removeAllViews()
         colorPanel = null; layersPanel = null; brushPanel = null
         if (n == "brush") BrushPanel.settingsOpen = brushSettings || (openPanel == "brush" && BrushPanel.settingsOpen)
@@ -615,6 +741,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             "view" -> viewPanel()
             "export" -> exportPanel()
             "more" -> morePanel(d)
+            "adjust" -> adjustPanel(d)
             else -> return
         }
         panelHost.addView(v, FrameLayout.LayoutParams(MATCH, WRAP))
@@ -625,6 +752,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     fun closePanel() {
         if (!::panelHost.isInitialized) return
+        clearAdjustPreview()
         panelHost.removeAllViews()
         panelHost.visibility = View.GONE
         openPanel = ""
@@ -693,6 +821,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun shapesPanel(): View {
         val c = vbox()
+        // At the very top: grow evenly from every side (regular) or follow the drag freely
+        c.addView(switchRow(getString(R.string.shape_uniform), canvas.shapeUniform) {
+            canvas.shapeUniform = it; prefs.shapeUniform = it
+        })
+        c.addView(label(getString(R.string.shape_uniform_hint), 11f, C.TEXT2).apply { setPadding(0, 0, 0, dp(6)) })
         c.addView(label(getString(R.string.shapes_hint), 12f, C.TEXT2))
         val shapes = listOf(
             Triple(ShapeType.LINE, Icon.LINE, R.string.shape_line), Triple(ShapeType.RECT, Icon.RECT, R.string.shape_rect),
@@ -705,6 +838,48 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(buttonGridTall(4, shapes.map { (t, ic, res) ->
             tile(ic, getString(res), canvas.shapeType == t) { canvas.shapeType = t; prefs.shapeType = t.name; showPanel("shapes") }
         }))
+        // My shapes: saved from a selection
+        c.addView(sectionTitle(getString(R.string.my_shapes)))
+        val files = (shapesDir().listFiles { f -> f.name.endsWith(".png") } ?: emptyArray()).sortedByDescending { it.lastModified() }
+        if (files.isEmpty()) {
+            c.addView(label(getString(R.string.my_shapes_empty), 11f, C.TEXT2))
+        } else {
+            val tiles = files.take(24).map { f ->
+                val sel = canvas.shapeType == ShapeType.CUSTOM && prefs.customShapePath == f.path
+                val v = FrameLayout(this)
+                v.background = if (sel) rounded(C.ACCENT_DIM, dp(16).toFloat(), C.ACCENT, dp(1.5f)) else rounded(C.SURFACE, dp(16).toFloat(), C.STROKE, 1)
+                v.setPadding(dp(8), dp(8), dp(8), dp(8))
+                val iv = android.widget.ImageView(this)
+                iv.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                worker.execute {
+                    val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                    val bm = try { android.graphics.BitmapFactory.decodeFile(f.path, o) } catch (_: Throwable) { null }
+                    runOnUiThread { if (bm != null) iv.setImageBitmap(bm) }
+                }
+                v.addView(iv, FrameLayout.LayoutParams(MATCH, MATCH))
+                v.setOnClickListener {
+                    val bm = android.graphics.BitmapFactory.decodeFile(f.path)
+                    if (bm == null) { toast(getString(R.string.err_image)); return@setOnClickListener }
+                    canvas.customShape?.let { old -> if (old !== bm) old.recycle() }
+                    canvas.customShape = bm
+                    canvas.shapeType = ShapeType.CUSTOM
+                    prefs.shapeType = ShapeType.CUSTOM.name
+                    prefs.customShapePath = f.path
+                    showPanel("shapes")
+                }
+                v.setOnLongClickListener {
+                    confirm(getString(R.string.delete_shape), getString(R.string.delete_shape_q), getString(R.string.delete)) {
+                        f.delete()
+                        if (prefs.customShapePath == f.path) { prefs.customShapePath = ""; canvas.shapeType = ShapeType.RECT; prefs.shapeType = ShapeType.RECT.name }
+                        showPanel("shapes")
+                    }
+                    true
+                }
+                v as View
+            }
+            c.addView(buttonGridTall(4, tiles))
+        }
+        c.addView(label(getString(R.string.my_shapes_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
         c.addView(sectionTitle(getString(R.string.shape_style)))
         c.addView(switchRow(getString(R.string.shape_outline), canvas.shapeOutline) { canvas.shapeOutline = it; prefs.shapeOutline = it })
         c.addView(switchRow(getString(R.string.shape_fill), canvas.shapeFill) { canvas.shapeFill = it; prefs.shapeFill = it })
@@ -840,6 +1015,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun viewPanel(): View {
         val c = vbox()
+        c.addView(switchRow(getString(R.string.vertical_mode), prefs.verticalMode) { on ->
+            prefs.verticalMode = on
+            prefs.sidebarHidden = false
+            closePanel()
+            buildChrome()
+        })
+        c.addView(label(getString(R.string.vertical_mode_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.flip_canvas), canvas.flipped) { canvas.flip() })
         c.addView(label(getString(R.string.flip_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.grayscale_check), canvas.grayscale) { canvas.setGray(it) })
@@ -863,6 +1045,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             actionButton(getString(R.string.jpg)) { exportImage(jpg = true, paper = true) }
         )))
         c.addView(label(getString(R.string.export_image_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+        c.addView(sectionTitle(getString(R.string.export_psd)))
+        c.addView(actionButton(getString(R.string.export_psd_btn)) {
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/vnd.adobe.photoshop").putExtra(Intent.EXTRA_TITLE, ImageUtil.safeName(name) + ".psd")
+            startActivityForResult(i, REQ_PSD)
+        }, llp(MATCH, dp(46)))
+        c.addView(label(getString(R.string.export_psd_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
         c.addView(sectionTitle(getString(R.string.export_project)))
         c.addView(actionButton(getString(R.string.export_inknest), primary = true) { exportProject() }, llp(MATCH, dp(46)))
         c.addView(label(getString(R.string.export_project_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
@@ -925,6 +1114,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
         c.addView(sectionTitle(getString(R.string.more)))
         c.addView(buttonGrid(2, listOf(
+            actionButton(getString(R.string.adjustments)) { showPanel("adjust") },
             actionButton(getString(R.string.import_image_layer)) { requestLayerImage() },
             actionButton(getString(R.string.settings)) { startActivity(Intent(this, SettingsActivity::class.java)) }
         )))
@@ -1119,6 +1309,249 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_REF)
     }
 
+    // ------------------------------------------------------------ adjustments
+
+    private val adj = FloatArray(5) // hue, saturation, brightness, contrast, warmth (-1..1)
+    private var adjInvert = false
+    private var adjGray = false
+    private var adjLayer: Layer? = null
+
+    private fun adjustMatrix(): android.graphics.ColorMatrix {
+        val m = android.graphics.ColorMatrix()
+        if (adjGray) m.setSaturation(0f) else m.setSaturation(1f + adj[1])
+        if (adj[0] != 0f) {
+            val h = android.graphics.ColorMatrix()
+            val deg = adj[0] * 180f
+            h.setRotate(0, deg); h.postConcat(android.graphics.ColorMatrix().apply { setRotate(1, deg) }); h.postConcat(android.graphics.ColorMatrix().apply { setRotate(2, deg) })
+            // rotate about the grey axis (approximation via YIQ-like rotation)
+            val c = kotlin.math.cos(Math.toRadians(deg.toDouble())).toFloat(); val s = kotlin.math.sin(Math.toRadians(deg.toDouble())).toFloat()
+            val lr = 0.213f; val lg = 0.715f; val lb = 0.072f
+            h.set(floatArrayOf(
+                lr + c * (1 - lr) + s * -lr, lg + c * -lg + s * -lg, lb + c * -lb + s * (1 - lb), 0f, 0f,
+                lr + c * -lr + s * 0.143f, lg + c * (1 - lg) + s * 0.14f, lb + c * -lb + s * -0.283f, 0f, 0f,
+                lr + c * -lr + s * -(1 - lr), lg + c * -lg + s * lg, lb + c * (1 - lb) + s * lb, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f))
+            m.postConcat(h)
+        }
+        val ct = 1f + adj[3]
+        val br = adj[2] * 100f
+        val off = 128f * (1 - ct) + br
+        m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
+            ct, 0f, 0f, 0f, off,
+            0f, ct, 0f, 0f, off,
+            0f, 0f, ct, 0f, off,
+            0f, 0f, 0f, 1f, 0f)))
+        if (adj[4] != 0f) {
+            val w = adj[4] * 30f
+            m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
+                1f, 0f, 0f, 0f, w,
+                0f, 1f, 0f, 0f, w * 0.3f,
+                0f, 0f, 1f, 0f, -w,
+                0f, 0f, 0f, 1f, 0f)))
+        }
+        if (adjInvert) m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
+            -1f, 0f, 0f, 0f, 255f,
+            0f, -1f, 0f, 0f, 255f,
+            0f, 0f, -1f, 0f, 255f,
+            0f, 0f, 0f, 1f, 0f)))
+        return m
+    }
+
+    private fun adjustIsIdentity() = adj.all { it == 0f } && !adjInvert && !adjGray
+
+    private fun updateAdjustPreview() {
+        val l = adjLayer ?: return
+        l.previewFilter = if (adjustIsIdentity()) null else android.graphics.ColorMatrixColorFilter(adjustMatrix())
+        canvas.invalidate()
+    }
+
+    private fun clearAdjustPreview() {
+        adjLayer?.let { it.previewFilter = null; it.thumbDirty = true }
+        adjLayer = null
+        for (i in adj.indices) adj[i] = 0f
+        adjInvert = false; adjGray = false
+        if (::canvas.isInitialized) canvas.invalidate()
+    }
+
+    private fun adjustPanel(d: Document): View {
+        val layer = d.layers.getOrNull(d.activeIndex)
+        val c = vbox()
+        if (layer == null) return card(R.string.adjustments, c)
+        if (adjLayer !== layer) { clearAdjustPreview(); adjLayer = layer }
+        c.addView(label(getString(R.string.adjust_hint, layer.name), 12f, C.TEXT2))
+        val names = intArrayOf(R.string.adj_hue, R.string.adj_saturation, R.string.adj_brightness, R.string.adj_contrast, R.string.adj_warmth)
+        for (i in 0 until 5) {
+            c.addView(sliderRow(getString(names[i]), 200, ((adj[i] + 1f) * 100f).roundToInt(), { v -> String.format(Locale.US, "%+d", v - 100) }) { v ->
+                adj[i] = (v - 100) / 100f
+                updateAdjustPreview()
+            })
+        }
+        c.addView(switchRow(getString(R.string.adj_invert), adjInvert) { adjInvert = it; updateAdjustPreview() })
+        c.addView(switchRow(getString(R.string.adj_gray), adjGray) { adjGray = it; updateAdjustPreview() })
+        c.addView(buttonGrid(2, listOf(
+            actionButton(getString(R.string.reset)) { clearAdjustPreview(); adjLayer = layer; showPanel("adjust") },
+            actionButton(getString(R.string.apply), primary = true) { applyAdjustment(d, layer) }
+        )), llp(MATCH, WRAP).apply { topMargin = dp(8) })
+        return card(R.string.adjustments, c)
+    }
+
+    private fun applyAdjustment(d: Document, layer: Layer) {
+        if (adjustIsIdentity()) { closePanel(); return }
+        if (layer.locked) { onLayerBlocked(); return }
+        val filter = android.graphics.ColorMatrixColorFilter(adjustMatrix())
+        showBusy(true)
+        worker.execute {
+            val edit = TileEdit(layer)
+            try {
+                val p = android.graphics.Paint().apply { colorFilter = filter; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC) }
+                for (i in layer.tiles.indices) {
+                    val t = layer.tiles[i] ?: continue
+                    edit.record(i)
+                    val src = t.bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                    t.canvas.drawBitmap(src, 0f, 0f, p)
+                    src.recycle()
+                    t.bitmap.prepareToDraw()
+                    layer.dirty.add(i)
+                }
+                layer.thumbDirty = true
+            } catch (e: Throwable) { runOnUiThread { reportError("Applying the adjustment", e) } }
+            runOnUiThread {
+                showBusy(false)
+                if (!edit.isEmpty) d.undo.push(edit)
+                clearAdjustPreview()
+                closePanel()
+                afterDocChange(); redraw()
+                flash(getString(R.string.adjust_applied))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ PSD export
+
+    private fun exportPsd(uri: Uri) {
+        val d = doc ?: return
+        if (canvas.floating != null) canvas.commitSelection()
+        showBusy(true)
+        worker.execute {
+            val ok = try {
+                contentResolver.openOutputStream(uri)?.use { out -> PsdWriter.write(d, java.io.BufferedOutputStream(out, 1 shl 16)) } != null
+            } catch (e: Throwable) { Log.e("InkNest", "psd", e); false }
+            runOnUiThread { showBusy(false); toast(getString(if (ok) R.string.psd_saved else R.string.err_save)) }
+        }
+    }
+
+    // ------------------------------------------------------------ drawing sounds
+
+    override fun onSoundStart(brush: Brush, kind: ToolKind) {
+        if (!::sound.isInitialized || !sound.enabled) return
+        try { sound.start(sound.voiceFor(brush, kind)) } catch (_: Throwable) { }
+    }
+
+    override fun onSoundSpeed(pxPerSec: Float) {
+        if (::sound.isInitialized) sound.speed(pxPerSec)
+    }
+
+    override fun onSoundStop() {
+        if (::sound.isInitialized) sound.stop()
+    }
+
+    // ------------------------------------------------------------ custom shapes
+
+    private fun shapesDir(): File = File(filesDir, "shapes").apply { mkdirs() }
+
+    private fun saveSelectionAsShape() {
+        val f = canvas.floating ?: return
+        val src = f.bmp
+        worker.execute {
+            try {
+                val maxSide = 512f
+                val sc = min(1f, maxSide / max(src.width, src.height))
+                val bm = if (sc < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * sc).roundToInt().coerceAtLeast(1), (src.height * sc).roundToInt().coerceAtLeast(1), true) else src
+                File(shapesDir(), "shape_${System.currentTimeMillis()}.png").outputStream().use { bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                if (bm !== src) bm.recycle()
+                runOnUiThread { flash(getString(R.string.shape_saved)) }
+            } catch (e: Throwable) { runOnUiThread { reportError("Saving the shape", e) } }
+        }
+    }
+
+    // ------------------------------------------------------------ brush import / export
+
+    fun importBrushMenu() {
+        val items = arrayOf(getString(R.string.import_brush_file), getString(R.string.import_brush_image), getString(R.string.import_pattern_image))
+        dialogBuilder().setTitle(R.string.import_brushes).setItems(items) { _, w ->
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            when (w) {
+                0 -> { i.type = "*/*"; i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); startActivityForResult(i, REQ_BRUSH_FILE) }
+                1 -> { i.type = "image/*"; startActivityForResult(i, REQ_BRUSH_IMAGE) }
+                else -> { i.type = "image/*"; startActivityForResult(i, REQ_PATTERN) }
+            }
+        }.show()
+    }
+
+    private var exportingBrush: Brush? = null
+
+    fun brushMenu(b: Brush, refresh: () -> Unit) {
+        val opts = mutableListOf(getString(R.string.export_brush))
+        if (b.custom) { opts += getString(R.string.rename); opts += getString(R.string.delete) }
+        dialogBuilder().setTitle(b.name).setItems(opts.toTypedArray()) { _, w ->
+            when (w) {
+                0 -> {
+                    exportingBrush = b
+                    val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, ImageUtil.safeName(b.name) + ".inkbrush")
+                    startActivityForResult(i, REQ_BRUSH_EXPORT)
+                }
+                1 -> askText(getString(R.string.rename), b.name) { n ->
+                    if (n.isNotBlank()) { b.name = n.trim(); BrushLibrary.saveCustomList(prefs); refresh() }
+                }
+                2 -> confirm(b.name, getString(R.string.delete_brush_q, b.name), getString(R.string.delete)) {
+                    BrushLibrary.removeCustom(prefs, b)
+                    for (k in ToolKind.values()) if (prefs.toolBrush(k) == b.id) prefs.setToolBrush(k, BrushLibrary.defaultFor(k))
+                    refresh(); onBrushChanged()
+                }
+            }
+        }.show()
+    }
+
+    private fun displayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) return c.getString(0) ?: ""
+            }
+        } catch (_: Throwable) { }
+        return uri.lastPathSegment ?: "brush"
+    }
+
+    private fun runBrushImport(uris: List<Uri>, kind: Int) {
+        showBusy(true)
+        worker.execute {
+            val added = mutableListOf<Brush>()
+            var err: Throwable? = null
+            for (u in uris) {
+                try {
+                    val n = displayName(u)
+                    added += when (kind) {
+                        REQ_BRUSH_FILE -> BrushImport.importFile(this, u, n)
+                        REQ_PATTERN -> BrushImport.importPattern(this, u, n)
+                        else -> BrushImport.importImageBrush(this, u, n)
+                    }.brushes
+                } catch (e: Throwable) { err = e }
+            }
+            runOnUiThread {
+                showBusy(false)
+                if (added.isEmpty()) {
+                    toast(getString(R.string.import_brush_failed) + (err?.message?.let { "\n$it" } ?: ""))
+                    return@runOnUiThread
+                }
+                for (b in added) BrushLibrary.addCustom(prefs, b)
+                val cat = added.first().category
+                flash(getString(R.string.brushes_added, added.size, getString(BrushLibrary.categoryName(cat))))
+                if (openPanel != "brush") showPanel("brush")
+                brushPanel?.showCategory(cat)
+            }
+        }
+    }
+
     private fun toggleReference() {
         if (reference != null) closeReference() else pickReferenceImage()
     }
@@ -1132,9 +1565,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data
-        if (resultCode != RESULT_OK || uri == null) return
+        if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == REQ_BRUSH_FILE) {
+            val list = ArrayList<Uri>()
+            data.clipData?.let { cd -> for (i in 0 until cd.itemCount) list.add(cd.getItemAt(i).uri) }
+            if (list.isEmpty()) data.data?.let { list.add(it) }
+            if (list.isNotEmpty()) runBrushImport(list, REQ_BRUSH_FILE)
+            return
+        }
+        val uri = data.data ?: return
         when (requestCode) {
+            REQ_BRUSH_IMAGE, REQ_PATTERN -> runBrushImport(listOf(uri), requestCode)
+            REQ_BRUSH_EXPORT -> exportingBrush?.let { b ->
+                worker.execute {
+                    val ok = try { contentResolver.openOutputStream(uri)?.use { BrushImport.export(b, it) } != null } catch (e: Throwable) { false }
+                    runOnUiThread { toast(getString(if (ok) R.string.brush_exported else R.string.err_save)) }
+                }
+            }
+            REQ_PSD -> exportPsd(uri)
+            REQ_PALETTE -> colorPanel?.importPalette(uri)
             REQ_REF -> worker.execute {
                 val b = ImageUtil.decode(this, uri, 2048)
                 runOnUiThread {

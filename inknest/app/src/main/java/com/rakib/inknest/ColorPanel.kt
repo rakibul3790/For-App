@@ -1,5 +1,7 @@
 package com.rakib.inknest
 
+import kotlin.math.roundToInt
+
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -362,7 +364,33 @@ class ColorPanel(private val a: DrawActivity) {
                 saveSets(sets); a.prefs.activePalette = n; palettePage = false; build()
             }
         }, llp(MATCH, WRAP).apply { topMargin = a.dp(10) })
+        body.addView(a.actionButton(a.getString(R.string.import_palette)) {
+            val i = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
+            a.startActivityForResult(i, DrawActivity.REQ_PALETTE)
+        }, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
         body.addView(a.label(a.getString(R.string.color_sets_hint), 11f, C.TEXT2).apply { setPadding(0, a.dp(6), 0, 0) })
+    }
+
+    /** Adds a colour set from an .ase / .aco / .gpl / .txt (hex) file. */
+    fun importPalette(uri: android.net.Uri) {
+        val name = try {
+            a.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Throwable) { null } ?: "Palette"
+        val bytes = try { a.contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: Throwable) { null }
+        val colors = if (bytes == null) emptyList() else PaletteFile.parse(bytes)
+        if (colors.isEmpty()) { a.toast(a.getString(R.string.palette_import_failed)); return }
+        val sets = userSets()
+        var n = name.substringBeforeLast('.').take(30).ifEmpty { "Palette" }
+        var k = 2
+        val base = n
+        while (sets.containsKey(n) || builtIn().containsKey(n)) n = "$base ${k++}"
+        sets[n] = colors.take(256).toMutableList()
+        saveSets(sets)
+        a.prefs.activePalette = n
+        a.toast(a.getString(R.string.palette_imported, colors.size))
+        build()
     }
 
     private fun swatchGrid(colors: IntArray, cols: Int, onLong: ((Int) -> Unit)?): LinearLayout {
@@ -380,5 +408,86 @@ class ColorPanel(private val a: DrawActivity) {
         val rest = colors.size % cols
         if (rest != 0) for (k in rest until cols) row!!.addView(View(a), llp(0, a.dp(28), 1f).apply { leftMargin = a.dp(5) })
         return box
+    }
+}
+
+
+/** Reads colour swatches from Adobe .ase / .aco, GIMP .gpl or plain hex lists. */
+object PaletteFile {
+    fun parse(b: ByteArray): List<Int> = try {
+        when {
+            b.size > 12 && b[0] == 'A'.code.toByte() && b[1] == 'S'.code.toByte() && b[2] == 'E'.code.toByte() && b[3] == 'F'.code.toByte() -> ase(b)
+            b.size > 4 && b[0].toInt() == 0 && (b[1].toInt() == 1 || b[1].toInt() == 2) -> aco(b)
+            else -> text(String(b))
+        }
+    } catch (_: Throwable) { emptyList() }
+
+    private fun clamp(v: Double) = (v * 255.0).roundToInt().coerceIn(0, 255)
+    private fun rgb(r: Double, g: Double, bl: Double) = (0xFF shl 24) or (clamp(r) shl 16) or (clamp(g) shl 8) or clamp(bl)
+
+    private fun ase(b: ByteArray): List<Int> {
+        val bb = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.BIG_ENDIAN)
+        bb.position(12)
+        val out = ArrayList<Int>()
+        while (bb.remaining() >= 6) {
+            val type = bb.short.toInt() and 0xFFFF
+            val len = bb.int
+            val start = bb.position()
+            if (type == 0x0001 && len > 0) {
+                val nameLen = bb.short.toInt() and 0xFFFF
+                bb.position(bb.position() + nameLen * 2)
+                val model = String(byteArrayOf(bb.get(), bb.get(), bb.get(), bb.get())).trim()
+                when (model) {
+                    "RGB" -> out.add(rgb(bb.float.toDouble(), bb.float.toDouble(), bb.float.toDouble()))
+                    "CMYK" -> { val c = bb.float; val m = bb.float; val y = bb.float; val k = bb.float
+                        out.add(rgb(((1 - c) * (1 - k)).toDouble(), ((1 - m) * (1 - k)).toDouble(), ((1 - y) * (1 - k)).toDouble())) }
+                    "Gray" -> { val g = bb.float.toDouble(); out.add(rgb(g, g, g)) }
+                    "LAB" -> { val l = bb.float * 100.0; val aa = bb.float.toDouble(); val bv = bb.float.toDouble(); out.add(lab(l, aa, bv)) }
+                }
+            }
+            bb.position(start + len)
+        }
+        return out
+    }
+
+    private fun lab(l: Double, a: Double, b: Double): Int {
+        var y = (l + 16) / 116; var x = a / 500 + y; var z = y - b / 200
+        fun f(t: Double) = if (t * t * t > 0.008856) t * t * t else (t - 16.0 / 116) / 7.787
+        x = 0.95047 * f(x); y = f(y); z = 1.08883 * f(z)
+        fun g(c: Double) = if (c > 0.0031308) 1.055 * Math.pow(c, 1 / 2.4) - 0.055 else 12.92 * c
+        return rgb(g(x * 3.2406 + y * -1.5372 + z * -0.4986), g(x * -0.9689 + y * 1.8758 + z * 0.0415), g(x * 0.0557 + y * -0.2040 + z * 1.0570))
+    }
+
+    private fun aco(b: ByteArray): List<Int> {
+        val bb = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.BIG_ENDIAN)
+        bb.short
+        val n = bb.short.toInt() and 0xFFFF
+        val out = ArrayList<Int>()
+        for (i in 0 until n) {
+            if (bb.remaining() < 10) break
+            val space = bb.short.toInt()
+            val w = IntArray(4) { bb.short.toInt() and 0xFFFF }
+            when (space) {
+                0 -> out.add(rgb(w[0] / 65535.0, w[1] / 65535.0, w[2] / 65535.0))
+                1 -> out.add(android.graphics.Color.HSVToColor(floatArrayOf(w[0] / 65535f * 360f, w[1] / 65535f, w[2] / 65535f)))
+                2 -> { val c = w[0] / 65535.0; val m = w[1] / 65535.0; val y = w[2] / 65535.0; val k = w[3] / 65535.0
+                    out.add(rgb(c * k, m * k, y * k)) } // Photoshop stores CMYK inverted
+                8 -> { val g = 1 - w[0] / 10000.0; out.add(rgb(g, g, g)) }
+            }
+        }
+        return out
+    }
+
+    private fun text(t: String): List<Int> {
+        val out = ArrayList<Int>()
+        val gpl = Regex("^\\s*(\\d{1,3})\\s+(\\d{1,3})\\s+(\\d{1,3})")
+        val hex = Regex("#?([0-9a-fA-F]{6})\\b")
+        for (line in t.lines()) {
+            gpl.find(line)?.let { m ->
+                out.add((0xFF shl 24) or (m.groupValues[1].toInt().coerceIn(0, 255) shl 16) or (m.groupValues[2].toInt().coerceIn(0, 255) shl 8) or m.groupValues[3].toInt().coerceIn(0, 255))
+                return@let
+            } ?: hex.findAll(line).forEach { out.add(0xFF000000.toInt() or it.groupValues[1].toInt(16)) }
+        }
+        return out
     }
 }

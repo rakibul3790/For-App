@@ -322,6 +322,9 @@ class VSlider(ctx: Context) : View(ctx) {
     enum class Kind { SIZE, OPACITY }
     var kind = Kind.SIZE
         set(v) { field = v; invalidate() }
+    /** Lay the slider on its side (value grows to the right). */
+    var horizontal = false
+        set(v) { field = v; invalidate() }
     var tint = C.ACCENT
         set(v) { field = v; invalidate() }
     var value = 0.5f
@@ -356,8 +359,11 @@ class VSlider(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        val cx = width / 2f
-        val top = pad(); val bottom = height - pad()
+        if (horizontal) { c.save(); c.translate(width.toFloat(), 0f); c.rotate(90f) }
+        val vw = if (horizontal) height else width
+        val vh = if (horizontal) width else height
+        val cx = vw / 2f
+        val top = pad(); val bottom = vh - pad()
         val y = bottom - value * (bottom - top)
         if (kind == Kind.SIZE) {
             val wTop = context.dp(14).toFloat(); val wBot = context.dp(3).toFloat()
@@ -366,7 +372,7 @@ class VSlider(ctx: Context) : View(ctx) {
             p.lineTo(cx + wTop / 2, top); p.lineTo(cx - wTop / 2, top); p.close()
             c.drawPath(p, track)
             c.save()
-            c.clipRect(0f, y, width.toFloat(), bottom + 2f)
+            c.clipRect(0f, y, vw.toFloat(), bottom + 2f)
             fill.shader = android.graphics.LinearGradient(0f, bottom, 0f, top, C.ACCENT_SOFT, C.ACCENT, android.graphics.Shader.TileMode.CLAMP)
             c.drawPath(p, fill)
             c.restore()
@@ -392,12 +398,14 @@ class VSlider(ctx: Context) : View(ctx) {
             dot.color = tint or 0xFF000000.toInt(); dot.alpha = (value * 255).toInt().coerceIn(20, 255)
             c.drawCircle(cx, y, tr - 6f, dot)
         }
+        if (horizontal) c.restore()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val top = pad(); val bottom = height - pad()
+        val top = pad(); val bottom = (if (horizontal) width else height) - pad()
         fun set() {
-            value = 1f - ((e.y - top) / (bottom - top)).coerceIn(0f, 1f)
+            value = if (horizontal) ((e.x - top) / (bottom - top)).coerceIn(0f, 1f)
+                    else 1f - ((e.y - top) / (bottom - top)).coerceIn(0f, 1f)
             onChange?.invoke(value)
         }
         when (e.actionMasked) {

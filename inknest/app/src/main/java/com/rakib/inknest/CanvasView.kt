@@ -40,6 +40,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onShapeSnapped(kind: QuickShape.Kind)
         fun onGuidesChanged()
         fun onSelectionChanged(active: Boolean)
+        fun onSoundStart(brush: Brush, kind: ToolKind)
+        fun onSoundSpeed(pxPerSec: Float)
+        fun onSoundStop()
         fun onNothingSelected()
     }
 
@@ -81,6 +84,12 @@ class CanvasView(ctx: Context) : View(ctx) {
     var shapeType = ShapeType.RECT
     var shapeFill = false
     var shapeOutline = true
+    /** Keep shapes regular: they grow evenly on every side. */
+    var shapeUniform = true
+    var customShape: android.graphics.Bitmap? = null
+    /** outline, crosshair, dot, outline_cross, system, none */
+    var pointerStyle = "outline"
+    var pointerToolIcon = true
     var floating: FloatingSelection? = null
         private set
     var liquifyMode = LiquifyMode.PUSH
@@ -309,23 +318,8 @@ class CanvasView(ctx: Context) : View(ctx) {
             c.drawLine(a[0], a[1], a[2], a[3], axisPaint)
         }
         val sc = currentScale()
-        if (hovering && mode != M_DRAW) {
-            val kind = if (hoverEraser || tool == Tool.ERASER) ToolKind.ERASE else if (tool == Tool.SMUDGE) ToolKind.SMUDGE else ToolKind.PAINT
-            val b = listener?.brushFor(kind)
-            if (tool == Tool.LIQUIFY) {
-                val r = max(2f, liquifySize * sc)
-                ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
-                c.drawCircle(hoverX, hoverY, r, ringPaint)
-                ringPaint.strokeWidth = 1.3f; ringPaint.color = 0xEEFFFFFF.toInt()
-                c.drawCircle(hoverX, hoverY, r, ringPaint)
-            } else if (b != null && (tool == Tool.BRUSH || tool == Tool.SMUDGE || tool == Tool.ERASER)) {
-                val r = max(2f, b.size / 2f * sc)
-                ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
-                c.drawCircle(hoverX, hoverY, r, ringPaint)
-                ringPaint.strokeWidth = 1.3f; ringPaint.color = 0xEEFFFFFF.toInt()
-                c.drawCircle(hoverX, hoverY, r, ringPaint)
-            }
-        }
+        if (hovering && mode != M_DRAW && pointerStyle != "none" && pointerStyle != "system") drawPointer(c, sc)
+        else if (hovering && mode != M_DRAW && pointerToolIcon && pointerStyle == "system") drawPointer(c, sc)
         if (previewSize > 0f) {
             val r = max(2f, previewSize / 2f * sc)
             ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
@@ -343,6 +337,24 @@ class CanvasView(ctx: Context) : View(ctx) {
         }
     }
 
+    /** End point of the shape being drawn; square when shapes are kept regular. */
+    private fun shapeEnd(): FloatArray {
+        if (!shapeUniform || shapeType == ShapeType.LINE) return floatArrayOf(selEX, selEY)
+        val dx = selEX - selSX; val dy = selEY - selSY
+        var w = abs(dx); var h = abs(dy)
+        if (shapeType == ShapeType.CUSTOM) {
+            val cs = customShape
+            if (cs != null) { val ar = cs.width.toFloat() / cs.height; if (w / max(1f, h) > ar) h = w / ar else w = h * ar }
+        } else { val m = max(w, h); w = m; h = m }
+        return floatArrayOf(selSX + if (dx < 0) -w else w, selSY + if (dy < 0) -h else h)
+    }
+
+    private fun drawCustomShape(c: Canvas, ex: Float, ey: Float, p: Paint?) {
+        val cs = customShape ?: return
+        val r = RectF(min(selSX, ex), min(selSY, ey), max(selSX, ex), max(selSY, ey))
+        c.drawBitmap(cs, null, r, p)
+    }
+
     /** Lasso / rectangle / shape previews, drawn in canvas coordinates. */
     private fun drawSelectionTools(c: Canvas, sc: Float) {
         selPaint.strokeWidth = context.dp(1.6f) / sc
@@ -351,7 +363,12 @@ class CanvasView(ctx: Context) : View(ctx) {
             M_LASSO -> if (selectMode == SelectMode.RECT) c.drawRect(min(selSX, selEX), min(selSY, selEY), max(selSX, selEX), max(selSY, selEY), selPaint)
                 else c.drawPath(lasso, selPaint)
             M_SHAPE -> {
-                val pts = ShapeGen.points(shapeType, selSX, selSY, selEX, selEY)
+                val se = shapeEnd()
+                if (shapeType == ShapeType.CUSTOM) {
+                    drawCustomShape(c, se[0], se[1], Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 170 })
+                    return
+                }
+                val pts = ShapeGen.points(shapeType, selSX, selSY, se[0], se[1])
                 val path = ShapeGen.path(pts)
                 if (shapeFill && ShapeGen.isClosed(shapeType)) {
                     handlePaint.style = Paint.Style.FILL; handlePaint.color = color; handlePaint.alpha = 140
@@ -414,6 +431,60 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     // ------------------------------------------------------------ input
+
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): android.view.PointerIcon? =
+        if (pointerStyle == "system") super.onResolvePointerIcon(event, pointerIndex)
+        else android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL)
+
+    private fun toolIcon(): Icon = when {
+        eyedropperArmed -> Icon.PICKER
+        hoverEraser -> Icon.ERASER
+        else -> when (tool) {
+            Tool.BRUSH -> Icon.BRUSH; Tool.SMUDGE -> Icon.SMUDGE; Tool.ERASER -> Icon.ERASER; Tool.FILL -> Icon.FILL
+            Tool.LIQUIFY -> Icon.LIQUIFY; Tool.SELECT -> Icon.SELECT; Tool.SHAPE -> Icon.SHAPE
+        }
+    }
+    private val pointerIconCache = HashMap<Icon, IconDrawable>()
+
+    private fun drawPointer(c: Canvas, sc: Float) {
+        val b = listener?.brushFor(if (hoverEraser || tool == Tool.ERASER) ToolKind.ERASE else if (tool == Tool.SMUDGE) ToolKind.SMUDGE else ToolKind.PAINT)
+        val r = when (tool) {
+            Tool.LIQUIFY -> liquifySize * sc
+            Tool.BRUSH, Tool.SMUDGE, Tool.ERASER -> (b?.size ?: 4f) / 2f * sc
+            else -> 0f
+        }.coerceAtLeast(2f)
+        val showOutline = r > 2f && (pointerStyle == "outline" || pointerStyle == "outline_cross")
+        if (showOutline) {
+            ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
+            c.drawCircle(hoverX, hoverY, r, ringPaint)
+            ringPaint.strokeWidth = 1.3f; ringPaint.color = 0xEEFFFFFF.toInt()
+            c.drawCircle(hoverX, hoverY, r, ringPaint)
+        }
+        val arm = context.dp(7).toFloat()
+        if (pointerStyle == "crosshair" || pointerStyle == "outline_cross") {
+            ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
+            c.drawLine(hoverX - arm, hoverY, hoverX + arm, hoverY, ringPaint); c.drawLine(hoverX, hoverY - arm, hoverX, hoverY + arm, ringPaint)
+            ringPaint.strokeWidth = 1.3f; ringPaint.color = 0xFFFFFFFF.toInt()
+            c.drawLine(hoverX - arm, hoverY, hoverX + arm, hoverY, ringPaint); c.drawLine(hoverX, hoverY - arm, hoverX, hoverY + arm, ringPaint)
+        }
+        if (pointerStyle == "dot" || (r <= 2f && pointerStyle == "outline")) {
+            handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xFFFFFFFF.toInt(); handlePaint.alpha = 255
+            c.drawCircle(hoverX, hoverY, context.dp(3.5f).toFloat(), handlePaint)
+            handlePaint.color = color
+            c.drawCircle(hoverX, hoverY, context.dp(2.2f).toFloat(), handlePaint)
+        }
+        if (pointerToolIcon) {
+            val ic = pointerIconCache.getOrPut(toolIcon()) { IconDrawable(toolIcon(), C.TEXT) }
+            val s2 = context.dp(18); val off = max(r, context.dp(6).toFloat()) * 0.72f
+            val x = (hoverX + off).toInt(); val y = (hoverY + off).toInt()
+            handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xF2FFFFFF.toInt()
+            handlePaint.setShadowLayer(4f, 0f, 1f, 0x40000000)
+            c.drawCircle(x + s2 / 2f + 2, y + s2 / 2f + 2, s2 * 0.75f, handlePaint)
+            handlePaint.clearShadowLayer()
+            ic.setBounds(x + 2, y + 2, x + 2 + s2, y + 2 + s2)
+            ic.draw(c)
+        }
+    }
 
     override fun onHoverEvent(e: MotionEvent): Boolean {
         val tt = e.getToolType(0)
@@ -639,7 +710,17 @@ class CanvasView(ctx: Context) : View(ctx) {
         val d = doc ?: return
         if (hypot(selEX - selSX, selEY - selSY) * currentScale() < context.dp(8)) return
         val layer = d.active
-        val pts = ShapeGen.points(shapeType, selSX, selSY, selEX, selEY)
+        val se = shapeEnd()
+        if (shapeType == ShapeType.CUSTOM) {
+            val cs = customShape ?: return
+            val r = RectF(min(selSX, se[0]), min(selSY, se[1]), max(selSX, se[0]), max(selSY, se[1]))
+            val tmp = FloatingSelection(layer, cs, TileEdit(layer), 0, 0)
+            tmp.m.setRectToRect(RectF(0f, 0f, cs.width.toFloat(), cs.height.toFloat()), r, Matrix.ScaleToFit.FILL)
+            SelectionOps.stamp(d, tmp, layer, tmp.edit)
+            if (!tmp.edit.isEmpty) { d.undo.push(tmp.edit); listener?.onStrokeCommitted() }
+            return
+        }
+        val pts = ShapeGen.points(shapeType, selSX, selSY, se[0], se[1])
         val edits = ArrayList<UndoEntry>()
         val closed = ShapeGen.isClosed(shapeType)
         if (shapeFill && closed) {
@@ -853,6 +934,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         assistSX = p[0]; assistSY = p[1]
         record(p[0], p[1], pressure(e, 0))
         s.begin(p[0], p[1], pressure(e, 0), tilt(e, 0), orient(e, 0))
+        lastSoundT = e.eventTime; lastSoundDist = 0f
+        listener?.onSoundStart(brush, kind)
         anchorX = e.x; anchorY = e.y
         armHold()
         invalidate()
@@ -892,6 +975,11 @@ class CanvasView(ctx: Context) : View(ctx) {
             s.add(p[0], p[1], pressure(e, i), tilt(e, i), orient(e, i))
         }
         if (hypot(x - anchorX, y - anchorY) > context.dp(6)) { anchorX = x; anchorY = y; armHold() }
+        val dt = e.eventTime - lastSoundT
+        if (dt >= 30) {
+            listener?.onSoundSpeed((strokeDist - lastSoundDist) * 1000f / dt / resources.displayMetrics.density)
+            lastSoundT = e.eventTime; lastSoundDist = strokeDist
+        }
         invalidate()
     }
 
@@ -911,6 +999,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         p[0] = assistSX + ux * t; p[1] = assistSY + uy * t
         return true
     }
+
+    private var lastSoundT = 0L
+    private var lastSoundDist = 0f
 
     private fun record(x: Float, y: Float, p: Float) {
         if (qn >= qx.size) { qx = qx.copyOf(qx.size * 2); qy = qy.copyOf(qy.size * 2) }
@@ -955,6 +1046,7 @@ class CanvasView(ctx: Context) : View(ctx) {
             return
         }
         snapped = false
+        listener?.onSoundStop()
         val s = stroke ?: return
         stroke = null
         s.end()
@@ -967,6 +1059,7 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     private fun cancelStroke() {
         removeCallbacks(holdCheck)
+        listener?.onSoundStop()
         snapped = false
         val lq = liq
         if (lq != null) {
