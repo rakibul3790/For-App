@@ -171,6 +171,7 @@
     <string name="hide_interface">ইন্টারফেস লুকান</string>
     <string name="hide_side_bar">সাইড বার লুকান</string>
     <string name="hide_sliders">স্লাইডার লুকান</string>
+    <string name="hide_top_bar">উপরের বার লুকাও</string>
     <string name="horizon">দিগন্তের উচ্চতা</string>
     <string name="hue">হিউ</string>
     <string name="icons_credit">আইকন</string>
@@ -367,6 +368,7 @@
     <string name="show_paper">কাগজ দেখান</string>
     <string name="show_side_bar">সাইড বার দেখান</string>
     <string name="show_sliders">স্লাইডার দিয়ে ঠিক করুন</string>
+    <string name="show_top_bar">উপরের বার দেখাও</string>
     <string name="side_bar_hint">আঁকার স্ক্রিনের সাইজ, অপাসিটি আর রঙের বার।</string>
     <string name="size">সাইজ</string>
     <string name="size_invalid">সাইজ ৬৪ থেকে ৮১৯২ px হতে হবে, আর মোট ৪০৯৬ × ৪০৯৬-এর বেশি না</string>
@@ -438,7 +440,11 @@
     <string name="vanishing_2">ভ্যানিশিং পয়েন্ট ২</string>
     <string name="version_line">ভার্সন %1$s · স্কেচ ও কালার স্টুডিও</string>
     <string name="vertical_mode">ভার্টিক্যাল মোড</string>
-    <string name="vertical_mode_hint">ফোন খাড়া হবে। সাইজ ও অপাসিটি উপরে যাবে, পাশে শুধু কালার থাকবে। তীর চেপে উপরের বার লুকানো যাবে।</string>
+    <string name="vertical_mode_hint">পুরো স্ক্রিন, ক্যানভাসসহ, খাড়া হয়ে যাবে। সব বারের বাটন একসাথে উপরে চলে যাবে (তীর চেপে লুকানো যায়); কালার, সাইজ ও অপাসিটি পাশে থাকবে। উপরের বারের ঘোরানোর বাটনও একই কাজ করে।</string>
+    <string name="vertical_off">হরাইজন্টাল স্ক্রিন</string>
+    <string name="vertical_off_btn">স্ক্রিন হরাইজন্টাল করুন</string>
+    <string name="vertical_on">ভার্টিক্যাল স্ক্রিন</string>
+    <string name="vertical_on_btn">স্ক্রিন ভার্টিক্যাল করুন</string>
     <string name="view">ভিউ</string>
     <string name="zoom">জুম</string>
 </resources>

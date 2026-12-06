@@ -65,7 +65,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var refBtn: IconButton
     private lateinit var customBar: LinearLayout
     private lateinit var selBar: View
-    private var miniSide: View? = null
+    private var topTab: IconButton? = null
     private var timelapse: Timelapse? = null
     private var busyText: TextView? = null
     private lateinit var sound: StrokeSound
@@ -197,50 +197,57 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** Builds (or rebuilds) all the bars. Called again when the layout mode or screen size changes. */
     private fun buildChrome() {
         val vertical = prefs.verticalMode
+        // Like a video player's full-screen button: the whole app turns, artboard included
         requestedOrientation = if (vertical) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         closePanel()
         ui.removeAllViews()
         tools.clear()
         val keepTool = if (::canvas.isInitialized) canvas.tool else CanvasView.Tool.BRUSH
-
-        topBar = buildTopBar()
-        ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
-
         val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
+
         if (vertical) {
-            // Vertical mode: size / opacity go to a strip on top, only colour (and S Pen) stay on the side
-            sideBar = buildTopStrip()
-            ui.addView(sideBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(70); leftMargin = dp(10); rightMargin = dp(10) })
-            miniSide = buildMiniSide()
-            ui.addView(miniSide, flp(dp(56), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
-            sideTab = IconButton(this, Icon.ARROW_DOWN, null, 20).onClick { setSidebarHidden(false) }
-            sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
-            sideTab.elevation = dp(5).toFloat()
-            sideTab.setPadding(0, 0, 0, 0)
-            sideTab.tooltipText = getString(R.string.show_side_bar)
-            ui.addView(sideTab, flp(dp(64), dp(26), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(70) })
+            // Top bar + tool bar become one block on top (can be hidden); the bottom bar goes away
+            val box = vbox()
+            box.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
+            box.elevation = dp(6).toFloat()
+            box.setPadding(dp(4), dp(2), dp(4), dp(4))
+            box.addView(buildTopBar(compact = true), llp(MATCH, WRAP))
+            box.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(MATCH, 1).apply { leftMargin = dp(10); rightMargin = dp(10) })
+            box.addView(buildBottomBar(embedded = true), llp(MATCH, WRAP).apply { topMargin = dp(2) })
+            topBar = box
+            ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(8); rightMargin = dp(8) })
+            topTab = IconButton(this, Icon.ARROW_DOWN, null, 20).onClick { setTopHidden(false) }
+            topTab!!.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+            topTab!!.elevation = dp(5).toFloat()
+            topTab!!.setPadding(0, 0, 0, 0)
+            topTab!!.tooltipText = getString(R.string.show_top_bar)
+            ui.addView(topTab, flp(dp(64), dp(26), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(4) })
+            bottomBar = View(this).apply { visibility = View.GONE }
         } else {
-            miniSide = null
-            sideBar = buildSideBar()
-            ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
-            sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
-            sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
-            sideTab.elevation = dp(5).toFloat()
-            sideTab.setPadding(0, 0, 0, 0)
-            sideTab.tooltipText = getString(R.string.show_side_bar)
-            ui.addView(sideTab, flp(dp(26), dp(64), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
+            topTab = null
+            topBar = buildTopBar(compact = false)
+            ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
+            bottomBar = buildBottomBar(embedded = false)
+            ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
         }
 
-        bottomBar = buildBottomBar()
-        ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
+        // Colour, size and opacity stay on the side in both modes
+        sideBar = buildSideBar()
+        ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
+        sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+        sideTab.elevation = dp(5).toFloat()
+        sideTab.setPadding(0, 0, 0, 0)
+        sideTab.tooltipText = getString(R.string.show_side_bar)
+        ui.addView(sideTab, flp(dp(26), dp(64), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
 
         panelHost = FrameLayout(this)
         panelHost.visibility = View.GONE
         val pg = Gravity.BOTTOM or (if (prefs.leftHanded) Gravity.START else Gravity.END)
-        ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(80); rightMargin = dp(10); leftMargin = dp(10) })
+        ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(if (vertical) 12 else 80); rightMargin = dp(10); leftMargin = dp(10) })
 
-        val below = dp(if (vertical) 134 else 76)
+        val below = belowTop()
         flashText = label("", 13f, 0xFFFFFFFF.toInt(), true).apply {
             background = rounded(0xEE2A2824.toInt(), dp(16).toFloat())
             setPadding(dp(14), dp(7), dp(14), dp(7)); alpha = 0f
@@ -279,60 +286,49 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         syncSliders()
         updateUndoButtons()
         updateSidebar()
+        updateTopBar()
         onViewChanged()
     }
 
-    private fun buildTopStrip(): View {
-        val bar = hbox()
-        bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
-        bar.elevation = dp(6).toFloat()
-        bar.setPadding(dp(10), dp(2), dp(4), dp(2))
-        sizeText = label("", 11f, C.TEXT, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(C.SURFACE2, dp(10).toFloat())
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-            minWidth = dp(34)
-        }
-        bar.addView(sizeText, llp(WRAP, WRAP))
-        sizeSlider = VSlider(this)
-        sizeSlider.kind = VSlider.Kind.SIZE
-        sizeSlider.horizontal = true
-        bar.addView(sizeSlider, llp(0, dp(44), 1f))
-        bar.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(40), dp(40)))
-        opacityLabel = label(getString(R.string.opacity_short), 10f, C.TEXT2).apply { visibility = View.GONE }
-        opacitySlider = VSlider(this)
-        opacitySlider.kind = VSlider.Kind.OPACITY
-        opacitySlider.horizontal = true
-        opacitySlider.tint = color
-        bar.addView(opacitySlider, llp(0, dp(44), 1f))
-        bar.addView(IconButton(this, Icon.ARROW_UP, null, 20).onClick { setSidebarHidden(true) }
-            .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(40)))
-        wireSliders()
-        return bar
+    /** Space taken by the bar(s) at the top, so notices sit just under them. */
+    private fun belowTop(): Int = when {
+        !prefs.verticalMode -> dp(76)
+        prefs.topBarHidden -> dp(36)
+        else -> dp(128)
     }
 
-    private fun buildMiniSide(): View {
-        val v = vbox()
-        v.gravity = Gravity.CENTER_HORIZONTAL
-        v.background = rounded(C.PANEL, dp(28).toFloat(), C.STROKE, 1)
-        v.elevation = dp(6).toFloat()
-        v.setPadding(dp(4), dp(8), dp(4), dp(8))
-        spenBtn = IconButton(this, Icon.PEN, getString(R.string.spen_short), 20).onClick {
-            prefs.spenOnly = !prefs.spenOnly
-            applyCanvasSettings()
-            flash(getString(if (prefs.spenOnly) R.string.spen_only_on else R.string.spen_only_off))
+    private fun setTopHidden(h: Boolean) {
+        prefs.topBarHidden = h
+        updateTopBar()
+        val below = belowTop()
+        for (v in listOf<View>(flashText, customBar, selBar)) {
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            lp.topMargin = if (v === flashText) below + dp(4) else below
+            v.layoutParams = lp
         }
-        spenBtn.isOn = prefs.spenOnly
-        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.GONE
-        v.addView(spenBtn, llp(dp(48), WRAP))
-        spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
-        v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(4); bottomMargin = dp(6) })
-        colorDot = ColorDot(this)
-        colorDot.color = color
-        colorDot.contentDescription = getString(R.string.color_studio)
-        colorDot.setOnClickListener { togglePanel("color") }
-        v.addView(colorDot, llp(dp(40), dp(40)))
-        return v
+    }
+
+    private fun updateTopBar() {
+        val tab = topTab ?: return
+        val show = !uiHidden && !prefs.topBarHidden
+        if (show && topBar.visibility != View.VISIBLE) {
+            topBar.visibility = View.VISIBLE
+            topBar.translationY = -dp(60).toFloat(); topBar.alpha = 0f
+            topBar.animate().translationY(0f).alpha(1f).setDuration(180).start()
+        } else if (!show && topBar.visibility == View.VISIBLE) {
+            topBar.animate().translationY(-dp(60).toFloat()).alpha(0f).setDuration(160).withEndAction {
+                if (uiHidden || prefs.topBarHidden) topBar.visibility = View.GONE
+            }.start()
+        }
+        tab.visibility = if (!uiHidden && prefs.topBarHidden) View.VISIBLE else View.GONE
+    }
+
+    private fun toggleVertical() {
+        prefs.verticalMode = !prefs.verticalMode
+        prefs.topBarHidden = false
+        closePanel()
+        buildChrome()
+        flash(getString(if (prefs.verticalMode) R.string.vertical_on else R.string.vertical_off))
     }
 
     private fun panelWidth(): Int {
@@ -383,19 +379,22 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return b
     }
 
-    private fun buildTopBar(): View {
+    private fun buildTopBar(compact: Boolean): View {
         val bar = hbox()
-        bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
-        bar.elevation = dp(6).toFloat()
-        bar.setPadding(dp(6), dp(4), dp(6), dp(4))
+        val bw = dp(if (compact) 38 else 42)
+        if (!compact) {
+            bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
+            bar.elevation = dp(6).toFloat()
+            bar.setPadding(dp(6), dp(4), dp(6), dp(4))
+        } else bar.setPadding(dp(2), dp(2), dp(2), dp(2))
         undoBtn = topIcon(Icon.UNDO, R.string.undo) { doUndo() }
         redoBtn = topIcon(Icon.REDO, R.string.redo) { doRedo() }
-        bar.addView(undoBtn, llp(dp(42), dp(42)))
-        bar.addView(redoBtn, llp(dp(42), dp(42)))
+        bar.addView(undoBtn, llp(bw, dp(42)))
+        bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(8) })
 
         val info = vbox()
-        nameText = label(name, 14f, C.TEXT, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        nameText = label(name, if (compact) 13f else 14f, C.TEXT, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         zoomText = label("100%", 11f, C.TEXT2).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         info.addView(nameText)
         info.addView(zoomText)
@@ -403,11 +402,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         info.setOnLongClickListener { canvas.actualPixels(); true }
         bar.addView(info, llp(0, WRAP, 1f))
 
+        // Separate button that turns the whole screen upright / back, like a video player's full-screen button
+        val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
+        rot.isOn = prefs.verticalMode
+        bar.addView(rot, llp(bw, dp(42)))
         layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
-        bar.addView(layersBtn, llp(dp(42), dp(42)))
-        bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(dp(42), dp(42)))
-        bar.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(dp(42), dp(42)))
-        bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(dp(42), dp(42)))
+        bar.addView(layersBtn, llp(bw, dp(42)))
+        bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
+        bar.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
+        bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
         return bar
     }
 
@@ -499,12 +502,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Bottom tool bar: always one rounded pill. Tools (and Reference) scroll inside it; Grid stays fixed at the end. */
-    private fun buildBottomBar(): View {
+    private fun buildBottomBar(embedded: Boolean): View {
         val pill = hbox()
-        pill.background = rounded(C.PANEL, dp(30).toFloat(), C.STROKE, 1)
-        pill.elevation = dp(6).toFloat()
-        pill.clipToOutline = true
-        pill.setPadding(dp(7), dp(6), dp(7), dp(6))
+        if (!embedded) {
+            pill.background = rounded(C.PANEL, dp(30).toFloat(), C.STROKE, 1)
+            pill.elevation = dp(6).toFloat()
+            pill.clipToOutline = true
+            pill.setPadding(dp(7), dp(6), dp(7), dp(6))
+        } else pill.setPadding(dp(2), dp(2), dp(2), dp(2))
         val row = hbox()
         fun tool(t: CanvasView.Tool, icon: Icon, label: Int) {
             val b = IconButton(this, icon, null, 23)
@@ -531,13 +536,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         sc.isFillViewport = false
         sc.addView(row)
         val contentW = dp(44) * 8
-        val avail = resources.displayMetrics.widthPixels - dp(16) - dp(14) - dp(44 + 11)
-        pill.addView(sc, llp(min(contentW, max(dp(132), avail)), dp(44)))
+        val avail = if (embedded) resources.displayMetrics.widthPixels - dp(16) - dp(12) - dp(44 + 11) - dp(40)
+            else resources.displayMetrics.widthPixels - dp(16) - dp(14) - dp(44 + 11)
+        if (embedded) pill.addView(sc, llp(0, dp(44), 1f)) else pill.addView(sc, llp(min(contentW, max(dp(132), avail)), dp(44)))
 
         pill.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(26)).apply { leftMargin = dp(5); rightMargin = dp(5) })
         gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
         gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
         pill.addView(gridBtn, llp(dp(44), dp(44)))
+        if (embedded) {
+            pill.addView(IconButton(this, Icon.ARROW_UP, null, 20).onClick { setTopHidden(true) }
+                .apply { tooltipText = getString(R.string.hide_top_bar) }, llp(dp(40), dp(44)))
+        }
         updateGridButton()
         return pill
     }
@@ -602,11 +612,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun updateSidebar() {
         if (!::sideBar.isInitialized) return
         val panel = openPanel.isNotEmpty()
-        val vertical = prefs.verticalMode
         val show = !uiHidden && !panel && !prefs.sidebarHidden
         val tab = !uiHidden && !panel && prefs.sidebarHidden
-        val offX = if (vertical) 0f else (if (prefs.leftHanded) 1 else -1) * dp(80).toFloat()
-        val offY = if (vertical) -dp(60).toFloat() else 0f
+        val offX = (if (prefs.leftHanded) 1 else -1) * dp(80).toFloat()
+        val offY = 0f
         if (show && sideBar.visibility != View.VISIBLE) {
             sideBar.visibility = View.VISIBLE
             sideBar.translationX = offX; sideBar.translationY = offY; sideBar.alpha = 0f
@@ -617,7 +626,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             }.start()
         }
         sideTab.visibility = if (tab) View.VISIBLE else View.GONE
-        miniSide?.visibility = if (!uiHidden && !panel) View.VISIBLE else View.GONE
     }
 
     private fun setSidebarHidden(h: Boolean) {
@@ -628,7 +636,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun setUiHidden(h: Boolean) {
         uiHidden = h
         val vis = if (h) View.GONE else View.VISIBLE
-        topBar.visibility = vis; bottomBar.visibility = vis
+        if (prefs.verticalMode) { topBar.visibility = if (h || prefs.topBarHidden) View.GONE else View.VISIBLE; updateTopBar() }
+        else { topBar.visibility = vis; bottomBar.visibility = vis }
         if (h) closePanel()
         reference?.card?.visibility = vis
         restoreBtn.visibility = if (h) View.VISIBLE else View.GONE
@@ -1020,10 +1029,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun viewPanel(): View {
         val c = vbox()
         c.addView(switchRow(getString(R.string.vertical_mode), prefs.verticalMode) { on ->
-            prefs.verticalMode = on
-            prefs.sidebarHidden = false
-            closePanel()
-            buildChrome()
+            if (on != prefs.verticalMode) toggleVertical()
         })
         c.addView(label(getString(R.string.vertical_mode_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.flip_canvas), canvas.flipped) { canvas.flip() })

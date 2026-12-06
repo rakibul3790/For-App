@@ -171,6 +171,7 @@
     <string name="hide_interface">Hide interface</string>
     <string name="hide_side_bar">Hide side bar</string>
     <string name="hide_sliders">Hide sliders</string>
+    <string name="hide_top_bar">Hide top bar</string>
     <string name="horizon">Horizon height</string>
     <string name="hue">Hue</string>
     <string name="icons_credit">Icons</string>
@@ -367,6 +368,7 @@
     <string name="show_paper">Show paper</string>
     <string name="show_side_bar">Show side bar</string>
     <string name="show_sliders">Adjust with sliders</string>
+    <string name="show_top_bar">Show top bar</string>
     <string name="side_bar_hint">The size, opacity and colour bar on the drawing screen.</string>
     <string name="size">Size</string>
     <string name="size_invalid">Size must be 64 to 8192 px, and at most 4096 × 4096 in area</string>
@@ -438,7 +440,11 @@
     <string name="vanishing_2">Vanishing point 2</string>
     <string name="version_line">Version %1$s · sketch and colour studio</string>
     <string name="vertical_mode">Vertical mode</string>
-    <string name="vertical_mode_hint">Turns the phone upright. Size and opacity move to the top, only the colour stays at the side. Use the arrow to hide the top bar.</string>
+    <string name="vertical_mode_hint">The whole screen turns upright, canvas included. All bar buttons move together to the top (hide them with the arrow); colour, size and opacity stay on the side. Same as the rotate button in the top bar.</string>
+    <string name="vertical_off">Horizontal screen</string>
+    <string name="vertical_off_btn">Turn screen horizontal</string>
+    <string name="vertical_on">Vertical screen</string>
+    <string name="vertical_on_btn">Turn screen vertical</string>
     <string name="view">View</string>
     <string name="zoom">Zoom</string>
 </resources>

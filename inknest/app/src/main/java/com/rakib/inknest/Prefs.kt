@@ -95,6 +95,9 @@ class Prefs(ctx: Context) {
     var timelapseEnabled: Boolean
         get() = sp.getBoolean("timelapse_enabled", true)
         set(v) = putB("timelapse_enabled", v)
+    var topBarHidden: Boolean
+        get() = sp.getBoolean("top_bar_hidden", false)
+        set(v) = putB("top_bar_hidden", v)
     var verticalMode: Boolean
         get() = sp.getBoolean("vertical_mode", false)
         set(v) = putB("vertical_mode", v)
