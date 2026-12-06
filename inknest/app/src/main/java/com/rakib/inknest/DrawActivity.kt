@@ -58,6 +58,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var sizeText: TextView
     private lateinit var opacityLabel: TextView
     private lateinit var zoomText: TextView
+    private lateinit var nameText: TextView
     private lateinit var undoBtn: IconButton
     private lateinit var redoBtn: IconButton
     private lateinit var flashText: TextView
@@ -163,7 +164,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
 
         topBar = buildTopBar()
-        ui.addView(topBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(8); rightMargin = dp(8) })
+        ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
 
         sideBar = buildSideBar()
         val sideGravity = Gravity.CENTER_VERTICAL or (if (prefs.leftHanded) Gravity.END else Gravity.START)
@@ -177,14 +178,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val pg = Gravity.BOTTOM or (if (prefs.leftHanded) Gravity.START else Gravity.END)
         ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(76); rightMargin = dp(10); leftMargin = dp(10) })
 
-        flashText = label("", 13f, C.TEXT, true).apply {
-            background = rounded(0xE6202126.toInt(), dp(16).toFloat())
+        flashText = label("", 13f, 0xFFFFFFFF.toInt(), true).apply {
+            background = rounded(0xEE2A2824.toInt(), dp(16).toFloat())
             setPadding(dp(14), dp(7), dp(14), dp(7)); alpha = 0f
         }
         ui.addView(flashText, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(84) })
 
         restoreBtn = IconButton(this, Icon.FULLSCREEN).onClick { setUiHidden(false) }
-        restoreBtn.background = rounded(0x99202126.toInt(), dp(14).toFloat())
+        restoreBtn.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+        restoreBtn.elevation = dp(6).toFloat()
         restoreBtn.visibility = View.GONE
         ui.addView(restoreBtn, flp(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
 
@@ -210,54 +212,61 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.stylusButtonAction = prefs.spenButton
         canvas.twoFingerUndo = prefs.twoFingerUndo
         canvas.threeFingerRedo = prefs.threeFingerRedo
+        canvas.quickShape = prefs.quickShape
+        canvas.liquifyMode = try { LiquifyMode.valueOf(prefs.liquifyMode) } catch (e: Exception) { LiquifyMode.PUSH }
+        canvas.liquifySize = prefs.liquifySize
+        canvas.liquifyStrength = prefs.liquifyStrength
     }
 
     // ------------------------------------------------------------ bars
 
+    private fun topIcon(icon: Icon, tip: Int, onClick: () -> Unit): IconButton {
+        val b = IconButton(this, icon, null, 21).onClick(onClick)
+        b.tooltipText = getString(tip)
+        b.contentDescription = getString(tip)
+        return b
+    }
+
     private fun buildTopBar(): View {
         val bar = hbox()
-        bar.background = rounded(C.PANEL, dp(20).toFloat(), C.STROKE, 1)
-        bar.setPadding(dp(6), dp(3), dp(6), dp(3))
-        bar.addView(IconButton(this, Icon.BACK, getString(R.string.back)).onClick { onBackPressed() })
+        bar.background = rounded(C.PANEL, dp(22).toFloat(), C.STROKE, 1)
+        bar.elevation = dp(6).toFloat()
+        bar.setPadding(dp(4), dp(4), dp(6), dp(4))
+        bar.addView(topIcon(Icon.BACK, R.string.back) { onBackPressed() }, llp(dp(40), dp(40)))
 
-        zoomText = label("100%", 12f, C.TEXT, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(C.SURFACE2, dp(14).toFloat())
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            minWidth = dp(48)
-        }
-        val zbox = vbox().apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(4), 0, dp(4), 0)
-            addView(zoomText)
-            addView(label(getString(R.string.zoom), 9f, C.TEXT2).apply { gravity = Gravity.CENTER }, llp(MATCH, WRAP).apply { topMargin = dp(2) })
-            setOnClickListener { canvas.fitToScreen() }
-            setOnLongClickListener { canvas.actualPixels(); true }
-        }
-        bar.addView(zbox)
+        val info = vbox()
+        info.setPadding(dp(4), 0, dp(6), 0)
+        nameText = label(name, 14f, C.TEXT, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        zoomText = label("100%", 11f, C.TEXT2)
+        info.addView(nameText)
+        info.addView(zoomText)
+        info.setOnClickListener { canvas.fitToScreen() }
+        info.setOnLongClickListener { canvas.actualPixels(); true }
+        bar.addView(info, llp(0, WRAP, 1f))
 
+        val right = hbox()
         spenSlot = FrameLayout(this)
-        bar.addView(spenSlot)
+        right.addView(spenSlot)
         rebuildSpenToggle()
-
-        bar.addView(IconButton(this, Icon.RULER, getString(R.string.guides)).onClick { togglePanel("guides") })
-        bar.addView(IconButton(this, Icon.IMAGE, getString(R.string.reference)).onClick { toggleReference() })
-        bar.addView(IconButton(this, Icon.FLIP, getString(R.string.view)).onClick { togglePanel("view") })
-        bar.addView(IconButton(this, Icon.EXPORT, getString(R.string.export)).onClick { togglePanel("export") })
-        bar.addView(IconButton(this, Icon.CANVAS, getString(R.string.canvas)).onClick { togglePanel("canvas") })
-
+        right.addView(topIcon(Icon.RULER, R.string.guides) { togglePanel("guides") }, llp(dp(40), dp(40)))
+        right.addView(topIcon(Icon.IMAGE, R.string.reference) { toggleReference() }, llp(dp(40), dp(40)))
+        right.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(dp(40), dp(40)))
+        right.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(dp(40), dp(40)))
+        right.addView(topIcon(Icon.CANVAS, R.string.canvas) { togglePanel("canvas") }, llp(dp(40), dp(40)))
         val sc = HorizontalScrollView(this)
         sc.isHorizontalScrollBarEnabled = false
-        sc.addView(bar)
-        return sc
+        sc.addView(right)
+        bar.addView(sc, llp(WRAP, WRAP))
+        return bar
     }
 
     private fun rebuildSpenToggle() {
         spenSlot.removeAllViews()
         if (!prefs.spenSupported) return
-        val box = vbox()
-        box.gravity = Gravity.CENTER
-        box.setPadding(dp(6), 0, dp(6), 0)
+        val box = hbox()
+        box.setPadding(dp(8), dp(2), dp(6), dp(2))
+        box.background = rounded(C.SURFACE, dp(16).toFloat(), C.STROKE, 1)
+        box.addView(android.widget.ImageView(this).apply { setImageDrawable(IconDrawable(Icon.PEN, C.TEXT)) }, llp(dp(16), dp(16)))
         val sw = Switch(this)
         sw.isChecked = prefs.spenOnly
         tintSwitch(sw)
@@ -266,9 +275,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             applyCanvasSettings()
             flash(getString(if (b) R.string.spen_only_on else R.string.spen_only_off))
         }
-        box.addView(sw)
-        box.addView(label(getString(R.string.spen_only), 9f, C.TEXT2).apply { gravity = Gravity.CENTER })
-        spenSlot.addView(box)
+        sw.tooltipText = getString(R.string.spen_only)
+        box.addView(sw, llp(WRAP, WRAP).apply { leftMargin = dp(2) })
+        spenSlot.addView(box, FrameLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = dp(4); gravity = Gravity.CENTER_VERTICAL })
     }
 
     private fun buildSideBar(): View {
@@ -279,6 +288,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val v = vbox()
         v.gravity = Gravity.CENTER_HORIZONTAL
         v.background = rounded(C.PANEL, dp(26).toFloat(), C.STROKE, 1)
+        v.elevation = dp(6).toFloat()
         v.setPadding(dp(3), dp(10), dp(3), dp(8))
         v.addView(label(getString(R.string.size), 10f, C.TEXT2).apply { gravity = Gravity.CENTER })
         sizeText = label("", 10f, C.TEXT, true).apply {
@@ -300,7 +310,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         v.addView(undoBtn, llp(dp(40), dp(40)))
         v.addView(redoBtn, llp(dp(40), dp(40)))
 
-        sizeSlider.onChange = { p ->
+        sizeSlider.onChange = onChange@{ p ->
+            if (canvas.tool == CanvasView.Tool.LIQUIFY) {
+                canvas.liquifySize = sliderToSize(p, 400f).coerceAtLeast(4f)
+                prefs.liquifySize = canvas.liquifySize
+                updateSizeText()
+                canvas.previewSize = canvas.liquifySize * 2f
+                canvas.invalidate()
+                return@onChange
+            }
             val b = currentBrush()
             b.size = sliderToSize(p, b.maxSize)
             updateSizeText()
@@ -309,10 +327,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         sizeSlider.onEnd = {
             canvas.previewSize = 0f; canvas.invalidate()
+            if (openPanel == "liquify") showPanel("liquify")
             BrushLibrary.save(prefs, currentBrush())
             brushPanel?.syncFromBrush()
         }
-        opacitySlider.onChange = { p ->
+        opacitySlider.onChange = onChange@{ p ->
+            if (canvas.tool == CanvasView.Tool.LIQUIFY) {
+                canvas.liquifyStrength = max(0.02f, p); prefs.liquifyStrength = canvas.liquifyStrength
+                return@onChange
+            }
             val b = currentBrush()
             if (activeKind() == ToolKind.SMUDGE) b.strength = p else b.opacity = max(0.01f, p)
         }
@@ -325,7 +348,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun buildBottomBar(): View {
         val bar = hbox()
-        bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
+        bar.background = rounded(C.PANEL, dp(26).toFloat(), C.STROKE, 1)
+        bar.elevation = dp(6).toFloat()
         bar.setPadding(dp(8), dp(5), dp(8), dp(5))
         fun tool(t: CanvasView.Tool, icon: Icon, label: Int) {
             val b = IconButton(this, icon, null, 24)
@@ -338,6 +362,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tool(CanvasView.Tool.SMUDGE, Icon.SMUDGE, R.string.tool_smudge)
         tool(CanvasView.Tool.ERASER, Icon.ERASER, R.string.tool_eraser)
         tool(CanvasView.Tool.FILL, Icon.FILL, R.string.tool_fill)
+        tool(CanvasView.Tool.LIQUIFY, Icon.LIQUIFY, R.string.tool_liquify)
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(26)).apply { leftMargin = dp(6); rightMargin = dp(6) })
         val layersBtn = IconButton(this, Icon.LAYERS, null, 24).onClick { togglePanel("layers") }
         layersBtn.contentDescription = getString(R.string.layers)
@@ -376,11 +401,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun sizeToSlider(s: Float, maxSize: Float): Float = (ln(max(1f, s).toDouble()) / ln(maxSize.toDouble())).toFloat()
 
     private fun updateSizeText() {
-        val s = currentBrush().size
+        val s = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
         sizeText.text = if (s < 10f) String.format(Locale.US, "%.1f", s) else s.roundToInt().toString()
     }
 
     private fun syncSliders() {
+        if (canvas.tool == CanvasView.Tool.LIQUIFY) {
+            sizeSlider.value = sizeToSlider(canvas.liquifySize, 400f)
+            opacitySlider.value = canvas.liquifyStrength
+            opacityLabel.text = getString(R.string.strength)
+            updateSizeText()
+            return
+        }
         val b = currentBrush()
         sizeSlider.value = sizeToSlider(b.size, b.maxSize)
         val smudge = activeKind() == ToolKind.SMUDGE
@@ -399,11 +431,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.tool = t
         for ((k, b) in tools) b.isOn = k == t
         syncSliders()
-        if (same && openIfSame) {
-            togglePanel(if (t == CanvasView.Tool.FILL) "fill" else "brush")
-        } else if (openPanel == "brush") {
-            if (t == CanvasView.Tool.FILL) closePanel() else showPanel("brush")
-        } else if (openPanel == "fill" && t != CanvasView.Tool.FILL) closePanel()
+        val own = when (t) { CanvasView.Tool.FILL -> "fill"; CanvasView.Tool.LIQUIFY -> "liquify"; else -> "brush" }
+        if (same && openIfSame) togglePanel(own)
+        else if (openPanel == "brush" || openPanel == "fill" || openPanel == "liquify") {
+            if (own == "brush") showPanel("brush") else closePanel()
+        }
+        if (!same && t == CanvasView.Tool.LIQUIFY) flash(getString(R.string.liquify_hint_short))
     }
 
     fun setColor(c: Int) {
@@ -440,6 +473,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             "layers" -> LayersPanel(this, d).also { layersPanel = it }.view
             "color" -> ColorPanel(this).also { colorPanel = it }.view
             "fill" -> fillPanel()
+            "liquify" -> liquifyPanel()
             "guides" -> guidesPanel()
             "view" -> viewPanel()
             "export" -> exportPanel()
@@ -472,8 +506,36 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.tool_fill, c)
     }
 
+    private fun liquifyPanel(): View {
+        val c = vbox()
+        c.addView(label(getString(R.string.liquify_hint), 12f, C.TEXT2))
+        c.addView(sectionTitle(getString(R.string.liquify_mode)))
+        val modes = listOf(
+            LiquifyMode.PUSH to R.string.liq_push, LiquifyMode.PINCH to R.string.liq_pinch,
+            LiquifyMode.EXPAND to R.string.liq_expand, LiquifyMode.TWIRL_CW to R.string.liq_twirl_r,
+            LiquifyMode.TWIRL_CCW to R.string.liq_twirl_l
+        )
+        val chips = modes.map { (m, res) ->
+            chip(getString(res), canvas.liquifyMode == m) {
+                canvas.liquifyMode = m; prefs.liquifyMode = m.name; showPanel("liquify")
+            }
+        }
+        c.addView(buttonGrid(3, chips))
+        c.addView(sliderRow(getString(R.string.size), 396, (canvas.liquifySize - 4f).roundToInt(), { "${it + 4}px" }, onStop = { syncSliders() }) {
+            canvas.liquifySize = (it + 4).toFloat(); prefs.liquifySize = canvas.liquifySize
+        })
+        c.addView(sliderRow(getString(R.string.strength), 100, (canvas.liquifyStrength * 100).roundToInt(), { "$it%" }, onStop = { syncSliders() }) {
+            canvas.liquifyStrength = max(0.02f, it / 100f); prefs.liquifyStrength = canvas.liquifyStrength
+        })
+        c.addView(label(getString(R.string.liquify_tip), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+        return card(R.string.tool_liquify, c)
+    }
+
     private fun guidesPanel(): View {
         val c = vbox()
+        c.addView(switchRow(getString(R.string.quick_shape), canvas.quickShape) { canvas.quickShape = it; prefs.quickShape = it })
+        c.addView(label(getString(R.string.quick_shape_hint), 11f, C.TEXT2))
+        c.addView(sectionTitle(getString(R.string.mirror_section)))
         c.addView(switchRow(getString(R.string.symmetry), canvas.symmetry) { canvas.symmetry = it })
         c.addView(label(getString(R.string.symmetry_hint), 11f, C.TEXT2))
         c.addView(sectionTitle(getString(R.string.grid)))
@@ -535,7 +597,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         row.addView(et, llp(0, WRAP, 1f))
         row.addView(actionButton(getString(R.string.save)) {
             val n = et.text.toString().trim()
-            if (n.isNotEmpty()) { name = n; scheduleSave(); flash(getString(R.string.saved)) }
+            if (n.isNotEmpty()) { name = n; nameText.text = n; scheduleSave(); flash(getString(R.string.saved)) }
         }, llp(WRAP, WRAP).apply { leftMargin = dp(8) })
         c.addView(row, llp(MATCH, WRAP))
         c.addView(label(getString(R.string.canvas_info, d.width, d.height, d.layers.size, d.maxLayers()), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
@@ -549,7 +611,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val crow = hbox()
         for (pc in colors) {
             val sw = View(this).apply {
-                background = rounded(pc, dp(10).toFloat(), if (pc == d.paperColor) C.ACCENT else 0x55FFFFFF, if (pc == d.paperColor) dp(2) else 1)
+                background = rounded(pc, dp(10).toFloat(), if (pc == d.paperColor) C.ACCENT else C.STROKE, if (pc == d.paperColor) dp(2) else 1)
                 setOnClickListener {
                     val e = PaperEdit(d.paperColor, d.paperType, d.paperVisible); d.paperColor = pc; d.undo.push(e)
                     afterDocChange(); redraw(); showPanel("canvas")
@@ -585,6 +647,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     fun afterDocChange() {
         scheduleSave()
         updateUndoButtons()
+        onViewChanged()
     }
 
     private fun scheduleSave() {
@@ -635,7 +698,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (on) {
             if (busyView != null) return
             val f = FrameLayout(this)
-            f.setBackgroundColor(0x66000000)
+            f.setBackgroundColor(0x33000000)
             f.isClickable = true
             f.addView(ProgressBar(this), flp(WRAP, WRAP, Gravity.CENTER))
             root.addView(f, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -705,7 +768,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     override fun onViewChanged() {
-        if (::zoomText.isInitialized) zoomText.text = "${(canvas.currentScale() * 100).roundToInt()}%"
+        if (::zoomText.isInitialized) {
+            val d = doc
+            zoomText.text = "${(canvas.currentScale() * 100).roundToInt()}%" + (if (d != null) " · ${d.active.name}" else "") + (if (canvas.flipped) " · ⇋" else "")
+        }
     }
 
     override fun onUndoGesture() = doUndo()
@@ -721,6 +787,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     override fun onLayerBlocked() = flash(getString(R.string.layer_blocked))
+
+    override fun onShapeSnapped(line: Boolean, circle: Boolean) =
+        flash(getString(if (line) R.string.snap_line else if (circle) R.string.snap_circle else R.string.snap_ellipse))
 
     // ------------------------------------------------------------ images, reference, export
 

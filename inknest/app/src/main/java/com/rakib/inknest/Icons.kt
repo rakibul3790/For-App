@@ -14,7 +14,7 @@ import kotlin.math.sin
 enum class Icon {
     BACK, PLUS, CLOSE, CHECK, UNDO, REDO, BRUSH, SMUDGE, ERASER, FILL, PICKER, LAYERS, SETTINGS,
     EXPORT, IMPORT, IMAGE, RULER, FLIP, EYE, EYE_OFF, LOCK, UNLOCK, FOLDER, TRASH, MORE, DUPLICATE,
-    MERGE, RESTORE, PEN, CANVAS, CLIP, GRID, FULLSCREEN, UP, DOWN
+    MERGE, RESTORE, PEN, CANVAS, CLIP, GRID, FULLSCREEN, UP, DOWN, LIQUIFY, SHAPE
 }
 
 /** Line icons drawn in code on a 24×24 grid, so they stay crisp at any size. */
@@ -199,6 +199,17 @@ class IconDrawable(private val icon: Icon, initial: Int) : Drawable() {
             Icon.FULLSCREEN -> {
                 line(c, 4f, 9f, 4f, 4f, 9f, 4f); line(c, 15f, 4f, 20f, 4f, 20f, 9f)
                 line(c, 20f, 15f, 20f, 20f, 15f, 20f); line(c, 9f, 20f, 4f, 20f, 4f, 15f)
+            }
+            Icon.LIQUIFY -> {
+                rect.set(3.5f, 3.5f, 20.5f, 20.5f)
+                path.reset(); path.addArc(rect, 180f, 260f); c.drawPath(path, s)
+                rect.set(7.5f, 7.5f, 16.5f, 16.5f)
+                path.reset(); path.addArc(rect, 0f, 260f); c.drawPath(path, s)
+                c.drawCircle(12f, 12f, 1.6f, f)
+            }
+            Icon.SHAPE -> {
+                c.drawCircle(9f, 9f, 5.5f, s)
+                rect.set(11f, 11f, 20.5f, 20.5f); c.drawRect(rect, s)
             }
             Icon.UP -> line(c, 6f, 15f, 12f, 9f, 18f, 15f)
             Icon.DOWN -> line(c, 6f, 9f, 12f, 15f, 18f, 9f)

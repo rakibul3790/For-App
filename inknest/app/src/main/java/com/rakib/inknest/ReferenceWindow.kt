@@ -49,10 +49,10 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
 
         val frame = FrameLayout(a)
         image.scaleType = ImageView.ScaleType.MATRIX
-        image.background = rounded(0xFF0C0C0E.toInt(), a.dp(10).toFloat())
+        image.background = rounded(C.SURFACE2, a.dp(10).toFloat())
         image.clipToOutline = true
         frame.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
-        val grip = View(a).apply { background = rounded(0x99FFFFFF.toInt(), a.dp(4).toFloat()) }
+        val grip = View(a).apply { background = rounded(C.ACCENT, a.dp(4).toFloat()) }
         frame.addView(grip, FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.BOTTOM or Gravity.END))
         card.addView(frame, llp(MATCH, 0, 1f))
 

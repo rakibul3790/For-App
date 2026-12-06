@@ -111,7 +111,7 @@ class ColorPanel(private val a: DrawActivity) {
             0xFF777777.toInt(), 0xFF5C5C5C.toInt(), 0xFF424242.toInt(), 0xFF2B2B2E.toInt(), 0xFF121212.toInt())
         val SKIN = intArrayOf(0xFFFDE7D6.toInt(), 0xFFF5CFB3.toInt(), 0xFFE9B48F.toInt(), 0xFFD49A73.toInt(), 0xFFB97C57.toInt(),
             0xFF96603F.toInt(), 0xFF6E432A.toInt(), 0xFF4A2C1C.toInt(), 0xFFF2B8A2.toInt(), 0xFFC97B6B.toInt())
-        val BASIC = intArrayOf(0xFF22D3EE.toInt(), 0xFFEF4444.toInt(), 0xFF3B82F6.toInt(), 0xFF2563EB.toInt(), 0xFF14B8A6.toInt(),
+        val BASIC = intArrayOf(0xFF1F1E1B.toInt(), 0xFFEF4444.toInt(), 0xFF3B82F6.toInt(), 0xFF2563EB.toInt(), 0xFF14B8A6.toInt(),
             0xFF22C55E.toInt(), 0xFFF59E0B.toInt(), 0xFFF97316.toInt(), 0xFFFBBF24.toInt(), 0xFFA3E635.toInt(),
             0xFF84CC16.toInt(), 0xFF16A34A.toInt(), 0xFF4ADE80.toInt(), 0xFFEAB308.toInt(), 0xFFFDE047.toInt(),
             0xFFFB7185.toInt(), 0xFFE11D48.toInt(), 0xFFC026D3.toInt(), 0xFF9333EA.toInt(), 0xFF6366F1.toInt())

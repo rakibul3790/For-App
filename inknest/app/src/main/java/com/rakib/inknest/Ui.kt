@@ -27,17 +27,21 @@ import android.widget.Toast
 import kotlin.math.min
 
 object C {
-    const val BG = 0xFF111114.toInt()
-    const val PANEL = 0xF51B1C20.toInt()
-    const val SURFACE = 0xFF25262B.toInt()
-    const val SURFACE2 = 0xFF303137.toInt()
-    const val STROKE = 0xFF3A3B42.toInt()
-    const val ACCENT = 0xFF22D3EE.toInt()
-    const val ACCENT_DIM = 0x3322D3EE
-    const val ON_ACCENT = 0xFF06181C.toInt()
-    const val TEXT = 0xFFEDEEF0.toInt()
-    const val TEXT2 = 0xFF9C9EA6.toInt()
-    const val DANGER = 0xFFF0616D.toInt()
+    // Warm light palette (in the spirit of Claude's light desktop theme)
+    const val BG = 0xFFF6F5F0.toInt()          // app background
+    const val CANVAS_BG = 0xFFE7E4DB.toInt()   // around the paper
+    const val PANEL = 0xFAFFFEFB.toInt()       // floating bars and panels
+    const val SURFACE = 0xFFF4F2EC.toInt()     // rows and cards inside panels
+    const val SURFACE2 = 0xFFEBE8DF.toInt()    // chips, inputs
+    const val STROKE = 0xFFE2DED3.toInt()
+    const val ACCENT = 0xFFC96442.toInt()      // clay orange
+    const val ACCENT_SOFT = 0xFFD97757.toInt()
+    const val ACCENT_DIM = 0x22C96442
+    const val ON_ACCENT = 0xFFFFFFFF.toInt()
+    const val TEXT = 0xFF1F1E1B.toInt()
+    const val TEXT2 = 0xFF77756E.toInt()
+    const val DANGER = 0xFFB3412C.toInt()
+    const val TRACK = 0xFFDCD8CC.toInt()
 }
 
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -80,7 +84,7 @@ fun Context.sectionTitle(text: String): TextView = label(text, 12f, C.TEXT2, tru
 fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
 fun Context.dialogBuilder(): AlertDialog.Builder =
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
 
 fun Context.askText(title: String, initial: String, onOk: (String) -> Unit) {
     val et = EditText(this).apply {
@@ -108,8 +112,8 @@ fun Context.confirm(title: String, msg: String, okText: String, onOk: () -> Unit
 
 fun tintSwitch(s: Switch) {
     val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-    s.thumbTintList = ColorStateList(states, intArrayOf(C.ACCENT, 0xFFE0E0E0.toInt()))
-    s.trackTintList = ColorStateList(states, intArrayOf(0x8822D3EE.toInt(), 0xFF55565C.toInt()))
+    s.thumbTintList = ColorStateList(states, intArrayOf(C.ACCENT, 0xFFFFFFFF.toInt()))
+    s.trackTintList = ColorStateList(states, intArrayOf(0x66C96442, C.TRACK))
 }
 
 fun Context.switchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
@@ -141,7 +145,7 @@ fun Context.sliderRow(
     sb.progress = value
     sb.progressTintList = ColorStateList.valueOf(C.ACCENT)
     sb.thumbTintList = ColorStateList.valueOf(C.ACCENT)
-    sb.progressBackgroundTintList = ColorStateList.valueOf(0xFF55565C.toInt())
+    sb.progressBackgroundTintList = ColorStateList.valueOf(C.TRACK)
     sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
             v.text = format(p)
@@ -156,7 +160,7 @@ fun Context.sliderRow(
 
 fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
     label(text, 13f, if (selected) C.ON_ACCENT else C.TEXT, selected).apply {
-        background = rounded(if (selected) C.ACCENT else C.SURFACE2, dp(16).toFloat())
+        background = if (selected) rounded(C.ACCENT, dp(16).toFloat()) else rounded(C.SURFACE, dp(16).toFloat(), C.STROKE, 1)
         setPadding(dp(12), dp(6), dp(12), dp(6))
         gravity = Gravity.CENTER
         setOnClickListener { onClick() }
@@ -164,7 +168,7 @@ fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): TextView
 
 fun Context.actionButton(text: String, primary: Boolean = false, onClick: () -> Unit): TextView =
     label(text, 13f, if (primary) C.ON_ACCENT else C.TEXT, true).apply {
-        background = rounded(if (primary) C.ACCENT else C.SURFACE2, dp(12).toFloat())
+        background = if (primary) rounded(C.ACCENT, dp(12).toFloat()) else rounded(C.SURFACE, dp(12).toFloat(), C.STROKE, 1)
         setPadding(dp(12), dp(10), dp(12), dp(10))
         gravity = Gravity.CENTER
         maxLines = 2
@@ -193,7 +197,8 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
     card.background = rounded(C.PANEL, dp(18).toFloat(), C.STROKE, 1)
     card.setPadding(dp(14), dp(6), dp(14), dp(10))
     card.isClickable = true
-    val handle = View(this).apply { background = rounded(0xFF55565C.toInt(), dp(2).toFloat()) }
+    card.elevation = dp(10).toFloat()
+    val handle = View(this).apply { background = rounded(C.TRACK, dp(2).toFloat()) }
     card.addView(handle, llp(dp(36), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(4) })
     val head = hbox()
     head.addView(label(title, 17f, C.TEXT, true), llp(0, WRAP, 1f))
@@ -247,7 +252,7 @@ class IconButton(ctx: Context, icon: Icon, text: String? = null, iconDp: Int = 2
         icd.color = if (isOn) C.ACCENT else C.TEXT
         val r = context.dp(12).toFloat()
         background = RippleDrawable(
-            ColorStateList.valueOf(0x33FFFFFF),
+            ColorStateList.valueOf(0x1F000000),
             if (isOn) rounded(C.ACCENT_DIM, r) else null,
             rounded(0xFFFFFFFF.toInt(), r)
         )
@@ -273,8 +278,11 @@ class ColorDot(ctx: Context) : View(ctx) {
         c.drawCircle(width / 2f, height / 2f, r - context.dp(3), p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = context.dp(2).toFloat()
-        p.color = 0xCCFFFFFF.toInt()
-        c.drawCircle(width / 2f, height / 2f, r - context.dp(1), p)
+        p.color = 0xFFFFFFFF.toInt()
+        c.drawCircle(width / 2f, height / 2f, r - context.dp(1.5f), p)
+        p.strokeWidth = context.dp(1).toFloat()
+        p.color = 0x33000000
+        c.drawCircle(width / 2f, height / 2f, r - context.dp(0.5f), p)
     }
 }
 
@@ -285,9 +293,12 @@ class VSlider(ctx: Context) : View(ctx) {
     var onChange: ((Float) -> Unit)? = null
     var onStart: (() -> Unit)? = null
     var onEnd: (() -> Unit)? = null
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A3B42.toInt() }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.TRACK }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.ACCENT }
-    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF5F5F5.toInt() }
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(4f, 0f, 1f, 0x40000000) }
+    private val thumbRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.ACCENT; style = Paint.Style.STROKE; strokeWidth = 3f }
+
+    init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
     private val r = RectF()
 
     private fun pad() = context.dp(8).toFloat()
@@ -304,6 +315,7 @@ class VSlider(ctx: Context) : View(ctx) {
         val th = context.dp(9).toFloat(); val tW = context.dp(24).toFloat()
         r.set(cx - tW / 2, y - th / 2, cx + tW / 2, y + th / 2)
         c.drawRoundRect(r, th / 2, th / 2, thumb)
+        c.drawRoundRect(r, th / 2, th / 2, thumbRing)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

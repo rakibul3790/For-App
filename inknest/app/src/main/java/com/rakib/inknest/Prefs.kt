@@ -55,6 +55,18 @@ class Prefs(ctx: Context) {
     var fillExpand: Int
         get() = sp.getInt("fill_expand", 2)
         set(v) { sp.edit().putInt("fill_expand", v).apply() }
+    var quickShape: Boolean
+        get() = sp.getBoolean("quick_shape", true)
+        set(v) = putB("quick_shape", v)
+    var liquifyMode: String
+        get() = str("liq_mode", "PUSH")
+        set(v) = put("liq_mode", v)
+    var liquifySize: Float
+        get() = sp.getFloat("liq_size", 120f)
+        set(v) { sp.edit().putFloat("liq_size", v).apply() }
+    var liquifyStrength: Float
+        get() = sp.getFloat("liq_strength", 0.5f)
+        set(v) { sp.edit().putFloat("liq_strength", v).apply() }
     var fillSampleAll: Boolean
         get() = sp.getBoolean("fill_all", true)
         set(v) = putB("fill_all", v)

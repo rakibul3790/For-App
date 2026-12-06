@@ -37,9 +37,10 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onStylusSeen()
         fun onLayerBlocked()
         fun onError(where: String, e: Throwable)
+        fun onShapeSnapped(line: Boolean, circle: Boolean)
     }
 
-    enum class Tool { BRUSH, SMUDGE, ERASER, FILL }
+    enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY }
 
     companion object {
         private const val M_NONE = 0
@@ -70,6 +71,10 @@ class CanvasView(ctx: Context) : View(ctx) {
     var twoFingerUndo = true
     var threeFingerRedo = true
     var eyedropperArmed = false
+    var quickShape = true
+    var liquifyMode = LiquifyMode.PUSH
+    var liquifySize = 120f
+    var liquifyStrength = 0.5f
     var inputEnabled = true
     var previewSize = 0f
     var flipped = false
@@ -85,6 +90,16 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     private var mode = M_NONE
     private var stroke: StrokeEngine? = null
+    private var liq: LiquifyEngine? = null
+    private var strokeKind = ToolKind.PAINT
+    private var snapped = false
+    private var qx = FloatArray(512)
+    private var qy = FloatArray(512)
+    private var qn = 0
+    private var qp = 0f
+    private var anchorX = 0f
+    private var anchorY = 0f
+    private val holdCheck = Runnable { tryQuickShape() }
     private var strokeIsFinger = false
     private var strokeStart = 0L
     private var strokeDist = 0f
@@ -120,11 +135,11 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var hoverY = 0f
     private var hoverEraser = false
 
-    private val borderPaint = Paint().apply { color = 0xFF000000.toInt(); style = Paint.Style.STROKE; strokeWidth = 0f }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL }
     private val guidePaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0f }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; color = 0xCC22D3EE.toInt()
+        style = Paint.Style.STROKE; color = 0xCCC96442.toInt()
         pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
     }
 
@@ -216,7 +231,7 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var drawFailed = false
 
     override fun onDraw(c: Canvas) {
-        if (drawFailed) { c.drawColor(C.BG); return }
+        if (drawFailed) { c.drawColor(C.CANVAS_BG); return }
         try {
             drawContent(c)
         } catch (e: Throwable) {
@@ -226,12 +241,14 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     private fun drawContent(c: Canvas) {
-        c.drawColor(C.BG)
+        c.drawColor(C.CANVAS_BG)
         val d = doc ?: return
         val dw = d.width.toFloat(); val dh = d.height.toFloat()
+        val s0 = max(0.0001f, currentScale())
         c.save()
         c.concat(viewM)
-        c.drawRect(-1f, -1f, dw + 1f, dh + 1f, borderPaint)
+        shadowPaint.setShadowLayer(context.dp(14) / s0, 0f, context.dp(3) / s0, 0x30000000)
+        c.drawRect(0f, 0f, dw, dh, shadowPaint)
         c.save()
         c.clipRect(0f, 0f, dw, dh)
         Renderer.drawPaper(c, d)
@@ -253,7 +270,13 @@ class CanvasView(ctx: Context) : View(ctx) {
         if (hovering && mode != M_DRAW) {
             val kind = if (hoverEraser || tool == Tool.ERASER) ToolKind.ERASE else if (tool == Tool.SMUDGE) ToolKind.SMUDGE else ToolKind.PAINT
             val b = listener?.brushFor(kind)
-            if (b != null && tool != Tool.FILL) {
+            if (tool == Tool.LIQUIFY) {
+                val r = max(2f, liquifySize * sc)
+                ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
+                c.drawCircle(hoverX, hoverY, r, ringPaint)
+                ringPaint.strokeWidth = 1.3f; ringPaint.color = 0xEEFFFFFF.toInt()
+                c.drawCircle(hoverX, hoverY, r, ringPaint)
+            } else if (b != null && tool != Tool.FILL) {
                 val r = max(2f, b.size / 2f * sc)
                 ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
                 c.drawCircle(hoverX, hoverY, r, ringPaint)
@@ -281,14 +304,14 @@ class CanvasView(ctx: Context) : View(ctx) {
     private fun drawGuides(c: Canvas, d: Document) {
         val dw = d.width.toFloat(); val dh = d.height.toFloat()
         if (gridOn && gridSize >= 4) {
-            guidePaint.color = 0x5522D3EE
+            guidePaint.color = 0x553B82F6
             var x = gridSize.toFloat()
             while (x < dw) { c.drawLine(x, 0f, x, dh, guidePaint); x += gridSize }
             var y = gridSize.toFloat()
             while (y < dh) { c.drawLine(0f, y, dw, y, guidePaint); y += gridSize }
         }
         if (divisions >= 2) {
-            guidePaint.color = 0xAAF472B6.toInt()
+            guidePaint.color = 0xAAC96442.toInt()
             for (i in 1 until divisions) {
                 val x = dw * i / divisions; val y = dh * i / divisions
                 c.drawLine(x, 0f, x, dh, guidePaint)
@@ -327,7 +350,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         try {
             handleTouch(e)
         } catch (t: Throwable) {
-            stroke = null; mode = M_NONE
+            stroke = null; liq = null; mode = M_NONE
             listener?.onError("Touch / drawing", t)
         }
         return true
@@ -460,6 +483,19 @@ class CanvasView(ctx: Context) : View(ctx) {
         val d = doc ?: return
         val layer = d.active
         if (layer.locked || !layer.visible) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
+        if (tool == Tool.LIQUIFY && !eraser) {
+            strokeIsFinger = !pen
+            strokeStart = e.eventTime; strokeDist = 0f
+            drawId = e.getPointerId(0)
+            lastSX = e.x; lastSY = e.y
+            val l = LiquifyEngine(d, layer, liquifyMode, liquifySize, liquifyStrength)
+            liq = l
+            mode = M_DRAW
+            val p0 = toDoc(e.x, e.y)
+            l.begin(p0[0], p0[1], pressure(e, 0))
+            invalidate()
+            return
+        }
         val kind = when {
             eraser || tool == Tool.ERASER -> ToolKind.ERASE
             tool == Tool.SMUDGE -> ToolKind.SMUDGE
@@ -473,30 +509,95 @@ class CanvasView(ctx: Context) : View(ctx) {
         lastSX = e.x; lastSY = e.y
         val s = StrokeEngine(d, layer, brush, kind, color, gamma, symmetry)
         stroke = s
+        strokeKind = kind
+        snapped = false
         mode = M_DRAW
         val p = toDoc(e.x, e.y)
+        qn = 0; qp = 0f
+        record(p[0], p[1], pressure(e, 0))
         s.begin(p[0], p[1], pressure(e, 0), tilt(e, 0), orient(e, 0))
+        anchorX = e.x; anchorY = e.y
+        armHold()
         invalidate()
     }
 
     private fun moveStroke(e: MotionEvent) {
+        val lq = liq
+        if (lq != null) {
+            val i = e.findPointerIndex(drawId)
+            if (i < 0) return
+            for (h in 0 until e.historySize) {
+                val p = toDoc(e.getHistoricalX(i, h), e.getHistoricalY(i, h))
+                lq.add(p[0], p[1], pressure(e, i, h))
+            }
+            val p = toDoc(e.getX(i), e.getY(i))
+            lq.add(p[0], p[1], pressure(e, i))
+            invalidate()
+            return
+        }
         val s = stroke ?: return
+        if (snapped) return
         val i = e.findPointerIndex(drawId)
         if (i < 0) return
         for (h in 0 until e.historySize) {
             val x = e.getHistoricalX(i, h); val y = e.getHistoricalY(i, h)
             strokeDist += hypot(x - lastSX, y - lastSY); lastSX = x; lastSY = y
             val p = toDoc(x, y)
+            record(p[0], p[1], pressure(e, i, h))
             s.add(p[0], p[1], pressure(e, i, h), tilt(e, i, h), orient(e, i, h))
         }
         val x = e.getX(i); val y = e.getY(i)
         strokeDist += hypot(x - lastSX, y - lastSY); lastSX = x; lastSY = y
         val p = toDoc(x, y)
+        record(p[0], p[1], pressure(e, i))
         s.add(p[0], p[1], pressure(e, i), tilt(e, i), orient(e, i))
+        if (hypot(x - anchorX, y - anchorY) > context.dp(6)) { anchorX = x; anchorY = y; armHold() }
+        invalidate()
+    }
+
+    private fun record(x: Float, y: Float, p: Float) {
+        if (qn >= qx.size) { qx = qx.copyOf(qx.size * 2); qy = qy.copyOf(qy.size * 2) }
+        qx[qn] = x; qy[qn] = y; qn++; qp += p
+    }
+
+    private fun armHold() {
+        removeCallbacks(holdCheck)
+        if (quickShape && strokeKind != ToolKind.SMUDGE) postDelayed(holdCheck, 550)
+    }
+
+    private fun tryQuickShape() {
+        if (mode != M_DRAW || snapped || !quickShape) return
+        val d = doc ?: return
+        val s = stroke ?: return
+        val res = try { QuickShape.detect(qx, qy, qn) } catch (e: Throwable) { null } ?: return
+        val b = listener?.brushFor(strokeKind)?.copy() ?: return
+        b.stabilizer = 0f; b.taper = 0f; b.scatter = 0f
+        s.end()
+        if (s.touched) s.edit.swap(d)
+        val pr = (qp / max(1, qn)).coerceIn(0.05f, 1f)
+        val ns = StrokeEngine(d, d.active, b, strokeKind, color, gamma, symmetry)
+        val pts = res.points
+        ns.begin(pts[0], pts[1], pr, 0f, 0f)
+        var k = 2
+        while (k + 1 < pts.size) { ns.add(pts[k], pts[k + 1], pr, 0f, 0f); k += 2 }
+        stroke = ns
+        snapped = true
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        listener?.onShapeSnapped(res.isLine, res.isCircle)
         invalidate()
     }
 
     private fun endStroke() {
+        removeCallbacks(holdCheck)
+        val lq = liq
+        if (lq != null) {
+            liq = null
+            lq.end()
+            if (lq.touched) { doc?.undo?.push(lq.edit); listener?.onStrokeCommitted() }
+            invalidate()
+            return
+        }
+        snapped = false
         val s = stroke ?: return
         stroke = null
         s.end()
@@ -508,6 +609,16 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     private fun cancelStroke() {
+        removeCallbacks(holdCheck)
+        snapped = false
+        val lq = liq
+        if (lq != null) {
+            liq = null
+            val d0 = doc
+            if (lq.touched && d0 != null) lq.edit.swap(d0)
+            invalidate()
+            return
+        }
         val s = stroke ?: return
         stroke = null
         s.end()

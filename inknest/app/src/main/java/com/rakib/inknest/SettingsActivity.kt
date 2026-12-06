@@ -37,7 +37,7 @@ class SettingsActivity : BaseActivity() {
         val head = hbox()
         head.setPadding(dp(8), dp(10), dp(16), dp(6))
         head.addView(IconButton(this, Icon.BACK).onClick { finish() }, llp(dp(46), dp(46)))
-        head.addView(label(getString(R.string.settings), 22f, C.TEXT, true), llp(0, WRAP, 1f).apply { leftMargin = dp(6) })
+        head.addView(label(getString(R.string.settings), 24f, C.TEXT, true).apply { typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD) }, llp(0, WRAP, 1f).apply { leftMargin = dp(6) })
         root.addView(head, llp(MATCH, WRAP))
         val sv = ScrollView(this)
         body = vbox()
@@ -50,7 +50,7 @@ class SettingsActivity : BaseActivity() {
     private fun group(title: String): LinearLayout {
         body.addView(sectionTitle(title).apply { setPadding(dp(4), dp(18), 0, dp(6)) })
         val g = vbox()
-        g.background = rounded(C.SURFACE, dp(16).toFloat())
+        g.background = rounded(C.PANEL, dp(18).toFloat(), C.STROKE, 1)
         g.setPadding(dp(14), dp(8), dp(14), dp(10))
         body.addView(g, llp(MATCH, WRAP))
         return g
@@ -150,7 +150,7 @@ class SettingsActivity : BaseActivity() {
 /** Draws the pressure response curve (light → firm). */
 class CurveView(ctx: Context) : View(ctx) {
     var gamma = 1f
-    private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A3B42.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f }
+    private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.STROKE; style = Paint.Style.STROKE; strokeWidth = 2f }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.ACCENT; style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND }
     private val path = Path()
 

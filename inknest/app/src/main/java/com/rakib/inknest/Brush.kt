@@ -45,7 +45,9 @@ class Brush(
     val shape: TipShape = TipShape.ROUND,
     var angle: Float = 45f,
     var roundness: Float = 1f,
-    val maxSize: Float = 500f
+    val maxSize: Float = 500f,
+    /** Own pressure curve for this brush (0 soft … 1 firm), or -1 to use the app setting. */
+    var curve: Float = -1f
 ) {
     private var defaults: JSONObject? = null
 
@@ -58,6 +60,7 @@ class Brush(
         put("pressureSize", pressureSize); put("pressureOpacity", pressureOpacity); put("tilt", tilt)
         put("stabilizer", stabilizer.toDouble()); put("taper", taper.toDouble()); put("scatter", scatter.toDouble())
         put("strength", strength.toDouble()); put("angle", angle.toDouble()); put("roundness", roundness.toDouble())
+        put("curve", curve.toDouble())
     }
 
     fun load(j: JSONObject) {
@@ -70,6 +73,7 @@ class Brush(
         tilt = j.optBoolean("tilt", tilt)
         stabilizer = f("stabilizer", stabilizer); taper = f("taper", taper); scatter = f("scatter", scatter)
         strength = f("strength", strength); angle = f("angle", angle); roundness = f("roundness", roundness)
+        curve = f("curve", curve)
     }
 
     fun reset() { defaults?.let { load(it) } }
@@ -218,7 +222,8 @@ class StrokeEngine(
         smBuf?.recycle(); smBuf = null; smCanvas = null
     }
 
-    private fun mapP(p: Float) = p.coerceIn(0f, 1f).pow(gamma)
+    private val g = if (brush.curve >= 0f) kotlin.math.exp((brush.curve - 0.5f) * 2.2f) else gamma
+    private fun mapP(p: Float) = p.coerceIn(0f, 1f).pow(g)
 
     private fun taperF(): Float {
         if (brush.taper <= 0.01f) return 1f
@@ -420,7 +425,7 @@ object BrushPreview {
         b.stabilizer = 0f
         b.scatter = min(b.scatter, 0.1f)
         if (b.opacity < 0.35f) b.opacity = 0.35f
-        val e = StrokeEngine(doc, layer, b, ToolKind.PAINT, 0xFFEDEDED.toInt(), 1f, false)
+        val e = StrokeEngine(doc, layer, b, ToolKind.PAINT, 0xFF2E2C28.toInt(), 1f, false)
         val n = 80
         for (i in 0..n) {
             val t = i / n.toFloat()

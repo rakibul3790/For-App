@@ -131,6 +131,24 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         settings.addView(a.switchRow(a.getString(R.string.pressure_size), b.pressureSize) { b.pressureSize = it; save(); rebuildPreviews() })
         settings.addView(a.switchRow(a.getString(R.string.pressure_opacity), b.pressureOpacity) { b.pressureOpacity = it; save(); rebuildPreviews() })
         settings.addView(a.switchRow(a.getString(R.string.tilt_shading), b.tilt) { b.tilt = it; save() })
+        val curveBox = a.vbox()
+        fun buildCurve() {
+            curveBox.removeAllViews()
+            if (b.curve < 0f) return
+            val cv = CurveView(a)
+            cv.gamma = kotlin.math.exp((b.curve - 0.5f) * 2.2f)
+            curveBox.addView(a.sliderRow(a.getString(R.string.pressure_soft_firm), 100, (b.curve * 100).roundToInt(), { "$it" }, onStop = { save() }) {
+                b.curve = it / 100f
+                cv.gamma = kotlin.math.exp((b.curve - 0.5f) * 2.2f); cv.invalidate()
+            })
+            curveBox.addView(cv, llp(MATCH, a.dp(70)).apply { topMargin = a.dp(4) })
+        }
+        settings.addView(a.switchRow(a.getString(R.string.own_curve), b.curve >= 0f) {
+            b.curve = if (it) a.prefs.pressureCurve else -1f
+            save(); buildCurve()
+        })
+        settings.addView(curveBox, llp(MATCH, WRAP))
+        buildCurve()
         if (a.prefs.spenSupported) {
             settings.addView(a.switchRow(a.getString(R.string.spen_button_eraser), a.prefs.spenButton == "eraser") {
                 a.prefs.spenButton = if (it) "eraser" else "none"; a.applyCanvasSettings()

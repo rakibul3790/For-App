@@ -56,7 +56,7 @@ class MainActivity : BaseActivity() {
         val head = hbox()
         head.setPadding(dp(18), dp(14), dp(10), dp(6))
         val titles = vbox()
-        titles.addView(label("InkNest", 26f, C.TEXT, true))
+        titles.addView(label("InkNest", 28f, C.TEXT, true).apply { typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD) })
         titles.addView(label(getString(R.string.gallery_subtitle), 13f, C.TEXT2))
         head.addView(titles, llp(0, WRAP, 1f))
         head.addView(IconButton(this, Icon.IMPORT, getString(R.string.import_)).onClick { importMenu() }, llp(dp(56), WRAP))
@@ -177,7 +177,8 @@ class MainActivity : BaseActivity() {
 
     private fun continueCard(m: ProjectStore.Meta): View {
         val card = hbox()
-        card.background = rounded(C.SURFACE, dp(18).toFloat(), C.STROKE, 1)
+        card.background = rounded(C.PANEL, dp(20).toFloat(), C.STROKE, 1)
+        card.elevation = dp(3).toFloat()
         card.setPadding(dp(10), dp(10), dp(14), dp(10))
         val iv = ImageView(this)
         iv.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -190,7 +191,11 @@ class MainActivity : BaseActivity() {
         t.addView(label(m.name, 18f, C.TEXT, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         t.addView(label(info(m), 12f, C.TEXT2))
         card.addView(t, llp(0, WRAP, 1f).apply { leftMargin = dp(14) })
-        card.addView(IconButton(this, Icon.BRUSH).apply { isOn = true; isClickable = false }, llp(dp(44), dp(44)))
+        card.addView(IconButton(this, Icon.BRUSH, null, 20).apply {
+            isClickable = false
+            background = rounded(C.ACCENT, dp(22).toFloat())
+            (getChildAt(0) as android.widget.ImageView).setImageDrawable(IconDrawable(Icon.BRUSH, 0xFFFFFFFF.toInt()))
+        }, llp(dp(44), dp(44)))
         card.setOnClickListener { open(m.id) }
         return card
     }
@@ -198,7 +203,10 @@ class MainActivity : BaseActivity() {
     private fun newCard(w: Int, h: Int): View {
         val card = vbox()
         card.gravity = Gravity.CENTER
-        card.background = rounded(C.SURFACE, dp(18).toFloat(), C.ACCENT, dp(1.5f))
+        card.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(C.ACCENT_DIM); cornerRadius = dp(20).toFloat()
+            setStroke(dp(1.5f), C.ACCENT, dp(7).toFloat(), dp(5).toFloat())
+        }
         val plus = ImageView(this).apply { setImageDrawable(IconDrawable(Icon.PLUS, C.ACCENT)) }
         card.addView(plus, llp(dp(42), dp(42)))
         card.addView(label(getString(R.string.new_canvas), 15f, C.TEXT, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
@@ -212,11 +220,12 @@ class MainActivity : BaseActivity() {
 
     private fun projectCard(m: ProjectStore.Meta, w: Int, thumbH: Int, h: Int): View {
         val card = vbox()
-        card.background = rounded(C.SURFACE, dp(18).toFloat(), C.STROKE, 1)
+        card.background = rounded(C.PANEL, dp(20).toFloat(), C.STROKE, 1)
+        card.elevation = dp(3).toFloat()
         card.setPadding(dp(8), dp(8), dp(8), dp(8))
         val iv = ImageView(this)
         iv.scaleType = ImageView.ScaleType.FIT_CENTER
-        iv.background = rounded(0xFF1A1B1F.toInt(), dp(12).toFloat())
+        iv.background = rounded(C.SURFACE2, dp(12).toFloat())
         iv.clipToOutline = true
         loadThumb(m, iv)
         card.addView(iv, llp(MATCH, thumbH - dp(8)))
@@ -388,7 +397,7 @@ class MainActivity : BaseActivity() {
         fun buildCol() {
             colRow.removeAllViews()
             for (c in colors) colRow.addView(View(this).apply {
-                background = rounded(c, dp(10).toFloat(), if (c == paperColor) C.ACCENT else 0x55FFFFFF, if (c == paperColor) dp(2) else 1)
+                background = rounded(c, dp(10).toFloat(), if (c == paperColor) C.ACCENT else C.STROKE, if (c == paperColor) dp(2) else 1)
                 setOnClickListener { paperColor = c; buildCol() }
             }, llp(0, dp(32), 1f).apply { rightMargin = dp(6) })
         }
@@ -436,7 +445,7 @@ class MainActivity : BaseActivity() {
     )
 
     private fun createCanvas(name: String, w: Int, h: Int, paper: PaperType, paperColor: Int, folder: String, image: Uri?) {
-        val busy = FrameLayout(this).apply { setBackgroundColor(0x66000000); isClickable = true; addView(android.widget.ProgressBar(this@MainActivity), flp(WRAP, WRAP, Gravity.CENTER)) }
+        val busy = FrameLayout(this).apply { setBackgroundColor(0x33000000); isClickable = true; addView(android.widget.ProgressBar(this@MainActivity), flp(WRAP, WRAP, Gravity.CENTER)) }
         (window.decorView as FrameLayout).addView(busy, FrameLayout.LayoutParams(MATCH, MATCH))
         worker.execute {
             val id = try {

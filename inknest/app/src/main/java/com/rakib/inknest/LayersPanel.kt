@@ -1,6 +1,10 @@
 package com.rakib.inknest
 
+import android.annotation.SuppressLint
 import android.graphics.Canvas
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import kotlin.math.abs
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -16,6 +20,9 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     private val list: LinearLayout = a.vbox()
     private val props: LinearLayout = a.vbox()
     private var opacityStart: LayerProps? = null
+    private val rows = ArrayList<View>()
+    private var dragFrom = -1
+    private var dragTo = -1
 
     init {
         val content = a.vbox()
@@ -32,6 +39,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     fun refresh() {
         buildList()
         buildProps()
+        a.onViewChanged()
     }
 
     fun refreshThumbs() = buildList()
@@ -46,6 +54,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
 
     private fun buildList() {
         list.removeAllViews()
+        rows.clear()
+        list.addView(a.label(a.getString(R.string.layers_drag_hint), 11f, C.TEXT2).apply { setPadding(a.dp(2), 0, 0, a.dp(6)) })
         for (i in doc.layers.indices.reversed()) {
             val l = doc.layers[i]
             val active = i == doc.activeIndex
@@ -74,9 +84,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             }
             lock.isOn = l.locked
             row.addView(lock, llp(a.dp(38), a.dp(38)))
-            row.setOnClickListener {
-                if (doc.activeIndex == i) rename(l) else { doc.activeIndex = i; refresh() }
-            }
+            attachDrag(row, rows.size, i, active)
+            rows.add(row)
             list.addView(row, llp(MATCH, WRAP).apply { bottomMargin = a.dp(5) })
         }
         // Paper
@@ -95,6 +104,84 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         }, llp(a.dp(38), a.dp(38)))
         row.setOnClickListener { a.showPanel("canvas") }
         list.addView(row, llp(MATCH, WRAP))
+    }
+
+    /** Long-press a layer, then drag it up or down to change the order. A short tap selects it. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachDrag(row: View, pos: Int, layerIdx: Int, active: Boolean) {
+        var downY = 0f
+        var dragging = false
+        var moved = false
+        val start = Runnable {
+            dragging = true
+            dragFrom = pos; dragTo = pos
+            row.parent?.requestDisallowInterceptTouchEvent(true)
+            row.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            row.elevation = a.dp(10).toFloat()
+            row.background = rounded(C.PANEL, a.dp(12).toFloat(), C.ACCENT, a.dp(2))
+            row.animate().scaleX(1.03f).scaleY(1.03f).setDuration(120).start()
+        }
+        row.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = e.rawY; dragging = false; moved = false
+                    v.postDelayed(start, 380)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - downY
+                    if (!dragging) {
+                        if (abs(dy) > a.dp(8)) { moved = true; v.removeCallbacks(start) }
+                    } else {
+                        v.translationY = dy
+                        updateTarget(pos, dy, v.height + a.dp(5))
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.removeCallbacks(start)
+                    if (dragging) finishDrag()
+                    else if (!moved) {
+                        if (active) rename(doc.layers[layerIdx]) else { doc.activeIndex = layerIdx; refresh() }
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(start)
+                    if (dragging) finishDrag()
+                }
+            }
+            true
+        }
+    }
+
+    private fun updateTarget(from: Int, dy: Float, pitch: Int) {
+        if (pitch <= 0) return
+        val target = (from + Math.round(dy / pitch)).coerceIn(0, rows.size - 1)
+        if (target == dragTo) return
+        dragTo = target
+        for (k in rows.indices) {
+            if (k == from) continue
+            val shift = when {
+                from < target && k in (from + 1)..target -> -pitch.toFloat()
+                from > target && k in target until from -> pitch.toFloat()
+                else -> 0f
+            }
+            rows[k].animate().translationY(shift).setDuration(140).start()
+        }
+    }
+
+    private fun finishDrag() {
+        val from = dragFrom; val to = dragTo
+        dragFrom = -1; dragTo = -1
+        if (from < 0 || to < 0 || from == to) { buildList(); return }
+        val n = doc.layers.size
+        val fromL = n - 1 - from
+        val toL = n - 1 - to
+        val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+        val l = doc.layers.removeAt(fromL)
+        doc.layers.add(toL, l)
+        doc.activeIndex = toL
+        doc.undo.push(e)
+        a.flash(a.getString(R.string.layer_moved))
+        changed()
     }
 
     private fun buildProps() {
@@ -131,8 +218,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             val e = PropsEdit(l, l.props()); l.reference = it; doc.undo.push(e); changed(false)
         })
         val btns = listOf(
-            a.actionButton(a.getString(R.string.move_up)) { move(1) },
-            a.actionButton(a.getString(R.string.move_down)) { move(-1) },
             a.actionButton(a.getString(R.string.merge_down)) { mergeDown() },
             a.actionButton(a.getString(R.string.clear_layer)) { clear() }
         )
@@ -173,18 +258,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         doc.activeIndex = (doc.activeIndex - 1).coerceAtLeast(0)
         doc.undo.push(e)
         a.flash(a.getString(R.string.layer_deleted))
-        changed()
-    }
-
-    private fun move(dir: Int) {
-        val i = doc.activeIndex
-        val j = i + dir
-        if (j < 0 || j >= doc.layers.size) return
-        val e = LayerStack(ArrayList(doc.layers), i)
-        val l = doc.layers.removeAt(i)
-        doc.layers.add(j, l)
-        doc.activeIndex = j
-        doc.undo.push(e)
         changed()
     }
 
