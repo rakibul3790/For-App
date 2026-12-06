@@ -51,7 +51,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var sideBar: View
     private lateinit var bottomBar: View
     private lateinit var panelHost: FrameLayout
-    private lateinit var spenSlot: FrameLayout
+    private lateinit var sideTab: IconButton
+    private lateinit var spenBtn: IconButton
+    private lateinit var spenDivider: View
+    private lateinit var layersBtn: IconButton
+    private lateinit var gridBtn: IconButton
+    private lateinit var refBtn: IconButton
+    private lateinit var customBar: LinearLayout
     private lateinit var colorDot: ColorDot
     private lateinit var sizeSlider: VSlider
     private lateinit var opacitySlider: VSlider
@@ -152,6 +158,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
         canvas = CanvasView(this)
         canvas.listener = this
+        canvas.guides.load(prefs)
         canvas.setDocument(d)
         root.addView(canvas, FrameLayout.LayoutParams(MATCH, MATCH))
 
@@ -166,9 +173,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         topBar = buildTopBar()
         ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
 
+        val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
         sideBar = buildSideBar()
-        val sideGravity = Gravity.CENTER_VERTICAL or (if (prefs.leftHanded) Gravity.END else Gravity.START)
-        ui.addView(sideBar, flp(dp(54), WRAP, sideGravity).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
+        sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+        sideTab.elevation = dp(5).toFloat()
+        sideTab.setPadding(0, 0, 0, 0)
+        sideTab.tooltipText = getString(R.string.show_side_bar)
+        ui.addView(sideTab, flp(dp(26), dp(64), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
 
         bottomBar = buildBottomBar()
         ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
@@ -176,16 +189,30 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         panelHost = FrameLayout(this)
         panelHost.visibility = View.GONE
         val pg = Gravity.BOTTOM or (if (prefs.leftHanded) Gravity.START else Gravity.END)
-        ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(76); rightMargin = dp(10); leftMargin = dp(10) })
+        ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(80); rightMargin = dp(10); leftMargin = dp(10) })
 
         flashText = label("", 13f, 0xFFFFFFFF.toInt(), true).apply {
             background = rounded(0xEE2A2824.toInt(), dp(16).toFloat())
             setPadding(dp(14), dp(7), dp(14), dp(7)); alpha = 0f
         }
-        ui.addView(flashText, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(84) })
+        ui.addView(flashText, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(80) })
+
+        customBar = hbox().apply {
+            background = rounded(C.ACCENT, dp(20).toFloat())
+            elevation = dp(6).toFloat()
+            setPadding(dp(14), dp(6), dp(6), dp(6))
+            addView(label(getString(R.string.custom_grid_drawing), 13f, 0xFFFFFFFF.toInt(), true))
+            addView(label(getString(R.string.done), 13f, C.ACCENT, true).apply {
+                background = rounded(0xFFFFFFFF.toInt(), dp(14).toFloat())
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                setOnClickListener { setCustomGridEdit(false) }
+            }, llp(WRAP, WRAP).apply { leftMargin = dp(10) })
+            visibility = View.GONE
+        }
+        ui.addView(customBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(74) })
 
         restoreBtn = IconButton(this, Icon.FULLSCREEN).onClick { setUiHidden(false) }
-        restoreBtn.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+        restoreBtn.background = rounded(C.PANEL, dp(22).toFloat(), C.STROKE, 1)
         restoreBtn.elevation = dp(6).toFloat()
         restoreBtn.visibility = View.GONE
         ui.addView(restoreBtn, flp(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
@@ -193,16 +220,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         applyCanvasSettings()
         selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
         updateUndoButtons()
+        updateSidebar()
         onViewChanged()
     }
 
     private fun panelWidth(): Int {
         val dm = resources.displayMetrics
         val wDp = dm.widthPixels / dm.density
-        return dp(min(372f, wDp - 20f))
+        return dp(min(380f, wDp - 20f))
     }
 
-    fun panelMaxHeight(): Int = (resources.displayMetrics.heightPixels * 0.66f).toInt()
+    fun panelMaxHeight(): Int = (resources.displayMetrics.heightPixels * 0.62f).toInt()
 
     fun applyCanvasSettings() {
         if (!::canvas.isInitialized) return
@@ -216,6 +244,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.liquifyMode = try { LiquifyMode.valueOf(prefs.liquifyMode) } catch (e: Exception) { LiquifyMode.PUSH }
         canvas.liquifySize = prefs.liquifySize
         canvas.liquifyStrength = prefs.liquifyStrength
+        if (::spenBtn.isInitialized) spenBtn.isOn = prefs.spenOnly
     }
 
     // ------------------------------------------------------------ bars
@@ -229,86 +258,79 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun buildTopBar(): View {
         val bar = hbox()
-        bar.background = rounded(C.PANEL, dp(22).toFloat(), C.STROKE, 1)
+        bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
         bar.elevation = dp(6).toFloat()
-        bar.setPadding(dp(4), dp(4), dp(6), dp(4))
-        bar.addView(topIcon(Icon.BACK, R.string.back) { onBackPressed() }, llp(dp(40), dp(40)))
+        bar.setPadding(dp(6), dp(4), dp(6), dp(4))
+        undoBtn = topIcon(Icon.UNDO, R.string.undo) { doUndo() }
+        redoBtn = topIcon(Icon.REDO, R.string.redo) { doRedo() }
+        bar.addView(undoBtn, llp(dp(42), dp(42)))
+        bar.addView(redoBtn, llp(dp(42), dp(42)))
+        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(8) })
 
         val info = vbox()
-        info.setPadding(dp(4), 0, dp(6), 0)
         nameText = label(name, 14f, C.TEXT, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        zoomText = label("100%", 11f, C.TEXT2)
+        zoomText = label("100%", 11f, C.TEXT2).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         info.addView(nameText)
         info.addView(zoomText)
         info.setOnClickListener { canvas.fitToScreen() }
         info.setOnLongClickListener { canvas.actualPixels(); true }
         bar.addView(info, llp(0, WRAP, 1f))
 
-        val right = hbox()
-        spenSlot = FrameLayout(this)
-        right.addView(spenSlot)
-        rebuildSpenToggle()
-        right.addView(topIcon(Icon.RULER, R.string.guides) { togglePanel("guides") }, llp(dp(40), dp(40)))
-        right.addView(topIcon(Icon.IMAGE, R.string.reference) { toggleReference() }, llp(dp(40), dp(40)))
-        right.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(dp(40), dp(40)))
-        right.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(dp(40), dp(40)))
-        right.addView(topIcon(Icon.CANVAS, R.string.canvas) { togglePanel("canvas") }, llp(dp(40), dp(40)))
-        val sc = HorizontalScrollView(this)
-        sc.isHorizontalScrollBarEnabled = false
-        sc.addView(right)
-        bar.addView(sc, llp(WRAP, WRAP))
+        layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
+        bar.addView(layersBtn, llp(dp(42), dp(42)))
+        bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(dp(42), dp(42)))
+        bar.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(dp(42), dp(42)))
+        bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(dp(42), dp(42)))
         return bar
-    }
-
-    private fun rebuildSpenToggle() {
-        spenSlot.removeAllViews()
-        if (!prefs.spenSupported) return
-        val box = hbox()
-        box.setPadding(dp(8), dp(2), dp(6), dp(2))
-        box.background = rounded(C.SURFACE, dp(16).toFloat(), C.STROKE, 1)
-        box.addView(android.widget.ImageView(this).apply { setImageDrawable(IconDrawable(Icon.PEN, C.TEXT)) }, llp(dp(16), dp(16)))
-        val sw = Switch(this)
-        sw.isChecked = prefs.spenOnly
-        tintSwitch(sw)
-        sw.setOnCheckedChangeListener { _, b ->
-            prefs.spenOnly = b
-            applyCanvasSettings()
-            flash(getString(if (b) R.string.spen_only_on else R.string.spen_only_off))
-        }
-        sw.tooltipText = getString(R.string.spen_only)
-        box.addView(sw, llp(WRAP, WRAP).apply { leftMargin = dp(2) })
-        spenSlot.addView(box, FrameLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = dp(4); gravity = Gravity.CENTER_VERTICAL })
     }
 
     private fun buildSideBar(): View {
         val dm = resources.displayMetrics
         val hDp = dm.heightPixels / dm.density
-        val sizeH = (hDp * 0.2f).coerceIn(80f, 170f)
-        val opH = (hDp * 0.13f).coerceIn(60f, 120f)
+        val sizeH = (hDp * 0.19f).coerceIn(80f, 170f)
+        val opH = (hDp * 0.14f).coerceIn(64f, 130f)
         val v = vbox()
         v.gravity = Gravity.CENTER_HORIZONTAL
-        v.background = rounded(C.PANEL, dp(26).toFloat(), C.STROKE, 1)
+        v.background = rounded(C.PANEL, dp(29).toFloat(), C.STROKE, 1)
         v.elevation = dp(6).toFloat()
-        v.setPadding(dp(3), dp(10), dp(3), dp(8))
-        v.addView(label(getString(R.string.size), 10f, C.TEXT2).apply { gravity = Gravity.CENTER })
-        sizeText = label("", 10f, C.TEXT, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(C.SURFACE2, dp(8).toFloat())
-            setPadding(dp(4), dp(2), dp(4), dp(2))
+        v.setPadding(dp(4), dp(8), dp(4), dp(6))
+
+        // S Pen Only (only on phones with a pen)
+        spenBtn = IconButton(this, Icon.PEN, getString(R.string.spen_short), 20).onClick {
+            prefs.spenOnly = !prefs.spenOnly
+            applyCanvasSettings()
+            flash(getString(if (prefs.spenOnly) R.string.spen_only_on else R.string.spen_only_off))
         }
-        v.addView(sizeText, llp(MATCH, WRAP).apply { topMargin = dp(3) })
+        spenBtn.tooltipText = getString(R.string.spen_only)
+        spenBtn.isOn = prefs.spenOnly
+        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.GONE
+        v.addView(spenBtn, llp(dp(48), WRAP))
+        spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
+        v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(4); bottomMargin = dp(6) })
+
+        sizeText = label("", 11f, C.TEXT, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(C.SURFACE2, dp(10).toFloat())
+            setPadding(dp(5), dp(2), dp(5), dp(2))
+        }
+        v.addView(sizeText, llp(WRAP, WRAP))
         sizeSlider = VSlider(this)
-        v.addView(sizeSlider, llp(dp(40), dp(sizeH)).apply { topMargin = dp(2) })
-        v.addView(IconButton(this, Icon.PICKER).onClick { armEyedropper() }, llp(dp(40), dp(40)).apply { topMargin = dp(2) })
-        opacityLabel = label(getString(R.string.opacity), 10f, C.TEXT2).apply { gravity = Gravity.CENTER; maxLines = 1 }
-        v.addView(opacityLabel, llp(MATCH, WRAP).apply { topMargin = dp(4) })
+        sizeSlider.kind = VSlider.Kind.SIZE
+        v.addView(sizeSlider, llp(dp(44), dp(sizeH)))
+        v.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(42), dp(42)))
         opacitySlider = VSlider(this)
-        v.addView(opacitySlider, llp(dp(40), dp(opH)))
-        v.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(dp(28), 1).apply { topMargin = dp(6); bottomMargin = dp(4) })
-        undoBtn = IconButton(this, Icon.UNDO).onClick { doUndo() }
-        redoBtn = IconButton(this, Icon.REDO).onClick { doRedo() }
-        v.addView(undoBtn, llp(dp(40), dp(40)))
-        v.addView(redoBtn, llp(dp(40), dp(40)))
+        opacitySlider.kind = VSlider.Kind.OPACITY
+        opacitySlider.tint = color
+        v.addView(opacitySlider, llp(dp(44), dp(opH)))
+        opacityLabel = label(getString(R.string.opacity_short), 10f, C.TEXT2).apply { gravity = Gravity.CENTER; maxLines = 1 }
+        v.addView(opacityLabel, llp(MATCH, WRAP))
+        colorDot = ColorDot(this)
+        colorDot.color = color
+        colorDot.contentDescription = getString(R.string.color_studio)
+        colorDot.setOnClickListener { togglePanel("color") }
+        v.addView(colorDot, llp(dp(40), dp(40)).apply { topMargin = dp(8) })
+        v.addView(IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_RIGHT else Icon.CHEVRON_LEFT, null, 18).onClick { setSidebarHidden(true) }
+            .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(30)).apply { topMargin = dp(4) })
 
         sizeSlider.onChange = onChange@{ p ->
             if (canvas.tool == CanvasView.Tool.LIQUIFY) {
@@ -327,7 +349,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         sizeSlider.onEnd = {
             canvas.previewSize = 0f; canvas.invalidate()
-            if (openPanel == "liquify") showPanel("liquify")
             BrushLibrary.save(prefs, currentBrush())
             brushPanel?.syncFromBrush()
         }
@@ -348,12 +369,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun buildBottomBar(): View {
         val bar = hbox()
-        bar.background = rounded(C.PANEL, dp(26).toFloat(), C.STROKE, 1)
+        bar.background = rounded(C.PANEL, dp(30).toFloat(), C.STROKE, 1)
         bar.elevation = dp(6).toFloat()
-        bar.setPadding(dp(8), dp(5), dp(8), dp(5))
+        bar.setPadding(dp(7), dp(6), dp(7), dp(6))
         fun tool(t: CanvasView.Tool, icon: Icon, label: Int) {
-            val b = IconButton(this, icon, null, 24)
+            val b = IconButton(this, icon, null, 23)
             b.contentDescription = getString(label)
+            b.tooltipText = getString(label)
             b.onClick { selectTool(t, openIfSame = true) }
             tools[t] = b
             bar.addView(b, llp(dp(46), dp(46)))
@@ -363,25 +385,62 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tool(CanvasView.Tool.ERASER, Icon.ERASER, R.string.tool_eraser)
         tool(CanvasView.Tool.FILL, Icon.FILL, R.string.tool_fill)
         tool(CanvasView.Tool.LIQUIFY, Icon.LIQUIFY, R.string.tool_liquify)
-        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(26)).apply { leftMargin = dp(6); rightMargin = dp(6) })
-        val layersBtn = IconButton(this, Icon.LAYERS, null, 24).onClick { togglePanel("layers") }
-        layersBtn.contentDescription = getString(R.string.layers)
-        bar.addView(layersBtn, llp(dp(46), dp(46)))
-        colorDot = ColorDot(this)
-        colorDot.color = color
-        colorDot.contentDescription = getString(R.string.color_studio)
-        colorDot.setOnClickListener { togglePanel("color") }
-        bar.addView(colorDot, llp(dp(42), dp(42)).apply { leftMargin = dp(4) })
+        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(26)).apply { leftMargin = dp(5); rightMargin = dp(5) })
+        refBtn = IconButton(this, Icon.IMAGE, null, 23).onClick { toggleReference() }
+        refBtn.contentDescription = getString(R.string.reference); refBtn.tooltipText = getString(R.string.reference)
+        bar.addView(refBtn, llp(dp(46), dp(46)))
+        gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
+        gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
+        bar.addView(gridBtn, llp(dp(46), dp(46)))
+        updateGridButton()
         return bar
+    }
+
+    private fun updateGridButton() {
+        if (::gridBtn.isInitialized) gridBtn.isOn = canvas.guides.type != GridType.NONE || openPanel == "grid"
+        if (::refBtn.isInitialized) refBtn.isOn = reference != null
+        if (::layersBtn.isInitialized) layersBtn.isOn = openPanel == "layers"
+    }
+
+    /** Side bar: hidden by the user stays hidden; otherwise it steps aside while a panel is open. */
+    private fun updateSidebar() {
+        if (!::sideBar.isInitialized) return
+        val panel = openPanel.isNotEmpty()
+        val show = !uiHidden && !panel && !prefs.sidebarHidden
+        val tab = !uiHidden && !panel && prefs.sidebarHidden
+        val off = (if (prefs.leftHanded) 1 else -1) * dp(80).toFloat()
+        if (show && sideBar.visibility != View.VISIBLE) {
+            sideBar.visibility = View.VISIBLE
+            sideBar.translationX = off; sideBar.alpha = 0f
+            sideBar.animate().translationX(0f).alpha(1f).setDuration(180).start()
+        } else if (!show && sideBar.visibility == View.VISIBLE) {
+            sideBar.animate().translationX(off).alpha(0f).setDuration(160).withEndAction {
+                if (!(!uiHidden && openPanel.isEmpty() && !prefs.sidebarHidden)) sideBar.visibility = View.GONE
+            }.start()
+        }
+        sideTab.visibility = if (tab) View.VISIBLE else View.GONE
+    }
+
+    private fun setSidebarHidden(h: Boolean) {
+        prefs.sidebarHidden = h
+        updateSidebar()
     }
 
     private fun setUiHidden(h: Boolean) {
         uiHidden = h
         val vis = if (h) View.GONE else View.VISIBLE
-        topBar.visibility = vis; sideBar.visibility = vis; bottomBar.visibility = vis
+        topBar.visibility = vis; bottomBar.visibility = vis
         if (h) closePanel()
         reference?.card?.visibility = vis
         restoreBtn.visibility = if (h) View.VISIBLE else View.GONE
+        updateSidebar()
+    }
+
+    private fun setCustomGridEdit(on: Boolean) {
+        canvas.customGridEdit = on
+        customBar.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) { closePanel(); flash(getString(R.string.custom_grid_hint)) }
+        else { canvas.guides.save(prefs); showPanel("grid") }
     }
 
     // ------------------------------------------------------------ tools & brushes
@@ -443,6 +502,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         color = c or 0xFF000000.toInt()
         if (::canvas.isInitialized) canvas.color = color
         if (::colorDot.isInitialized) colorDot.color = color
+        if (::opacitySlider.isInitialized) opacitySlider.tint = color
         prefs.color = color
     }
 
@@ -468,21 +528,23 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val d = doc ?: return
         panelHost.removeAllViews()
         colorPanel = null; layersPanel = null; brushPanel = null
+        if (n == "brush" && openPanel != "brush") BrushPanel.settingsOpen = false
         val v: View = when (n) {
             "brush" -> BrushPanel(this, activeKind()).also { brushPanel = it }.view
             "layers" -> LayersPanel(this, d).also { layersPanel = it }.view
             "color" -> ColorPanel(this).also { colorPanel = it }.view
             "fill" -> fillPanel()
             "liquify" -> liquifyPanel()
-            "guides" -> guidesPanel()
+            "grid" -> gridPanel()
             "view" -> viewPanel()
             "export" -> exportPanel()
-            "canvas" -> canvasPanel(d)
+            "more" -> morePanel(d)
             else -> return
         }
         panelHost.addView(v, FrameLayout.LayoutParams(MATCH, WRAP))
         panelHost.visibility = View.VISIBLE
         openPanel = n
+        updateSidebar(); updateGridButton()
     }
 
     fun closePanel() {
@@ -491,6 +553,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         panelHost.visibility = View.GONE
         openPanel = ""
         colorPanel = null; layersPanel = null; brushPanel = null
+        updateSidebar(); updateGridButton()
     }
 
     private fun card(title: Int, content: View, extras: List<View> = emptyList()): View =
@@ -531,20 +594,80 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.tool_liquify, c)
     }
 
-    private fun guidesPanel(): View {
+    private fun gridName(t: GridType): String = getString(when (t) {
+        GridType.NONE -> R.string.grid_none; GridType.SQUARE -> R.string.grid_square; GridType.THIRDS -> R.string.grid_thirds
+        GridType.GOLDEN -> R.string.grid_golden; GridType.DIAGONAL -> R.string.grid_diagonal; GridType.ISOMETRIC -> R.string.grid_isometric
+        GridType.PERSPECTIVE_1 -> R.string.grid_persp1; GridType.PERSPECTIVE_2 -> R.string.grid_persp2; GridType.RADIAL -> R.string.grid_radial
+        GridType.FACE -> R.string.grid_face; GridType.DIVISIONS -> R.string.grid_divisions; GridType.CUSTOM -> R.string.grid_custom
+    })
+
+    private fun gridPanel(): View {
+        val g = canvas.guides
+        fun changed(rebuild: Boolean = false) { g.save(prefs); canvas.invalidate(); updateGridButton(); if (rebuild) showPanel("grid") }
         val c = vbox()
+        c.addView(sectionTitle(getString(R.string.grid_type)))
+        c.addView(buttonGrid(3, GridType.values().map { t -> chip(gridName(t), g.type == t) { g.type = t; changed(true) } }))
+
+        if (g.type != GridType.NONE) {
+            c.addView(sectionTitle(getString(R.string.grid_settings)))
+            c.addView(switchRow(getString(R.string.drawing_assist), g.assist) { g.assist = it; changed() })
+            c.addView(label(getString(R.string.drawing_assist_hint), 11f, C.TEXT2))
+            c.addView(sliderRow(getString(R.string.grid_opacity), 100, (g.opacity * 100).roundToInt(), { "$it%" }) { g.opacity = max(0.08f, it / 100f); changed() })
+            when (g.type) {
+                GridType.SQUARE, GridType.ISOMETRIC, GridType.RADIAL, GridType.PERSPECTIVE_1, GridType.PERSPECTIVE_2 ->
+                    c.addView(sliderRow(getString(R.string.grid_size), 480, g.size - 20, { "${it + 20}px" }) { g.size = it + 20; changed() })
+                GridType.DIVISIONS ->
+                    c.addView(sliderRow(getString(R.string.divisions), 10, g.divisions - 2, { "${it + 2}" }) { g.divisions = it + 2; changed() })
+                else -> {}
+            }
+            if (g.type == GridType.PERSPECTIVE_1 || g.type == GridType.PERSPECTIVE_2) {
+                c.addView(sliderRow(getString(R.string.horizon), 100, (g.horizon * 100).roundToInt(), { "$it%" }) { g.horizon = it / 100f; changed() })
+                c.addView(sliderRow(getString(R.string.vanishing_1), 140, ((g.vp1x + 0.2f) * 100).roundToInt(), { "${it - 20}%" }) { g.vp1x = it / 100f - 0.2f; changed() })
+                if (g.type == GridType.PERSPECTIVE_2)
+                    c.addView(sliderRow(getString(R.string.vanishing_2), 140, ((g.vp2x + 0.2f) * 100).roundToInt(), { "${it - 20}%" }) { g.vp2x = it / 100f - 0.2f; changed() })
+            }
+            if (g.type == GridType.CUSTOM) {
+                c.addView(label(getString(R.string.custom_grid_info, g.custom.size), 12f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+                c.addView(buttonGrid(2, listOf(
+                    actionButton(getString(R.string.draw_custom_grid), primary = true) { setCustomGridEdit(true) },
+                    actionButton(getString(R.string.clear_lines)) { g.custom.clear(); changed(true) },
+                    actionButton(getString(R.string.undo_last_line)) { if (g.custom.isNotEmpty()) g.custom.removeAt(g.custom.size - 1); changed(true) },
+                    actionButton(getString(R.string.save_custom_grid)) {
+                        if (g.custom.isEmpty()) { toast(getString(R.string.custom_grid_empty)); return@actionButton }
+                        askText(getString(R.string.save_custom_grid), getString(R.string.custom_grid_default_name)) { n ->
+                            val o = try { org.json.JSONObject(prefs.gridSaved) } catch (e: Exception) { org.json.JSONObject() }
+                            o.put(n, org.json.JSONArray(Guides.linesToJson(g.custom)))
+                            prefs.gridSaved = o.toString(); showPanel("grid")
+                        }
+                    }
+                )))
+                val saved = try { org.json.JSONObject(prefs.gridSaved) } catch (e: Exception) { org.json.JSONObject() }
+                if (saved.length() > 0) {
+                    c.addView(sectionTitle(getString(R.string.saved_grids)))
+                    val names = saved.keys().asSequence().toList()
+                    c.addView(buttonGrid(2, names.map { n ->
+                        chip(n, false) {
+                            g.custom.clear(); g.custom.addAll(Guides.linesFromJson(saved.getJSONArray(n).toString())); changed(true)
+                        }.apply {
+                            setOnLongClickListener {
+                                confirm(n, getString(R.string.delete_saved_grid), getString(R.string.delete)) {
+                                    saved.remove(n); prefs.gridSaved = saved.toString(); showPanel("grid")
+                                }
+                                true
+                            }
+                        }
+                    }))
+                    c.addView(label(getString(R.string.saved_grids_hint), 11f, C.TEXT2).apply { setPadding(0, dp(4), 0, 0) })
+                }
+            }
+        }
+
+        c.addView(sectionTitle(getString(R.string.drawing_helpers)))
         c.addView(switchRow(getString(R.string.quick_shape), canvas.quickShape) { canvas.quickShape = it; prefs.quickShape = it })
         c.addView(label(getString(R.string.quick_shape_hint), 11f, C.TEXT2))
-        c.addView(sectionTitle(getString(R.string.mirror_section)))
         c.addView(switchRow(getString(R.string.symmetry), canvas.symmetry) { canvas.symmetry = it })
         c.addView(label(getString(R.string.symmetry_hint), 11f, C.TEXT2))
-        c.addView(sectionTitle(getString(R.string.grid)))
-        c.addView(switchRow(getString(R.string.show_grid), canvas.gridOn) { canvas.gridOn = it })
-        c.addView(sliderRow(getString(R.string.grid_size), 380, canvas.gridSize - 20, { "${it + 20}px" }) { canvas.gridSize = it + 20 })
-        c.addView(sectionTitle(getString(R.string.proportion_guide)))
-        c.addView(label(getString(R.string.proportion_hint), 11f, C.TEXT2))
-        c.addView(sliderRow(getString(R.string.divisions), 8, canvas.divisions, { if (it < 2) getString(R.string.off) else "$it" }) { canvas.divisions = it })
-        return card(R.string.guides, c)
+        return card(R.string.grid, c)
     }
 
     private fun viewPanel(): View {
@@ -586,7 +709,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     )
 
-    private fun canvasPanel(d: Document): View {
+    private fun morePanel(d: Document): View {
         val c = vbox()
         c.addView(sectionTitle(getString(R.string.project_name)))
         val row = hbox()
@@ -614,7 +737,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 background = rounded(pc, dp(10).toFloat(), if (pc == d.paperColor) C.ACCENT else C.STROKE, if (pc == d.paperColor) dp(2) else 1)
                 setOnClickListener {
                     val e = PaperEdit(d.paperColor, d.paperType, d.paperVisible); d.paperColor = pc; d.undo.push(e)
-                    afterDocChange(); redraw(); showPanel("canvas")
+                    afterDocChange(); redraw(); showPanel("more")
                 }
             }
             crow.addView(sw, llp(0, dp(34), 1f).apply { rightMargin = dp(6) })
@@ -625,7 +748,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         for (t in PaperType.values()) {
             trow.addView(chip(paperName(t), d.paperType == t) {
                 val e = PaperEdit(d.paperColor, d.paperType, d.paperVisible); d.paperType = t; d.undo.push(e)
-                afterDocChange(); redraw(); showPanel("canvas")
+                afterDocChange(); redraw(); showPanel("more")
             }, llp(WRAP, WRAP).apply { rightMargin = dp(6) })
         }
         val hs = HorizontalScrollView(this); hs.isHorizontalScrollBarEnabled = false; hs.addView(trow)
@@ -637,7 +760,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             actionButton(getString(R.string.import_image_layer)) { requestLayerImage() },
             actionButton(getString(R.string.settings)) { startActivity(Intent(this, SettingsActivity::class.java)) }
         )))
-        return card(R.string.canvas, c)
+        return card(R.string.more, c)
     }
 
     // ------------------------------------------------------------ document changes
@@ -681,7 +804,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun afterUndoRedo() {
         canvas.invalidate()
         layersPanel?.refresh()
-        if (openPanel == "canvas") showPanel("canvas")
+        if (openPanel == "more") showPanel("more")
         scheduleSave()
     }
 
@@ -782,11 +905,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         prefs.spenSupported = true
         prefs.spenOnly = true
         applyCanvasSettings()
-        rebuildSpenToggle()
+        spenBtn.visibility = View.VISIBLE; spenDivider.visibility = View.VISIBLE
         flash(getString(R.string.spen_detected))
     }
 
     override fun onLayerBlocked() = flash(getString(R.string.layer_blocked))
+
+    override fun onGuidesChanged() {
+        canvas.guides.save(prefs)
+        canvas.invalidate()
+        flash(getString(R.string.custom_grid_info, canvas.guides.custom.size))
+    }
+
+    /** Guards against a rare framework crash while hover events reach views that are being rebuilt. */
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
+        try { super.dispatchGenericMotionEvent(ev) } catch (e: NullPointerException) { Log.w("InkNest", "hover", e); false }
 
     override fun onShapeSnapped(line: Boolean, circle: Boolean) =
         flash(getString(if (line) R.string.snap_line else if (circle) R.string.snap_circle else R.string.snap_ellipse))
@@ -810,6 +943,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     fun closeReference() {
         reference?.remove()
         reference = null
+        updateGridButton()
     }
 
     @Deprecated("Deprecated in Java")
@@ -824,6 +958,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                     if (b == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
                     val r = reference ?: ReferenceWindow(this, ui).also { reference = it }
                     r.setBitmap(b)
+                    updateGridButton()
                 }
             }
             REQ_LAYER_IMG -> importImageLayer(uri)

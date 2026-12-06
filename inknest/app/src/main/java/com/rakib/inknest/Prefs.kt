@@ -55,6 +55,40 @@ class Prefs(ctx: Context) {
     var fillExpand: Int
         get() = sp.getInt("fill_expand", 2)
         set(v) { sp.edit().putInt("fill_expand", v).apply() }
+    var gridType: String
+        get() = str("grid_type", "NONE")
+        set(v) = put("grid_type", v)
+    var gridSize: Int
+        get() = sp.getInt("grid_size", 120)
+        set(v) { sp.edit().putInt("grid_size", v).apply() }
+    var gridOpacity: Float
+        get() = sp.getFloat("grid_opacity", 0.55f)
+        set(v) { sp.edit().putFloat("grid_opacity", v).apply() }
+    var gridAssist: Boolean
+        get() = sp.getBoolean("grid_assist", false)
+        set(v) = putB("grid_assist", v)
+    var gridDivisions: Int
+        get() = sp.getInt("grid_div", 4)
+        set(v) { sp.edit().putInt("grid_div", v).apply() }
+    var gridVp1: Float
+        get() = sp.getFloat("grid_vp1", 0.5f)
+        set(v) { sp.edit().putFloat("grid_vp1", v).apply() }
+    var gridVp2: Float
+        get() = sp.getFloat("grid_vp2", 0.9f)
+        set(v) { sp.edit().putFloat("grid_vp2", v).apply() }
+    var gridHorizon: Float
+        get() = sp.getFloat("grid_horizon", 0.42f)
+        set(v) { sp.edit().putFloat("grid_horizon", v).apply() }
+    var gridCustom: String
+        get() = str("grid_custom", "[]")
+        set(v) = put("grid_custom", v)
+    /** Saved custom grids: JSON object name → lines. */
+    var gridSaved: String
+        get() = str("grid_saved", "{}")
+        set(v) = put("grid_saved", v)
+    var sidebarHidden: Boolean
+        get() = sp.getBoolean("sidebar_hidden", false)
+        set(v) = putB("sidebar_hidden", v)
     var quickShape: Boolean
         get() = sp.getBoolean("quick_shape", true)
         set(v) = putB("quick_shape", v)

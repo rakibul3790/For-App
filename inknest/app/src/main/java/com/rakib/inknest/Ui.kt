@@ -205,12 +205,32 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
     for (e in extras) head.addView(e, llp(dp(38), dp(38)))
     head.addView(IconButton(this, Icon.CLOSE).onClick(onClose), llp(dp(38), dp(38)))
     card.addView(head, llp(MATCH, WRAP))
+    // Hold the handle / title and move the panel up or down (like Samsung's pen popup).
+    card.translationY = PanelDrag.offsetY
+    var startRaw = 0f
+    var startT = 0f
+    val drag = View.OnTouchListener { _, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { startRaw = e.rawY; startT = card.translationY }
+            MotionEvent.ACTION_MOVE -> {
+                val maxUp = -(resources.displayMetrics.heightPixels * 0.55f)
+                val maxDown = card.height * 0.6f
+                card.translationY = (startT + e.rawY - startRaw).coerceIn(maxUp, maxDown)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> PanelDrag.offsetY = card.translationY
+        }
+        true
+    }
+    head.setOnTouchListener(drag)
+    handle.setOnTouchListener(drag)
     val sv = ScrollView(this)
     sv.isVerticalScrollBarEnabled = false
     sv.addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
     card.addView(sv, llp(MATCH, WRAP, 1f).apply { topMargin = dp(4) })
     return card
 }
+
+object PanelDrag { var offsetY = 0f }
 
 class MaxHeightLinearLayout(ctx: Context) : LinearLayout(ctx) {
     var maxHeight = Int.MAX_VALUE
@@ -250,7 +270,8 @@ class IconButton(ctx: Context, icon: Icon, text: String? = null, iconDp: Int = 2
 
     private fun refresh() {
         icd.color = if (isOn) C.ACCENT else C.TEXT
-        val r = context.dp(12).toFloat()
+        // round (pill/circle) highlight that matches the rounded bars
+        val r = context.dp(100).toFloat()
         background = RippleDrawable(
             ColorStateList.valueOf(0x1F000000),
             if (isOn) rounded(C.ACCENT_DIM, r) else null,
@@ -286,36 +307,81 @@ class ColorDot(ctx: Context) : View(ctx) {
     }
 }
 
-/** Vertical slider used on the side bar (size / opacity). Value 0..1, bottom = 0. */
+/** Vertical slider on the side bar. SIZE draws a growing wedge, OPACITY a colour fade over a checkerboard. */
 class VSlider(ctx: Context) : View(ctx) {
+    enum class Kind { SIZE, OPACITY }
+    var kind = Kind.SIZE
+        set(v) { field = v; invalidate() }
+    var tint = C.ACCENT
+        set(v) { field = v; invalidate() }
     var value = 0.5f
         set(v) { field = v.coerceIn(0f, 1f); invalidate() }
     var onChange: ((Float) -> Unit)? = null
     var onStart: (() -> Unit)? = null
     var onEnd: (() -> Unit)? = null
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.TRACK }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.ACCENT }
-    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(4f, 0f, 1f, 0x40000000) }
-    private val thumbRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.ACCENT; style = Paint.Style.STROKE; strokeWidth = 3f }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = C.STROKE; strokeWidth = 2f }
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(6f, 0f, 2f, 0x40000000) }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    private val p = android.graphics.Path()
+    private var checker: android.graphics.BitmapShader? = null
 
     init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
-    private val r = RectF()
 
-    private fun pad() = context.dp(8).toFloat()
+    private fun pad() = context.dp(14).toFloat()
+
+    private fun checkerShader(): android.graphics.BitmapShader {
+        checker?.let { return it }
+        val cell = context.dp(4)
+        val b = android.graphics.Bitmap.createBitmap(cell * 2, cell * 2, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        cv.drawColor(0xFFFFFFFF.toInt())
+        val pp = Paint().apply { color = 0xFFDEDBD2.toInt() }
+        cv.drawRect(0f, 0f, cell.toFloat(), cell.toFloat(), pp)
+        cv.drawRect(cell.toFloat(), cell.toFloat(), cell * 2f, cell * 2f, pp)
+        return android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT).also { checker = it }
+    }
 
     override fun onDraw(c: Canvas) {
         val cx = width / 2f
-        val tw = context.dp(5).toFloat()
         val top = pad(); val bottom = height - pad()
-        r.set(cx - tw / 2, top, cx + tw / 2, bottom)
-        c.drawRoundRect(r, tw, tw, track)
         val y = bottom - value * (bottom - top)
-        r.set(cx - tw / 2, y, cx + tw / 2, bottom)
-        c.drawRoundRect(r, tw, tw, fill)
-        val th = context.dp(9).toFloat(); val tW = context.dp(24).toFloat()
-        r.set(cx - tW / 2, y - th / 2, cx + tW / 2, y + th / 2)
-        c.drawRoundRect(r, th / 2, th / 2, thumb)
-        c.drawRoundRect(r, th / 2, th / 2, thumbRing)
+        if (kind == Kind.SIZE) {
+            val wTop = context.dp(14).toFloat(); val wBot = context.dp(3).toFloat()
+            p.reset()
+            p.moveTo(cx - wBot / 2, bottom); p.lineTo(cx + wBot / 2, bottom)
+            p.lineTo(cx + wTop / 2, top); p.lineTo(cx - wTop / 2, top); p.close()
+            c.drawPath(p, track)
+            c.save()
+            c.clipRect(0f, y, width.toFloat(), bottom + 2f)
+            fill.shader = android.graphics.LinearGradient(0f, bottom, 0f, top, C.ACCENT_SOFT, C.ACCENT, android.graphics.Shader.TileMode.CLAMP)
+            c.drawPath(p, fill)
+            c.restore()
+            fill.shader = null
+        } else {
+            val tw = context.dp(14).toFloat()
+            r.set(cx - tw / 2, top, cx + tw / 2, bottom)
+            fill.shader = checkerShader()
+            c.drawRoundRect(r, tw / 2, tw / 2, fill)
+            fill.shader = android.graphics.LinearGradient(0f, bottom, 0f, top, tint and 0x00FFFFFF, tint or 0xFF000000.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(r, tw / 2, tw / 2, fill)
+            fill.shader = null
+            c.drawRoundRect(r, tw / 2, tw / 2, border)
+        }
+        val tr = context.dp(11).toFloat()
+        c.drawCircle(cx, y, tr, thumb)
+        ring.color = if (kind == Kind.SIZE) C.ACCENT else (tint or 0xFF000000.toInt())
+        c.drawCircle(cx, y, tr - 2f, ring)
+        if (kind == Kind.SIZE) {
+            dot.color = C.ACCENT
+            c.drawCircle(cx, y, 1.5f + (tr - 6f) * value, dot)
+        } else {
+            dot.color = tint or 0xFF000000.toInt(); dot.alpha = (value * 255).toInt().coerceIn(20, 255)
+            c.drawCircle(cx, y, tr - 6f, dot)
+        }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

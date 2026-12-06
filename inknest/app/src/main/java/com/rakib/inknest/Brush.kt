@@ -47,7 +47,9 @@ class Brush(
     var roundness: Float = 1f,
     val maxSize: Float = 500f,
     /** Own pressure curve for this brush (0 soft … 1 firm), or -1 to use the app setting. */
-    var curve: Float = -1f
+    var curve: Float = -1f,
+    /** How long the thin ending of a stroke is (0 = no end taper). */
+    var taperEnd: Float = 0f
 ) {
     private var defaults: JSONObject? = null
 
@@ -60,7 +62,7 @@ class Brush(
         put("pressureSize", pressureSize); put("pressureOpacity", pressureOpacity); put("tilt", tilt)
         put("stabilizer", stabilizer.toDouble()); put("taper", taper.toDouble()); put("scatter", scatter.toDouble())
         put("strength", strength.toDouble()); put("angle", angle.toDouble()); put("roundness", roundness.toDouble())
-        put("curve", curve.toDouble())
+        put("curve", curve.toDouble()); put("taperEnd", taperEnd.toDouble())
     }
 
     fun load(j: JSONObject) {
@@ -73,7 +75,7 @@ class Brush(
         tilt = j.optBoolean("tilt", tilt)
         stabilizer = f("stabilizer", stabilizer); taper = f("taper", taper); scatter = f("scatter", scatter)
         strength = f("strength", strength); angle = f("angle", angle); roundness = f("roundness", roundness)
-        curve = f("curve", curve)
+        curve = f("curve", curve); taperEnd = f("taperEnd", taperEnd)
     }
 
     fun reset() { defaults?.let { load(it) } }
@@ -93,10 +95,10 @@ object BrushLibrary {
         Brush("pencil_6b", "6B Pencil", "sketch", 8f, opacity = 0.9f, hardness = 0.55f, grain = 0.42f, spacing = 0.08f, minSize = 0.36f, minOpacity = 0.18f, tilt = true, stabilizer = 0.12f),
         Brush("pencil_8b", "8B Pencil", "sketch", 10f, opacity = 1f, hardness = 0.5f, grain = 0.34f, spacing = 0.08f, minSize = 0.34f, minOpacity = 0.2f, tilt = true, stabilizer = 0.1f),
         Brush("mech_pencil", "Mechanical 0.5", "sketch", 2.5f, opacity = 0.72f, hardness = 0.9f, grain = 0.4f, spacing = 0.06f, minSize = 0.7f, minOpacity = 0.25f, stabilizer = 0.25f),
-        Brush("sketch_liner", "Sketch Liner", "sketch", 3f, opacity = 0.9f, hardness = 0.85f, grain = 0.2f, spacing = 0.06f, minSize = 0.35f, minOpacity = 0.5f, stabilizer = 0.35f, taper = 0.3f),
+        Brush("sketch_liner", "Sketch Liner", "sketch", 3f, opacity = 0.9f, hardness = 0.85f, grain = 0.2f, spacing = 0.06f, minSize = 0.35f, minOpacity = 0.5f, stabilizer = 0.35f, taper = 0.3f, taperEnd = 0.3f),
         // Shading
         Brush("soft_shader", "Soft Graphite", "shading", 40f, opacity = 0.25f, flow = 0.5f, hardness = 0.1f, grain = 0.7f, spacing = 0.06f, minSize = 0.6f, minOpacity = 0.05f, tilt = true, stabilizer = 0.1f),
-        Brush("hatching", "Hatching Pencil", "shading", 4f, opacity = 0.6f, hardness = 0.8f, grain = 0.55f, spacing = 0.07f, minSize = 0.3f, minOpacity = 0.2f, stabilizer = 0.4f, taper = 0.5f),
+        Brush("hatching", "Hatching Pencil", "shading", 4f, opacity = 0.6f, hardness = 0.8f, grain = 0.55f, spacing = 0.07f, minSize = 0.3f, minOpacity = 0.2f, stabilizer = 0.4f, taper = 0.5f, taperEnd = 0.5f),
         Brush("graphite_powder", "Graphite Powder", "shading", 90f, opacity = 0.14f, flow = 0.4f, hardness = 0f, grain = 0.8f, spacing = 0.08f, pressureSize = false, minOpacity = 0.05f, stabilizer = 0.1f),
         Brush("side_shading", "Side Shading", "shading", 28f, opacity = 0.35f, flow = 0.7f, hardness = 0.3f, grain = 0.9f, spacing = 0.07f, minSize = 0.6f, minOpacity = 0.08f, angle = 35f, roundness = 0.4f, stabilizer = 0.1f),
         // Charcoal
@@ -105,8 +107,8 @@ object BrushLibrary {
         Brush("charcoal_pencil", "Charcoal Pencil", "charcoal", 7f, opacity = 0.85f, hardness = 0.6f, grain = 0.75f, spacing = 0.07f, minSize = 0.4f, minOpacity = 0.2f, tilt = true),
         // Ink
         Brush("tech_pen", "Technical Pen", "ink", 4f, hardness = 1f, spacing = 0.05f, pressureSize = false, pressureOpacity = false, stabilizer = 0.4f),
-        Brush("fine_liner", "Fine Liner", "ink", 3f, hardness = 1f, spacing = 0.05f, minSize = 0.6f, pressureOpacity = false, stabilizer = 0.3f),
-        Brush("brush_pen", "Brush Pen", "ink", 10f, hardness = 0.95f, spacing = 0.04f, minSize = 0.1f, pressureOpacity = false, stabilizer = 0.35f, taper = 0.4f),
+        Brush("fine_liner", "Fine Liner", "ink", 3f, hardness = 1f, spacing = 0.05f, minSize = 0.6f, pressureOpacity = false, stabilizer = 0.3f, taper = 0.15f, taperEnd = 0.2f),
+        Brush("brush_pen", "Brush Pen", "ink", 10f, hardness = 0.95f, spacing = 0.04f, minSize = 0.1f, pressureOpacity = false, stabilizer = 0.35f, taper = 0.4f, taperEnd = 0.45f),
         Brush("calligraphy", "Calligraphy Nib", "ink", 16f, hardness = 1f, spacing = 0.03f, minSize = 0.5f, pressureOpacity = false, stabilizer = 0.3f, shape = TipShape.NIB, angle = 40f, roundness = 0.22f),
         // Paint / colouring
         Brush("marker", "Marker", "paint", 24f, opacity = 0.7f, flow = 0.35f, hardness = 0.9f, spacing = 0.05f, pressureSize = false, minOpacity = 0.5f),
@@ -190,6 +192,9 @@ class StrokeEngine(
     private var residual = 0f
     private var travelled = 0f
 
+    private val endLen = if (brush.taperEnd > 0.01f && mode != ToolKind.SMUDGE) brush.taperEnd * (brush.size * 8f + 60f) else 0f
+    private val pending = ArrayDeque<FloatArray>()
+
     private var smBuf: Bitmap? = null
     private var smCanvas: Canvas? = null
     private var smD = 0
@@ -219,6 +224,15 @@ class StrokeEngine(
 
     fun end() {
         if (stab > 0.01f) segment(sx, sy, sp, st, rx, ry, rp, rt, ro)
+        // End taper: the last dabs were held back; draw them getting thinner towards the end.
+        if (pending.isNotEmpty()) {
+            val endT = travelled
+            for (d in pending) {
+                val f = (0.1f + 0.9f * ((endT - d[6]) / endLen)).coerceIn(0.1f, 1f)
+                stampBoth(d[0], d[1], d[2] * f, (d[3] * (0.5f + 0.5f * f)).toInt(), d[4], d[5])
+            }
+            pending.clear()
+        }
         smBuf?.recycle(); smBuf = null; smCanvas = null
     }
 
@@ -281,8 +295,21 @@ class StrokeEngine(
         }
         val ai = (alpha * 255f).roundToInt().coerceIn(0, 255)
         if (ai == 0) return
-        stamp(cx, cy, r, ai, round, angle)
-        if (symmetry) stamp(doc.width - cx, cy, r, ai, round, 180f - angle)
+        if (endLen > 0f) {
+            pending.addLast(floatArrayOf(cx, cy, r, ai.toFloat(), round, angle, travelled))
+            while (pending.isNotEmpty() && travelled - pending.first()[6] > endLen) {
+                val d = pending.removeFirst()
+                stampBoth(d[0], d[1], d[2], d[3].toInt(), d[4], d[5])
+            }
+            return
+        }
+        stampBoth(cx, cy, r, ai, round, angle)
+    }
+
+    private fun stampBoth(cx: Float, cy: Float, r: Float, a: Int, round: Float, angle: Float) {
+        if (a <= 0) return
+        stamp(cx, cy, r, a, round, angle)
+        if (symmetry) stamp(doc.width - cx, cy, r, a, round, 180f - angle)
     }
 
     private fun mask(cx: Float, cy: Float, r: Float, c: Int): Shader {

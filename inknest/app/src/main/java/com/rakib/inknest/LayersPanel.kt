@@ -102,7 +102,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             val e = PaperEdit(doc.paperColor, doc.paperType, doc.paperVisible)
             doc.paperVisible = !doc.paperVisible; doc.undo.push(e); changed()
         }, llp(a.dp(38), a.dp(38)))
-        row.setOnClickListener { a.showPanel("canvas") }
+        row.setOnClickListener { a.showPanel("more") }
         list.addView(row, llp(MATCH, WRAP))
     }
 

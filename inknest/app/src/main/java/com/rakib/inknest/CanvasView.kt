@@ -38,6 +38,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onLayerBlocked()
         fun onError(where: String, e: Throwable)
         fun onShapeSnapped(line: Boolean, circle: Boolean)
+        fun onGuidesChanged()
     }
 
     enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY }
@@ -49,6 +50,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         private const val M_PAN = 3
         private const val M_TAP = 4
         private const val M_IGNORE = 5
+        private const val M_GUIDE = 6
     }
 
     var listener: Listener? = null
@@ -61,11 +63,9 @@ class CanvasView(ctx: Context) : View(ctx) {
     var spenOnly = false
     var symmetry = false
         set(v) { field = v; invalidate() }
-    var gridOn = false
-        set(v) { field = v; invalidate() }
-    var gridSize = 100
-        set(v) { field = v; invalidate() }
-    var divisions = 0
+    val guides = Guides()
+    /** When on, each stroke adds a straight custom guide line instead of drawing. */
+    var customGridEdit = false
         set(v) { field = v; invalidate() }
     var stylusButtonAction = "eraser"
     var twoFingerUndo = true
@@ -100,6 +100,14 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var anchorX = 0f
     private var anchorY = 0f
     private val holdCheck = Runnable { tryQuickShape() }
+    private var assistOn = false
+    private var assistDir: Float? = null
+    private var assistSX = 0f
+    private var assistSY = 0f
+    private var guideSX = 0f
+    private var guideSY = 0f
+    private var guideEX = 0f
+    private var guideEY = 0f
     private var strokeIsFinger = false
     private var strokeStart = 0L
     private var strokeDist = 0f
@@ -302,21 +310,10 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     private fun drawGuides(c: Canvas, d: Document) {
-        val dw = d.width.toFloat(); val dh = d.height.toFloat()
-        if (gridOn && gridSize >= 4) {
-            guidePaint.color = 0x553B82F6
-            var x = gridSize.toFloat()
-            while (x < dw) { c.drawLine(x, 0f, x, dh, guidePaint); x += gridSize }
-            var y = gridSize.toFloat()
-            while (y < dh) { c.drawLine(0f, y, dw, y, guidePaint); y += gridSize }
-        }
-        if (divisions >= 2) {
-            guidePaint.color = 0xAAC96442.toInt()
-            for (i in 1 until divisions) {
-                val x = dw * i / divisions; val y = dh * i / divisions
-                c.drawLine(x, 0f, x, dh, guidePaint)
-                c.drawLine(0f, y, dw, y, guidePaint)
-            }
+        guides.draw(c, d.width.toFloat(), d.height.toFloat())
+        if (mode == M_GUIDE) {
+            ringPaint.color = C.ACCENT; ringPaint.strokeWidth = context.dp(2) / max(0.0001f, currentScale())
+            c.drawLine(guideSX, guideSY, guideEX, guideEY, ringPaint)
         }
     }
 
@@ -384,6 +381,11 @@ class CanvasView(ctx: Context) : View(ctx) {
             val button = pen && (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
             val eraserEnd = e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
             when {
+                customGridEdit -> {
+                    mode = M_GUIDE
+                    val p = toDoc(e.x, e.y)
+                    guideSX = p[0]; guideSY = p[1]; guideEX = p[0]; guideEY = p[1]
+                }
                 eyedropperArmed || (button && stylusButtonAction == "eyedropper") -> {
                     mode = M_TAP; tapIsPick = true; pickAt(e.x, e.y)
                 }
@@ -408,6 +410,7 @@ class CanvasView(ctx: Context) : View(ctx) {
                 mode = M_GESTURE; startGesture(e, -1)
             }
             M_TAP -> { picking = false; mode = M_GESTURE; startGesture(e, -1) }
+            M_GUIDE -> { mode = M_GESTURE; startGesture(e, -1) }
             M_IGNORE -> {}
             else -> { mode = M_GESTURE; startGesture(e, -1) }
         }
@@ -427,11 +430,19 @@ class CanvasView(ctx: Context) : View(ctx) {
                 changed()
             }
             M_TAP -> if (tapIsPick) pickAt(e.x, e.y)
+            M_GUIDE -> { val p = toDoc(e.x, e.y); guideEX = p[0]; guideEY = p[1]; invalidate() }
         }
     }
 
     private fun onUp(e: MotionEvent) {
         when (mode) {
+            M_GUIDE -> {
+                val d = doc
+                if (d != null && hypot(guideEX - guideSX, guideEY - guideSY) * currentScale() > context.dp(12)) {
+                    guides.custom.add(floatArrayOf(guideSX / d.width, guideSY / d.height, guideEX / d.width, guideEY / d.height))
+                    listener?.onGuidesChanged()
+                }
+            }
             M_DRAW -> { moveStroke(e); endStroke() }
             M_GESTURE -> {
                 val dt = e.eventTime - gestureStart
@@ -514,6 +525,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         mode = M_DRAW
         val p = toDoc(e.x, e.y)
         qn = 0; qp = 0f
+        assistOn = guides.assist && guides.type != GridType.NONE
+        assistDir = null
+        assistSX = p[0]; assistSY = p[1]
         record(p[0], p[1], pressure(e, 0))
         s.begin(p[0], p[1], pressure(e, 0), tilt(e, 0), orient(e, 0))
         anchorX = e.x; anchorY = e.y
@@ -543,16 +557,36 @@ class CanvasView(ctx: Context) : View(ctx) {
             val x = e.getHistoricalX(i, h); val y = e.getHistoricalY(i, h)
             strokeDist += hypot(x - lastSX, y - lastSY); lastSX = x; lastSY = y
             val p = toDoc(x, y)
+            if (!assisted(p)) continue
             record(p[0], p[1], pressure(e, i, h))
             s.add(p[0], p[1], pressure(e, i, h), tilt(e, i, h), orient(e, i, h))
         }
         val x = e.getX(i); val y = e.getY(i)
         strokeDist += hypot(x - lastSX, y - lastSY); lastSX = x; lastSY = y
         val p = toDoc(x, y)
-        record(p[0], p[1], pressure(e, i))
-        s.add(p[0], p[1], pressure(e, i), tilt(e, i), orient(e, i))
+        if (assisted(p)) {
+            record(p[0], p[1], pressure(e, i))
+            s.add(p[0], p[1], pressure(e, i), tilt(e, i), orient(e, i))
+        }
         if (hypot(x - anchorX, y - anchorY) > context.dp(6)) { anchorX = x; anchorY = y; armHold() }
         invalidate()
+    }
+
+    /** Drawing assist: once the direction is clear, keeps the point on a straight grid line. Returns false while undecided. */
+    private fun assisted(p: FloatArray): Boolean {
+        if (!assistOn) return true
+        val d = doc ?: return true
+        var dir = assistDir
+        if (dir == null) {
+            val mx = p[0] - assistSX; val my = p[1] - assistSY
+            if (hypot(mx, my) * currentScale() < context.dp(10)) return false
+            dir = guides.pick(guides.directions(assistSX, assistSY, d.width.toFloat(), d.height.toFloat()), mx, my) ?: run { assistOn = false; return true }
+            assistDir = dir
+        }
+        val ux = kotlin.math.cos(dir); val uy = kotlin.math.sin(dir)
+        val t = (p[0] - assistSX) * ux + (p[1] - assistSY) * uy
+        p[0] = assistSX + ux * t; p[1] = assistSY + uy * t
+        return true
     }
 
     private fun record(x: Float, y: Float, p: Float) {
@@ -562,7 +596,7 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     private fun armHold() {
         removeCallbacks(holdCheck)
-        if (quickShape && strokeKind != ToolKind.SMUDGE) postDelayed(holdCheck, 550)
+        if (quickShape && !assistOn && strokeKind != ToolKind.SMUDGE) postDelayed(holdCheck, 550)
     }
 
     private fun tryQuickShape() {
