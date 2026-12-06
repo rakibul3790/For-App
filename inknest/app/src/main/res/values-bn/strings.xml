@@ -35,11 +35,16 @@
     <string name="clear">মুছুন</string>
     <string name="clear_layer">লেয়ার খালি করুন</string>
     <string name="clipping_mask">Clipping Mask</string>
+    <string name="close">বন্ধ</string>
     <string name="color_picked">রং নেওয়া হয়েছে</string>
     <string name="color_preview">রং</string>
     <string name="color_studio">কালার স্টুডিও</string>
     <string name="continue_drawing">আঁকা চালিয়ে যান</string>
+    <string name="copied">কপি হয়েছে</string>
+    <string name="copy">কপি</string>
     <string name="copy_suffix">কপি</string>
+    <string name="crash_message">Copy চেপে এই ভুলের লেখাটা পাঠান, সমস্যাটা ঠিক করা যাবে।</string>
+    <string name="crash_title">কিছু একটা ভুল হয়েছে</string>
     <string name="create">তৈরি করুন</string>
     <string name="current">বর্তমান</string>
     <string name="default_name">স্কেচ %d</string>

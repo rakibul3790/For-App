@@ -35,11 +35,16 @@
     <string name="clear">Clear</string>
     <string name="clear_layer">Clear layer</string>
     <string name="clipping_mask">Clipping Mask</string>
+    <string name="close">Close</string>
     <string name="color_picked">Colour picked</string>
     <string name="color_preview">Colour</string>
     <string name="color_studio">Color Studio</string>
     <string name="continue_drawing">Continue drawing</string>
+    <string name="copied">Copied</string>
+    <string name="copy">Copy</string>
     <string name="copy_suffix">copy</string>
+    <string name="crash_message">Tap Copy and send this error text to fix the problem.</string>
+    <string name="crash_title">Something went wrong</string>
     <string name="create">Create</string>
     <string name="current">Current</string>
     <string name="default_name">Sketch %d</string>

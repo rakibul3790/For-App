@@ -36,6 +36,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onRedoGesture()
         fun onStylusSeen()
         fun onLayerBlocked()
+        fun onError(where: String, e: Throwable)
     }
 
     enum class Tool { BRUSH, SMUDGE, ERASER, FILL }
@@ -212,7 +213,19 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ drawing
 
+    private var drawFailed = false
+
     override fun onDraw(c: Canvas) {
+        if (drawFailed) { c.drawColor(C.BG); return }
+        try {
+            drawContent(c)
+        } catch (e: Throwable) {
+            drawFailed = true
+            listener?.onError("Drawing the canvas", e)
+        }
+    }
+
+    private fun drawContent(c: Canvas) {
         c.drawColor(C.BG)
         val d = doc ?: return
         val dw = d.width.toFloat(); val dh = d.height.toFloat()
@@ -311,6 +324,16 @@ class CanvasView(ctx: Context) : View(ctx) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (doc == null || !inputEnabled) return true
+        try {
+            handleTouch(e)
+        } catch (t: Throwable) {
+            stroke = null; mode = M_NONE
+            listener?.onError("Touch / drawing", t)
+        }
+        return true
+    }
+
+    private fun handleTouch(e: MotionEvent) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> onDown(e)
             MotionEvent.ACTION_POINTER_DOWN -> onPointerDown(e)
@@ -322,7 +345,6 @@ class CanvasView(ctx: Context) : View(ctx) {
                 mode = M_NONE; picking = false; invalidate()
             }
         }
-        return true
     }
 
     private fun onDown(e: MotionEvent) {

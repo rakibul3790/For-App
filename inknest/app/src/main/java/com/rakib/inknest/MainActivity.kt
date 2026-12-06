@@ -84,6 +84,7 @@ class MainActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        CrashLog.pending(this)?.let { CrashLog.show(this, it) }
     }
 
     override fun onNewIntent(intent: Intent) {

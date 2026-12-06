@@ -100,11 +100,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val pb = ProgressBar(this)
         root.addView(pb, flp(WRAP, WRAP, Gravity.CENTER))
         ProjectStore.io.execute {
-            val loaded = try { ProjectStore.load(dir) } catch (e: Throwable) { Log.e("InkNest", "load", e); null }
+            var loadError: Throwable? = null
+            val loaded = try { ProjectStore.load(dir) } catch (e: Throwable) { Log.e("InkNest", "load", e); loadError = e; null }
+            loadError?.let { try { CrashLog.save(this, "Loading the project", it) } catch (_: Throwable) { } }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 root.removeView(pb)
-                if (loaded == null) { toast(getString(R.string.err_open)); finish() } else setup(loaded)
+                if (loaded == null) { toast(getString(R.string.err_open)); finish(); return@runOnUiThread }
+                try { setup(loaded) } catch (e: Throwable) { reportError("Opening the canvas", e, fatal = true) }
             }
         }
     }
@@ -639,6 +642,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             busyView = null
         }
     }
+
+    private var errorShown = false
+
+    /** Shows what went wrong (with Copy) instead of silently closing the app. */
+    fun reportError(where: String, e: Throwable, fatal: Boolean = false) {
+        Log.e("InkNest", where, e)
+        try { CrashLog.save(this, where, e) } catch (_: Throwable) { }
+        if (errorShown || isFinishing || isDestroyed) return
+        errorShown = true
+        val text = CrashLog.describe(where, e)
+        try {
+            CrashLog.show(this, text)
+        } catch (_: Throwable) {
+            toast(where + ": " + e)
+        }
+        if (fatal) doc = null
+    }
+
+    override fun onError(where: String, e: Throwable) = reportError(where, e)
 
     // ------------------------------------------------------------ CanvasView.Listener
 
