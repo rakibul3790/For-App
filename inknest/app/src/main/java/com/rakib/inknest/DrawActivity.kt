@@ -90,13 +90,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         color = prefs.color
         window.setDecorFitsSystemWindows(false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.insetsController?.let {
-            it.hide(WindowInsets.Type.systemBars())
-            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
         root = FrameLayout(this)
         root.setBackgroundColor(C.BG)
         setContentView(root)
+        // Only after setContentView: on new Android versions the window has no decor view before it.
+        try {
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } catch (e: Throwable) { Log.w("InkNest", "insets", e) }
         val pb = ProgressBar(this)
         root.addView(pb, flp(WRAP, WRAP, Gravity.CENTER))
         ProjectStore.io.execute {
