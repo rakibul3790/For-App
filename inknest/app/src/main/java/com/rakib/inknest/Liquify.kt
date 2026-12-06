@@ -1,5 +1,6 @@
 package com.rakib.inknest
 
+import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
@@ -159,70 +160,194 @@ class LiquifyEngine(
     }
 }
 
-/** Hold the pen still at the end of a stroke to turn it into a clean line, circle or ellipse. */
+/** Hold the pen still at the end of a stroke to turn it into a clean line, triangle, rectangle, polygon, circle or ellipse. */
 object QuickShape {
-    class Result(val points: FloatArray, val isLine: Boolean, val isCircle: Boolean)
+    enum class Kind { LINE, POLYLINE, TRIANGLE, RECT, POLYGON, CIRCLE, ELLIPSE }
+    class Result(val points: FloatArray, val kind: Kind) {
+        val isLine get() = kind == Kind.LINE
+    }
+
+    private fun segDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val dx = bx - ax; val dy = by - ay
+        val l2 = dx * dx + dy * dy
+        if (l2 < 1e-6f) return hypot(px - ax, py - ay)
+        val t = (((px - ax) * dx + (py - ay) * dy) / l2).coerceIn(0f, 1f)
+        return hypot(px - (ax + t * dx), py - (ay + t * dy))
+    }
+
+    /** Ramer–Douglas–Peucker on points [a..b]; returns kept indexes (without b). */
+    private fun rdp(xs: FloatArray, ys: FloatArray, a: Int, b: Int, eps: Float, out: MutableList<Int>) {
+        var maxD = 0f; var idx = -1
+        for (i in a + 1 until b) {
+            val d = segDist(xs[i], ys[i], xs[a], ys[a], xs[b], ys[b])
+            if (d > maxD) { maxD = d; idx = i }
+        }
+        if (idx >= 0 && maxD > eps) { rdp(xs, ys, a, idx, eps, out); rdp(xs, ys, idx, b, eps, out) }
+        else out.add(a)
+    }
+
+    private fun polyError(xs: FloatArray, ys: FloatArray, n: Int, vx: FloatArray, vy: FloatArray, closed: Boolean): Float {
+        val m = vx.size
+        var sum = 0f
+        for (i in 0 until n) {
+            var best = Float.MAX_VALUE
+            val segs = if (closed) m else m - 1
+            for (k in 0 until segs) {
+                val k2 = (k + 1) % m
+                best = min(best, segDist(xs[i], ys[i], vx[k], vy[k], vx[k2], vy[k2]))
+            }
+            sum += best
+        }
+        return sum / n
+    }
+
+    private fun angleAt(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float): Double {
+        val a1 = kotlin.math.atan2((ay - by).toDouble(), (ax - bx).toDouble())
+        val a2 = kotlin.math.atan2((cy - by).toDouble(), (cx - bx).toDouble())
+        var d = kotlin.math.abs(a1 - a2)
+        if (d > PI) d = 2 * PI - d
+        return Math.toDegrees(d)
+    }
 
     fun detect(xs: FloatArray, ys: FloatArray, n: Int): Result? {
         if (n < 6) return null
         var len = 0f
-        for (i in 1 until n) len += hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+        var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+        for (i in 0 until n) {
+            if (i > 0) len += hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+            minX = min(minX, xs[i]); maxX = max(maxX, xs[i]); minY = min(minY, ys[i]); maxY = max(maxY, ys[i])
+        }
         if (len < 20f) return null
+        val diag = hypot(maxX - minX, maxY - minY)
         val ax = xs[0]; val ay = ys[0]; val bx = xs[n - 1]; val by = ys[n - 1]
         val d = hypot(bx - ax, by - ay)
 
-        // Straight line?
-        if (d > 0.75f * len) {
+        // Straight line
+        if (d > 0.8f * len) {
             var maxDev = 0f
-            for (i in 0 until n) {
-                val dev = kotlin.math.abs((bx - ax) * (ay - ys[i]) - (ax - xs[i]) * (by - ay)) / max(d, 1e-3f)
-                if (dev > maxDev) maxDev = dev
+            for (i in 0 until n) maxDev = max(maxDev, segDist(xs[i], ys[i], ax, ay, bx, by))
+            if (maxDev <= max(3f, d * 0.07f)) return Result(floatArrayOf(ax, ay, bx, by), Kind.LINE)
+        }
+        val eps = max(4f, diag * 0.07f)
+        val closed = d < 0.22f * len || d < diag * 0.18f
+
+        if (!closed) {
+            // a zig-zag / angle made of 2–3 straight segments
+            val keep = ArrayList<Int>()
+            rdp(xs, ys, 0, n - 1, eps, keep); keep.add(n - 1)
+            if (keep.size in 3..4) {
+                val vx = FloatArray(keep.size) { xs[keep[it]] }; val vy = FloatArray(keep.size) { ys[keep[it]] }
+                if (polyError(xs, ys, n, vx, vy, false) < eps * 0.35f) {
+                    val out = FloatArray(keep.size * 2); for (k in keep.indices) { out[k * 2] = vx[k]; out[k * 2 + 1] = vy[k] }
+                    return Result(out, Kind.POLYLINE)
+                }
             }
-            if (maxDev <= max(3f, d * 0.07f)) return Result(floatArrayOf(ax, ay, bx, by), true, false)
+            return null
         }
 
-        // Closed loop → ellipse
-        if (d < 0.22f * len) {
-            var mx = 0f; var my = 0f
-            for (i in 0 until n) { mx += xs[i]; my += ys[i] }
-            mx /= n; my /= n
-            var sxx = 0f; var syy = 0f; var sxy = 0f
-            for (i in 0 until n) { val dx = xs[i] - mx; val dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy }
-            val theta = 0.5f * kotlin.math.atan2(2f * sxy, sxx - syy)
-            val c = cos(theta); val s = sin(theta)
-            var minU = Float.MAX_VALUE; var maxU = -Float.MAX_VALUE; var minV = Float.MAX_VALUE; var maxV = -Float.MAX_VALUE
-            for (i in 0 until n) {
-                val dx = xs[i] - mx; val dy = ys[i] - my
-                val u = dx * c + dy * s; val v = -dx * s + dy * c
-                minU = min(minU, u); maxU = max(maxU, u); minV = min(minV, v); maxV = max(maxV, v)
-            }
-            var ra = (maxU - minU) / 2f; var rb = (maxV - minV) / 2f
-            if (ra < 4f || rb < 4f) return null
-            val ccx = mx + c * (maxU + minU) / 2f - s * (maxV + minV) / 2f
-            val ccy = my + s * (maxU + minU) / 2f + c * (maxV + minV) / 2f
-            // check fit quality
-            var err = 0f
-            for (i in 0 until n) {
-                val dx = xs[i] - ccx; val dy = ys[i] - ccy
-                val u = (dx * c + dy * s) / ra; val v = (-dx * s + dy * c) / rb
-                err += kotlin.math.abs(kotlin.math.sqrt(u * u + v * v) - 1f)
-            }
-            if (err / n > 0.2f) return null
-            val circle = min(ra, rb) / max(ra, rb) > 0.86f
-            if (circle) { val rr = (ra + rb) / 2f; ra = rr; rb = rr }
-            val steps = max(48, ((ra + rb) * 3.2f / 3f).toInt()).coerceAtMost(720)
-            val pts = FloatArray((steps + 3) * 2)
-            // start at the angle nearest the stroke's start so it looks continuous
-            val sdx = ax - ccx; val sdy = ay - ccy
-            val start = kotlin.math.atan2((-sdx * s + sdy * c) / rb, (sdx * c + sdy * s) / ra)
-            for (k in 0 until steps + 3) {
-                val t = start + (k.toFloat() / steps) * (2 * Math.PI.toFloat())
-                val u = ra * cos(t); val v = rb * sin(t)
-                pts[k * 2] = ccx + u * c - v * s
-                pts[k * 2 + 1] = ccy + u * s + v * c
-            }
-            return Result(pts, false, circle)
+        // Ellipse fit (used both as a candidate and to judge polygons)
+        var mx = 0f; var my = 0f
+        for (i in 0 until n) { mx += xs[i]; my += ys[i] }
+        mx /= n; my /= n
+        var sxx = 0f; var syy = 0f; var sxy = 0f
+        for (i in 0 until n) { val dx = xs[i] - mx; val dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy }
+        val theta = 0.5f * kotlin.math.atan2(2f * sxy, sxx - syy)
+        val c = cos(theta); val s = sin(theta)
+        var minU = Float.MAX_VALUE; var maxU = -Float.MAX_VALUE; var minV = Float.MAX_VALUE; var maxV = -Float.MAX_VALUE
+        for (i in 0 until n) {
+            val dx = xs[i] - mx; val dy = ys[i] - my
+            val u = dx * c + dy * s; val v = -dx * s + dy * c
+            minU = min(minU, u); maxU = max(maxU, u); minV = min(minV, v); maxV = max(maxV, v)
         }
-        return null
+        var ra = (maxU - minU) / 2f; var rb = (maxV - minV) / 2f
+        if (ra < 4f || rb < 4f) return null
+        val ccx = mx + c * (maxU + minU) / 2f - s * (maxV + minV) / 2f
+        val ccy = my + s * (maxU + minU) / 2f + c * (maxV + minV) / 2f
+        var eErr = 0f
+        for (i in 0 until n) {
+            val dx = xs[i] - ccx; val dy = ys[i] - ccy
+            val u = (dx * c + dy * s) / ra; val v = (-dx * s + dy * c) / rb
+            eErr += kotlin.math.abs(kotlin.math.sqrt(u * u + v * v) - 1f)
+        }
+        eErr /= n
+        val ellipsePx = eErr * (ra + rb) / 2f
+
+        // Polygon candidate: split the loop at the point farthest from the start, simplify both halves
+        var far = 0; var farD = 0f
+        for (i in 0 until n) { val dd = hypot(xs[i] - ax, ys[i] - ay); if (dd > farD) { farD = dd; far = i } }
+        val keep = ArrayList<Int>()
+        rdp(xs, ys, 0, far, eps, keep)
+        rdp(xs, ys, far, n - 1, eps, keep)
+        // merge the start/end vertex if the loop closes on itself
+        val verts = keep.distinct().toMutableList()
+        if (verts.size >= 2 && hypot(xs[verts.last()] - xs[verts[0]], ys[verts.last()] - ys[verts[0]]) < eps * 1.5f) verts.removeAt(verts.size - 1)
+        // drop nearly straight vertices
+        var changed = true
+        while (changed && verts.size > 3) {
+            changed = false
+            for (k in verts.indices) {
+                val p0 = verts[(k - 1 + verts.size) % verts.size]; val p1 = verts[k]; val p2 = verts[(k + 1) % verts.size]
+                if (angleAt(xs[p0], ys[p0], xs[p1], ys[p1], xs[p2], ys[p2]) > 155.0) { verts.removeAt(k); changed = true; break }
+            }
+        }
+        if (verts.size in 3..6) {
+            val vx = FloatArray(verts.size) { xs[verts[it]] }; val vy = FloatArray(verts.size) { ys[verts[it]] }
+            val pErr = polyError(xs, ys, n, vx, vy, true)
+            val limit = if (verts.size <= 4) 0.75f else 0.45f
+            if (pErr < ellipsePx * limit || (eErr > 0.16f && pErr < eps * 0.45f)) {
+                var px = vx; var py = vy
+                var kind = when (verts.size) { 3 -> Kind.TRIANGLE; else -> Kind.POLYGON }
+                if (verts.size == 4) {
+                    var square = true
+                    for (k in 0 until 4) {
+                        val ang = angleAt(vx[(k + 3) % 4], vy[(k + 3) % 4], vx[k], vy[k], vx[(k + 1) % 4], vy[(k + 1) % 4])
+                        if (kotlin.math.abs(ang - 90.0) > 20.0) square = false
+                    }
+                    if (square) {
+                        // rectangle: average edge direction, snapped to horizontal when close
+                        var sumA = 0.0
+                        for (k in 0 until 4) {
+                            var a = kotlin.math.atan2((vy[(k + 1) % 4] - vy[k]).toDouble(), (vx[(k + 1) % 4] - vx[k]).toDouble())
+                            while (a < 0) a += PI / 2
+                            while (a >= PI / 2) a -= PI / 2
+                            if (a > PI / 4) a -= PI / 2
+                            sumA += a
+                        }
+                        var rot = sumA / 4
+                        if (kotlin.math.abs(Math.toDegrees(rot)) < 7) rot = 0.0
+                        val rc = cos(rot).toFloat(); val rs = sin(rot).toFloat()
+                        val qx = vx.average().toFloat(); val qy = vy.average().toFloat()
+                        var u0 = Float.MAX_VALUE; var u1 = -Float.MAX_VALUE; var w0 = Float.MAX_VALUE; var w1 = -Float.MAX_VALUE
+                        for (k in 0 until 4) {
+                            val dx = vx[k] - qx; val dy = vy[k] - qy
+                            val u = dx * rc + dy * rs; val w = -dx * rs + dy * rc
+                            u0 = min(u0, u); u1 = max(u1, u); w0 = min(w0, w); w1 = max(w1, w)
+                        }
+                        val cu = floatArrayOf(u0, u1, u1, u0); val cw = floatArrayOf(w0, w0, w1, w1)
+                        px = FloatArray(4) { qx + cu[it] * rc - cw[it] * rs }
+                        py = FloatArray(4) { qy + cu[it] * rs + cw[it] * rc }
+                        kind = Kind.RECT
+                    }
+                }
+                val out = FloatArray((px.size + 2) * 2)
+                for (k in 0 until px.size + 2) { out[k * 2] = px[k % px.size]; out[k * 2 + 1] = py[k % px.size] }
+                return Result(out, kind)
+            }
+        }
+
+        if (eErr > 0.2f) return null
+        val circle = min(ra, rb) / max(ra, rb) > 0.86f
+        if (circle) { val rr = (ra + rb) / 2f; ra = rr; rb = rr }
+        val steps = max(48, ((ra + rb) * 3.2f / 3f).toInt()).coerceAtMost(720)
+        val pts = FloatArray((steps + 3) * 2)
+        val sdx = ax - ccx; val sdy = ay - ccy
+        val start = kotlin.math.atan2((-sdx * s + sdy * c) / rb, (sdx * c + sdy * s) / ra)
+        for (k in 0 until steps + 3) {
+            val t = start + (k.toFloat() / steps) * (2 * Math.PI.toFloat())
+            val u = ra * cos(t); val v = rb * sin(t)
+            pts[k * 2] = ccx + u * c - v * s
+            pts[k * 2 + 1] = ccy + u * s + v * c
+        }
+        return Result(pts, if (circle) Kind.CIRCLE else Kind.ELLIPSE)
     }
 }

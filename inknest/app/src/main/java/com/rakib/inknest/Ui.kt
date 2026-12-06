@@ -206,18 +206,27 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
     head.addView(IconButton(this, Icon.CLOSE).onClick(onClose), llp(dp(38), dp(38)))
     card.addView(head, llp(MATCH, WRAP))
     // Hold the handle / title and move the panel up or down (like Samsung's pen popup).
-    card.translationY = PanelDrag.offsetY
+    // Pull it down far enough and it closes. It can never be pushed under the top bar.
     var startRaw = 0f
     var startT = 0f
+    var maxUp = 0f
     val drag = View.OnTouchListener { _, e ->
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { startRaw = e.rawY; startT = card.translationY }
-            MotionEvent.ACTION_MOVE -> {
-                val maxUp = -(resources.displayMetrics.heightPixels * 0.55f)
-                val maxDown = card.height * 0.6f
-                card.translationY = (startT + e.rawY - startRaw).coerceIn(maxUp, maxDown)
+            MotionEvent.ACTION_DOWN -> {
+                startRaw = e.rawY; startT = card.translationY
+                card.animate().cancel()
+                val loc = IntArray(2); card.getLocationOnScreen(loc)
+                val naturalTop = loc[1] - card.translationY
+                maxUp = -(naturalTop - dp(96)).coerceAtLeast(0f)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> PanelDrag.offsetY = card.translationY
+            MotionEvent.ACTION_MOVE -> {
+                card.translationY = (startT + e.rawY - startRaw).coerceIn(maxUp, card.height.toFloat())
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (card.translationY > card.height * 0.3f) {
+                    card.animate().translationY(card.height.toFloat()).alpha(0f).setDuration(160).withEndAction { onClose() }.start()
+                }
+            }
         }
         true
     }
@@ -270,6 +279,7 @@ class IconButton(ctx: Context, icon: Icon, text: String? = null, iconDp: Int = 2
 
     private fun refresh() {
         icd.color = if (isOn) C.ACCENT else C.TEXT
+        icd.filled = isOn
         // round (pill/circle) highlight that matches the rounded bars
         val r = context.dp(100).toFloat()
         background = RippleDrawable(

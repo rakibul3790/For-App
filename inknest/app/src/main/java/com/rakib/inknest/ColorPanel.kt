@@ -96,15 +96,16 @@ class ColorWheelView(ctx: Context) : View(ctx) {
 
 class ColorPanel(private val a: DrawActivity) {
     val view: View
-    private var tab = 0
     private val body: LinearLayout = a.vbox()
-    private val tabs: LinearLayout = a.hbox()
     private val previous = a.color
     private var wheel: ColorWheelView? = null
     private var hexField: EditText? = null
     private var rgbText: android.widget.TextView? = null
     private var currentSwatch: View? = null
-    private var sliderBox: LinearLayout? = null
+    private val headerDot = ColorDot(a)
+    private var showSliders = false
+    private var palettePage = false
+    private val swatchViews = ArrayList<Pair<View, Int>>()
 
     companion object {
         val GRAPHITE = intArrayOf(0xFFFFFFFF.toInt(), 0xFFE6E6E6.toInt(), 0xFFCCCCCC.toInt(), 0xFFB0B0B0.toInt(), 0xFF949494.toInt(),
@@ -117,154 +118,267 @@ class ColorPanel(private val a: DrawActivity) {
             0xFFFB7185.toInt(), 0xFFE11D48.toInt(), 0xFFC026D3.toInt(), 0xFF9333EA.toInt(), 0xFF6366F1.toInt())
     }
 
+    // ------------------------------------------------------------ colour sets
+
+    private fun builtIn(): LinkedHashMap<String, IntArray> = linkedMapOf(
+        a.getString(R.string.palette_basic) to BASIC,
+        a.getString(R.string.palette_graphite) to GRAPHITE,
+        a.getString(R.string.palette_skin) to SKIN
+    )
+
+    private fun userSets(): LinkedHashMap<String, MutableList<Int>> {
+        val out = LinkedHashMap<String, MutableList<Int>>()
+        val raw = a.prefs.palettes
+        if (raw.isEmpty()) {
+            // first run: keep colours saved by the old version
+            val mine = a.prefs.mySwatches
+            if (mine.isNotEmpty()) out[a.getString(R.string.palette_mine)] = mine.toMutableList()
+            saveSets(out)
+            return out
+        }
+        try {
+            val o = org.json.JSONObject(raw)
+            for (k in o.keys()) {
+                val arr = o.getJSONArray(k)
+                out[k] = (0 until arr.length()).map { arr.getInt(it) }.toMutableList()
+            }
+        } catch (_: Exception) { }
+        return out
+    }
+
+    private fun saveSets(sets: Map<String, List<Int>>) {
+        val o = org.json.JSONObject()
+        for ((k, v) in sets) o.put(k, org.json.JSONArray(v))
+        a.prefs.palettes = o.toString()
+    }
+
+    private fun activeName(): String {
+        val n = a.prefs.activePalette
+        return if (n.isNotEmpty() && (builtIn().containsKey(n) || userSets().containsKey(n))) n else a.getString(R.string.palette_basic)
+    }
+
+    private fun colorsOf(name: String): IntArray = builtIn()[name] ?: userSets()[name]?.toIntArray() ?: BASIC
+
+    // ------------------------------------------------------------ build
+
     init {
-        val content = a.vbox()
-        content.addView(tabs, llp(MATCH, WRAP))
-        content.addView(body, llp(MATCH, WRAP).apply { topMargin = a.dp(8) })
+        headerDot.color = a.color
         val picker = IconButton(a, Icon.PICKER).onClick { a.armEyedropper() }
-        view = a.panelCard(a.getString(R.string.color_studio), a.panelMaxHeight(), listOf(picker), { a.closePanel() }, content)
+        picker.tooltipText = a.getString(R.string.eyedropper)
+        view = a.panelCard(a.getString(R.string.color_studio), a.panelMaxHeight(), listOf(headerDot, picker), { a.closePanel() }, body)
         build()
     }
 
     private fun build() {
-        tabs.removeAllViews()
-        val names = listOf(R.string.tab_wheel, R.string.tab_sliders, R.string.tab_palettes)
-        names.forEachIndexed { i, res ->
-            tabs.addView(a.chip(a.getString(res), tab == i) { tab = i; build() }, llp(0, WRAP, 1f).apply { if (i > 0) leftMargin = a.dp(6) })
-        }
         body.removeAllViews()
-        wheel = null; hexField = null; rgbText = null; currentSwatch = null; sliderBox = null
-        when (tab) {
-            0 -> buildWheel()
-            1 -> buildSliders()
-            else -> buildPalettes()
-        }
+        swatchViews.clear()
+        wheel = null; hexField = null; rgbText = null; currentSwatch = null
+        if (palettePage) buildPalettes() else buildMain()
     }
 
     /** Called when the colour changed elsewhere (eyedropper, swatch). */
     fun refresh() {
+        headerDot.color = a.color
         wheel?.setColor(a.color)
         updateInfo()
-        if (tab == 1) { body.removeAllViews(); buildSliders() }
+        markSwatches()
+    }
+
+    private fun pick(c: Int) {
+        a.setColor(c)
+        a.prefs.pushHistory(c or 0xFF000000.toInt())
+        refresh()
     }
 
     private fun updateInfo() {
         val c = a.color
-        hexField?.setText(String.format("#%06X", c and 0xFFFFFF))
-        rgbText?.text = "${Color.red(c)}, ${Color.green(c)}, ${Color.blue(c)}"
-        currentSwatch?.background = rounded(c or 0xFF000000.toInt(), a.dp(10).toFloat())
+        hexField?.let { if (!it.hasFocus()) it.setText(String.format("%06X", c and 0xFFFFFF)) }
+        rgbText?.text = "R ${Color.red(c)}   G ${Color.green(c)}   B ${Color.blue(c)}"
+        currentSwatch?.background = rounded(c or 0xFF000000.toInt(), a.dp(12).toFloat(), C.STROKE, 1)
     }
 
-    private fun buildWheel() {
+    private fun markSwatches() {
+        for ((v, c) in swatchViews) {
+            val sel = (c or 0xFF000000.toInt()) == (a.color or 0xFF000000.toInt())
+            v.background = rounded(c or 0xFF000000.toInt(), a.dp(8).toFloat(), if (sel) C.ACCENT else 0x22000000, if (sel) a.dp(3) else 1)
+            v.scaleX = if (sel) 1.08f else 1f; v.scaleY = v.scaleX
+        }
+    }
+
+    private fun buildMain() {
         val row = a.hbox(); row.gravity = Gravity.TOP
         val w = ColorWheelView(a)
         w.setColor(a.color)
-        w.onChange = { a.setColor(w.color()); updateInfo() }
+        w.onChange = { a.setColor(w.color()); headerDot.color = a.color; updateInfo(); markSwatches() }
         wheel = w
         row.addView(w, llp(0, a.dp(196), 1.25f))
         val side = a.vbox()
-        side.addView(a.label(a.getString(R.string.color_preview), 11f, C.TEXT2))
         val pv = a.hbox()
         val cur = View(a); currentSwatch = cur
         val prev = View(a).apply {
-            background = rounded(previous or 0xFF000000.toInt(), a.dp(10).toFloat())
-            setOnClickListener { a.setColor(previous); refresh() }
+            background = rounded(previous or 0xFF000000.toInt(), a.dp(12).toFloat(), C.STROKE, 1)
+            setOnClickListener { pick(previous) }
         }
-        pv.addView(cur, llp(0, a.dp(40), 1f))
-        pv.addView(prev, llp(0, a.dp(40), 1f).apply { leftMargin = a.dp(4) })
-        side.addView(pv, llp(MATCH, WRAP).apply { topMargin = a.dp(4) })
+        pv.addView(cur, llp(0, a.dp(42), 1f))
+        pv.addView(prev, llp(0, a.dp(42), 1f).apply { leftMargin = a.dp(4) })
+        side.addView(pv, llp(MATCH, WRAP))
         val cap = a.hbox()
         cap.addView(a.label(a.getString(R.string.current), 10f, C.TEXT2).apply { gravity = Gravity.CENTER }, llp(0, WRAP, 1f))
         cap.addView(a.label(a.getString(R.string.previous), 10f, C.TEXT2).apply { gravity = Gravity.CENTER }, llp(0, WRAP, 1f))
         side.addView(cap)
-        side.addView(a.label("HEX", 11f, C.TEXT2).apply { setPadding(0, a.dp(8), 0, a.dp(2)) })
+        side.addView(a.label(a.getString(R.string.hex_code), 11f, C.TEXT2).apply { setPadding(0, a.dp(8), 0, a.dp(2)) })
+        val hexRow = a.hbox()
+        hexRow.background = rounded(C.SURFACE, a.dp(12).toFloat(), C.STROKE, 1)
+        hexRow.setPadding(a.dp(10), 0, a.dp(4), 0)
+        hexRow.addView(a.label("#", 15f, C.TEXT2, true))
         val et = EditText(a).apply {
-            textSize = 13f; setTextColor(C.TEXT); setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            textSize = 15f; setTextColor(C.TEXT); setSingleLine(); background = null
+            typeface = android.graphics.Typeface.MONOSPACE
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_DONE
-            background = rounded(C.SURFACE2, a.dp(10).toFloat())
-            setPadding(a.dp(10), a.dp(6), a.dp(10), a.dp(6))
-            setOnEditorActionListener { v, _, _ ->
-                val t = v.text.toString().trim().removePrefix("#")
-                val c = t.toLongOrNull(16)
-                if (c != null && t.length == 6) { a.setColor((c.toInt()) or 0xFF000000.toInt()); refresh() }
-                false
-            }
+            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+            setPadding(a.dp(2), a.dp(8), a.dp(2), a.dp(8))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val t = s?.toString()?.trim() ?: return
+                    if (t.length == 6 && hasFocus()) {
+                        val v = t.toLongOrNull(16) ?: return
+                        a.setColor(v.toInt() or 0xFF000000.toInt())
+                        headerDot.color = a.color; wheel?.setColor(a.color); markSwatches()
+                        currentSwatch?.background = rounded(a.color, a.dp(12).toFloat(), C.STROKE, 1)
+                        rgbText?.text = "R ${Color.red(a.color)}   G ${Color.green(a.color)}   B ${Color.blue(a.color)}"
+                    }
+                }
+            })
+            setOnEditorActionListener { v, _, _ -> v.clearFocus(); a.prefs.pushHistory(a.color); false }
         }
         hexField = et
-        side.addView(et, llp(MATCH, WRAP))
-        side.addView(a.label("RGB", 11f, C.TEXT2).apply { setPadding(0, a.dp(8), 0, a.dp(2)) })
-        val rgb = a.label("", 13f).apply { background = rounded(C.SURFACE2, a.dp(10).toFloat()); setPadding(a.dp(10), a.dp(7), a.dp(10), a.dp(7)) }
+        hexRow.addView(et, llp(0, WRAP, 1f))
+        side.addView(hexRow, llp(MATCH, WRAP))
+        val rgb = a.label("", 11f, C.TEXT2).apply { setPadding(a.dp(2), a.dp(6), 0, 0) }
         rgbText = rgb
-        side.addView(rgb, llp(MATCH, WRAP))
-        row.addView(side, llp(0, WRAP, 1f).apply { leftMargin = a.dp(10) })
+        side.addView(rgb)
+        row.addView(side, llp(0, WRAP, 1f).apply { leftMargin = a.dp(12) })
         body.addView(row, llp(MATCH, WRAP))
         updateInfo()
+
+        body.addView(a.chip(a.getString(if (showSliders) R.string.hide_sliders else R.string.show_sliders), showSliders) {
+            showSliders = !showSliders; build()
+        }, llp(WRAP, WRAP).apply { topMargin = a.dp(10) })
+        if (showSliders) body.addView(sliders())
 
         val hist = a.prefs.history
         if (hist.isNotEmpty()) {
             body.addView(a.sectionTitle(a.getString(R.string.recent_colors)))
             body.addView(swatchGrid(hist.toIntArray(), 10, null))
         }
-        body.addView(a.sectionTitle(a.getString(R.string.quick_swatches)))
-        body.addView(swatchGrid(BASIC, 10, null))
+
+        // The colour set in use, shown small; tap its name to see all sets.
+        val name = activeName()
+        val user = userSets().containsKey(name)
+        val head = a.hbox()
+        head.setPadding(0, a.dp(14), 0, a.dp(4))
+        val title = a.hbox()
+        title.addView(android.widget.ImageView(a).apply { setImageDrawable(IconDrawable(Icon.PALETTE, C.TEXT2)) }, llp(a.dp(18), a.dp(18)))
+        title.addView(a.label(name, 13f, C.TEXT, true), llp(WRAP, WRAP).apply { leftMargin = a.dp(6) })
+        title.addView(android.widget.ImageView(a).apply { setImageDrawable(IconDrawable(Icon.CHEVRON_RIGHT, C.TEXT2)) }, llp(a.dp(18), a.dp(18)))
+        title.setOnClickListener { palettePage = true; build() }
+        head.addView(title, llp(0, WRAP, 1f))
+        if (user) head.addView(a.actionButton("+ " + a.getString(R.string.add_current)) {
+            val sets = userSets()
+            val l = sets[name] ?: mutableListOf()
+            if (!l.contains(a.color)) { l.add(a.color); sets[name] = l; saveSets(sets) }
+            build()
+        })
+        body.addView(head, llp(MATCH, WRAP))
+        val remove: ((Int) -> Unit)? = if (user) ({ c: Int ->
+            val sets = userSets(); sets[name]?.remove(c); saveSets(sets); build()
+        }) else null
+        body.addView(swatchGrid(colorsOf(name), 10, remove))
+        if (user) body.addView(a.label(a.getString(R.string.palette_mine_empty), 11f, C.TEXT2).apply { setPadding(0, a.dp(4), 0, 0) })
+        markSwatches()
     }
 
-    private fun buildSliders() {
+    private fun sliders(): View {
         val c = a.color
         val hsv = FloatArray(3); Color.colorToHSV(c, hsv)
-        val box = a.vbox(); sliderBox = box
-        val cur = View(a).apply { background = rounded(c or 0xFF000000.toInt(), a.dp(10).toFloat()) }
-        box.addView(cur, llp(MATCH, a.dp(36)))
-        fun setHsv() { a.setColor(Color.HSVToColor(hsv)); cur.background = rounded(a.color, a.dp(10).toFloat()) }
+        val box = a.vbox()
+        fun setHsv() { pickQuiet(Color.HSVToColor(hsv)) }
         box.addView(a.sliderRow(a.getString(R.string.hue), 360, hsv[0].toInt(), { "$it°" }) { hsv[0] = it.toFloat(); setHsv() })
         box.addView(a.sliderRow(a.getString(R.string.saturation), 100, (hsv[1] * 100).toInt(), { "$it%" }) { hsv[1] = it / 100f; setHsv() })
         box.addView(a.sliderRow(a.getString(R.string.brightness), 100, (hsv[2] * 100).toInt(), { "$it%" }) { hsv[2] = it / 100f; setHsv() })
         val rgb = intArrayOf(Color.red(c), Color.green(c), Color.blue(c))
-        fun setRgb() { a.setColor(Color.rgb(rgb[0], rgb[1], rgb[2])); cur.background = rounded(a.color, a.dp(10).toFloat()) }
+        fun setRgb() { pickQuiet(Color.rgb(rgb[0], rgb[1], rgb[2])) }
         box.addView(a.sliderRow(a.getString(R.string.red), 255, rgb[0], { "$it" }) { rgb[0] = it; setRgb() })
         box.addView(a.sliderRow(a.getString(R.string.green), 255, rgb[1], { "$it" }) { rgb[1] = it; setRgb() })
         box.addView(a.sliderRow(a.getString(R.string.blue), 255, rgb[2], { "$it" }) { rgb[2] = it; setRgb() })
-        body.addView(box, llp(MATCH, WRAP))
+        return box
+    }
+
+    private fun pickQuiet(c: Int) {
+        a.setColor(c)
+        headerDot.color = a.color
+        wheel?.setColor(a.color)
+        updateInfo(); markSwatches()
     }
 
     private fun buildPalettes() {
-        body.addView(a.sectionTitle(a.getString(R.string.palette_graphite)))
-        body.addView(swatchGrid(GRAPHITE, 10, null))
-        body.addView(a.sectionTitle(a.getString(R.string.palette_skin)))
-        body.addView(swatchGrid(SKIN, 10, null))
-        body.addView(a.sectionTitle(a.getString(R.string.palette_basic)))
-        body.addView(swatchGrid(BASIC, 10, null))
         val head = a.hbox()
-        head.addView(a.sectionTitle(a.getString(R.string.palette_mine)), llp(0, WRAP, 1f))
-        head.addView(a.actionButton("+ " + a.getString(R.string.add_current)) {
-            val l = a.prefs.mySwatches.toMutableList()
-            if (!l.contains(a.color)) { l.add(a.color); a.prefs.mySwatches = l.takeLast(40) }
-            build()
-        })
+        head.addView(IconButton(a, Icon.CHEVRON_LEFT, null, 20).onClick { palettePage = false; build() }, llp(a.dp(36), a.dp(36)))
+        head.addView(a.label(a.getString(R.string.color_sets), 16f, C.TEXT, true), llp(0, WRAP, 1f).apply { leftMargin = a.dp(4) })
         body.addView(head, llp(MATCH, WRAP))
-        val mine = a.prefs.mySwatches
-        if (mine.isEmpty()) body.addView(a.label(a.getString(R.string.palette_mine_empty), 12f, C.TEXT2))
-        else body.addView(swatchGrid(mine.toIntArray(), 10) { c ->
-            a.prefs.mySwatches = a.prefs.mySwatches.filter { it != c }
-            build()
-        })
+        val active = activeName()
+        fun setRow(n: String, colors: IntArray, user: Boolean) {
+            val r = a.vbox()
+            r.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
+            r.background = if (n == active) rounded(C.ACCENT_DIM, a.dp(14).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(14).toFloat(), C.STROKE, 1)
+            r.addView(a.label(n, 13f, if (n == active) C.ACCENT else C.TEXT, true))
+            val strip = a.hbox()
+            for (c in colors.take(12)) strip.addView(View(a).apply { background = rounded(c or 0xFF000000.toInt(), a.dp(5).toFloat(), 0x22000000, 1) }, llp(0, a.dp(18), 1f).apply { rightMargin = a.dp(3) })
+            if (colors.isEmpty()) strip.addView(a.label(a.getString(R.string.palette_empty), 11f, C.TEXT2))
+            r.addView(strip, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+            r.setOnClickListener { a.prefs.activePalette = n; palettePage = false; build() }
+            if (user) r.setOnLongClickListener {
+                a.dialogBuilder().setTitle(n).setItems(arrayOf(a.getString(R.string.rename), a.getString(R.string.delete))) { _, which ->
+                    val sets = userSets()
+                    if (which == 0) a.askText(a.getString(R.string.rename), n) { nn ->
+                        val l = sets.remove(n) ?: mutableListOf(); sets[nn] = l; saveSets(sets)
+                        if (a.prefs.activePalette == n) a.prefs.activePalette = nn
+                        build()
+                    } else { sets.remove(n); saveSets(sets); build() }
+                }.show()
+                true
+            }
+            body.addView(r, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+        }
+        for ((n, c) in builtIn()) setRow(n, c, false)
+        for ((n, c) in userSets()) setRow(n, c.toIntArray(), true)
+        body.addView(a.actionButton("+ " + a.getString(R.string.new_color_set), primary = true) {
+            a.askText(a.getString(R.string.new_color_set), a.getString(R.string.palette_mine)) { n ->
+                val sets = userSets()
+                if (!sets.containsKey(n)) sets[n] = mutableListOf(a.color)
+                saveSets(sets); a.prefs.activePalette = n; palettePage = false; build()
+            }
+        }, llp(MATCH, WRAP).apply { topMargin = a.dp(10) })
+        body.addView(a.label(a.getString(R.string.color_sets_hint), 11f, C.TEXT2).apply { setPadding(0, a.dp(6), 0, 0) })
     }
 
     private fun swatchGrid(colors: IntArray, cols: Int, onLong: ((Int) -> Unit)?): LinearLayout {
         val box = a.vbox()
         var row: LinearLayout? = null
         colors.forEachIndexed { i, c ->
-            if (i % cols == 0) row = a.hbox().also { box.addView(it, llp(MATCH, WRAP).apply { topMargin = a.dp(5) }) }
+            if (i % cols == 0) row = a.hbox().also { box.addView(it, llp(MATCH, WRAP).apply { topMargin = a.dp(6) }) }
             val v = View(a).apply {
-                background = rounded(c or 0xFF000000.toInt(), a.dp(7).toFloat(), 0x33FFFFFF, 1)
-                setOnClickListener { a.setColor(c); a.prefs.pushHistory(c or 0xFF000000.toInt()); refresh() }
+                setOnClickListener { pick(c) }
                 if (onLong != null) setOnLongClickListener { onLong(c); true }
             }
-            row!!.addView(v, llp(0, a.dp(26), 1f).apply { if (i % cols != 0) leftMargin = a.dp(5) })
+            swatchViews.add(v to c)
+            row!!.addView(v, llp(0, a.dp(28), 1f).apply { if (i % cols != 0) leftMargin = a.dp(5) })
         }
         val rest = colors.size % cols
-        if (rest != 0) for (k in rest until cols) row!!.addView(View(a), llp(0, a.dp(26), 1f).apply { leftMargin = a.dp(5) })
+        if (rest != 0) for (k in rest until cols) row!!.addView(View(a), llp(0, a.dp(28), 1f).apply { leftMargin = a.dp(5) })
         return box
     }
 }

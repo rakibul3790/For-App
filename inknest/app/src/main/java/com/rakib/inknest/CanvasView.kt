@@ -37,11 +37,13 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onStylusSeen()
         fun onLayerBlocked()
         fun onError(where: String, e: Throwable)
-        fun onShapeSnapped(line: Boolean, circle: Boolean)
+        fun onShapeSnapped(kind: QuickShape.Kind)
         fun onGuidesChanged()
+        fun onSelectionChanged(active: Boolean)
+        fun onNothingSelected()
     }
 
-    enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY }
+    enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY, SELECT, SHAPE }
 
     companion object {
         private const val M_NONE = 0
@@ -51,6 +53,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         private const val M_TAP = 4
         private const val M_IGNORE = 5
         private const val M_GUIDE = 6
+        private const val M_LASSO = 7
+        private const val M_XFORM = 8
+        private const val M_SHAPE = 9
     }
 
     var listener: Listener? = null
@@ -72,6 +77,12 @@ class CanvasView(ctx: Context) : View(ctx) {
     var threeFingerRedo = true
     var eyedropperArmed = false
     var quickShape = true
+    var selectMode = SelectMode.LASSO
+    var shapeType = ShapeType.RECT
+    var shapeFill = false
+    var shapeOutline = true
+    var floating: FloatingSelection? = null
+        private set
     var liquifyMode = LiquifyMode.PUSH
     var liquifySize = 120f
     var liquifyStrength = 0.5f
@@ -100,6 +111,26 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var anchorX = 0f
     private var anchorY = 0f
     private val holdCheck = Runnable { tryQuickShape() }
+    private val lasso = android.graphics.Path()
+    private var lassoN = 0
+    private var selSX = 0f
+    private var selSY = 0f
+    private var selEX = 0f
+    private var selEY = 0f
+    private var xKind = 0
+    private val xStart = Matrix()
+    private var xCx = 0f
+    private var xCy = 0f
+    private var xDocX = 0f
+    private var xDocY = 0f
+    private var xAngle = 0f
+    private var xDist = 1f
+    private val floatPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; color = C.ACCENT
+        pathEffect = DashPathEffect(floatArrayOf(16f, 10f), 0f)
+    }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var assistOn = false
     private var assistDir: Float? = null
     private var assistSX = 0f
@@ -264,10 +295,13 @@ class CanvasView(ctx: Context) : View(ctx) {
         inv.mapRect(vis)
         if (!vis.intersect(0f, 0f, dw, dh)) vis.setEmpty()
         if (!vis.isEmpty) Renderer.drawLayers(c, d, vis, currentScale() < 1.5f)
+        floating?.let { fs -> c.save(); c.concat(fs.m); c.drawBitmap(fs.bmp, 0f, 0f, floatPaint); c.restore() }
         drawGuides(c, d)
+        drawSelectionTools(c, s0)
         c.restore()
         c.restore()
 
+        drawFloatingFrame(c)
         if (symmetry) {
             val a = floatArrayOf(dw / 2f, 0f, dw / 2f, dh)
             viewM.mapPoints(a)
@@ -284,7 +318,7 @@ class CanvasView(ctx: Context) : View(ctx) {
                 c.drawCircle(hoverX, hoverY, r, ringPaint)
                 ringPaint.strokeWidth = 1.3f; ringPaint.color = 0xEEFFFFFF.toInt()
                 c.drawCircle(hoverX, hoverY, r, ringPaint)
-            } else if (b != null && tool != Tool.FILL) {
+            } else if (b != null && (tool == Tool.BRUSH || tool == Tool.SMUDGE || tool == Tool.ERASER)) {
                 val r = max(2f, b.size / 2f * sc)
                 ringPaint.strokeWidth = 3f; ringPaint.color = 0x88000000.toInt()
                 c.drawCircle(hoverX, hoverY, r, ringPaint)
@@ -306,6 +340,68 @@ class CanvasView(ctx: Context) : View(ctx) {
             ringPaint.strokeWidth = 2f; ringPaint.color = 0xFFFFFFFF.toInt()
             c.drawCircle(pickX, pickY - r * 1.4f, r + context.dp(6), ringPaint)
             c.drawCircle(pickX, pickY - r * 1.4f, r - context.dp(6), ringPaint)
+        }
+    }
+
+    /** Lasso / rectangle / shape previews, drawn in canvas coordinates. */
+    private fun drawSelectionTools(c: Canvas, sc: Float) {
+        selPaint.strokeWidth = context.dp(1.6f) / sc
+        selPaint.pathEffect = DashPathEffect(floatArrayOf(context.dp(6) / sc, context.dp(4) / sc), 0f)
+        when (mode) {
+            M_LASSO -> if (selectMode == SelectMode.RECT) c.drawRect(min(selSX, selEX), min(selSY, selEY), max(selSX, selEX), max(selSY, selEY), selPaint)
+                else c.drawPath(lasso, selPaint)
+            M_SHAPE -> {
+                val pts = ShapeGen.points(shapeType, selSX, selSY, selEX, selEY)
+                val path = ShapeGen.path(pts)
+                if (shapeFill && ShapeGen.isClosed(shapeType)) {
+                    handlePaint.style = Paint.Style.FILL; handlePaint.color = color; handlePaint.alpha = 140
+                    c.drawPath(path, handlePaint)
+                }
+                if (shapeOutline || !ShapeGen.isClosed(shapeType)) {
+                    handlePaint.style = Paint.Style.STROKE; handlePaint.color = color; handlePaint.alpha = 220
+                    handlePaint.strokeWidth = max(1f / sc, (listener?.brushFor(ToolKind.PAINT)?.size ?: 4f) * 0.8f)
+                    handlePaint.strokeJoin = Paint.Join.ROUND; handlePaint.strokeCap = Paint.Cap.ROUND
+                    c.drawPath(path, handlePaint)
+                }
+            }
+        }
+    }
+
+    private fun floatScreenCorners(): FloatArray? {
+        val fs = floating ?: return null
+        val pts = floatArrayOf(0f, 0f, fs.w, 0f, fs.w, fs.h, 0f, fs.h)
+        fs.m.mapPoints(pts)
+        viewM.mapPoints(pts)
+        return pts
+    }
+
+    private fun rotateHandle(p: FloatArray): FloatArray {
+        val mx = (p[0] + p[2]) / 2; val my = (p[1] + p[3]) / 2
+        val cx = (p[0] + p[4]) / 2; val cy = (p[1] + p[5]) / 2
+        val dx = mx - cx; val dy = my - cy
+        val l = max(1f, hypot(dx, dy))
+        val off = context.dp(34).toFloat()
+        return floatArrayOf(mx + dx / l * off, my + dy / l * off, mx, my)
+    }
+
+    private fun drawFloatingFrame(c: Canvas) {
+        val p = floatScreenCorners() ?: return
+        selPaint.strokeWidth = context.dp(1.6f).toFloat()
+        selPaint.pathEffect = DashPathEffect(floatArrayOf(context.dp(6).toFloat(), context.dp(4).toFloat()), 0f)
+        val path = android.graphics.Path()
+        path.moveTo(p[0], p[1]); path.lineTo(p[2], p[3]); path.lineTo(p[4], p[5]); path.lineTo(p[6], p[7]); path.close()
+        c.drawPath(path, selPaint)
+        val rh = rotateHandle(p)
+        handlePaint.style = Paint.Style.STROKE; handlePaint.color = C.ACCENT; handlePaint.alpha = 255; handlePaint.strokeWidth = context.dp(1.5f).toFloat()
+        c.drawLine(rh[2], rh[3], rh[0], rh[1], handlePaint)
+        val hr = context.dp(9).toFloat()
+        for ((x, y) in listOf(rh[0] to rh[1], p[4] to p[5], p[0] to p[1], p[2] to p[3], p[6] to p[7])) {
+            handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xFFFFFFFF.toInt()
+            handlePaint.setShadowLayer(4f, 0f, 1f, 0x40000000)
+            c.drawCircle(x, y, if (x == p[4] && y == p[5] || x == rh[0]) hr else hr * 0.6f, handlePaint)
+            handlePaint.clearShadowLayer()
+            handlePaint.style = Paint.Style.STROKE; handlePaint.color = C.ACCENT
+            c.drawCircle(x, y, if (x == p[4] && y == p[5] || x == rh[0]) hr else hr * 0.6f, handlePaint)
         }
     }
 
@@ -376,8 +472,34 @@ class CanvasView(ctx: Context) : View(ctx) {
         maxPointers = 1
         gestureStart = e.eventTime
         gestureMoved = false
+        if (tool == Tool.SELECT && floating != null && !customGridEdit) {
+            if (startTransform(e)) return
+            commitSelection()
+            mode = M_IGNORE
+            return
+        }
         if (pen || !spenOnly) {
             requestUnbufferedDispatch(e)
+            if (!customGridEdit && (tool == Tool.SELECT || tool == Tool.SHAPE)) {
+                val d = doc
+                if (d != null && (d.active.locked || !d.active.visible)) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
+                val p = toDoc(e.x, e.y)
+                selSX = p[0]; selSY = p[1]; selEX = p[0]; selEY = p[1]
+                if (tool == Tool.SHAPE) { mode = M_SHAPE; invalidate(); return }
+                if (selectMode == SelectMode.MOVER) {
+                    if (d != null) {
+                        val fs = try { SelectionOps.wholeLayer(d, d.active) } catch (t: Throwable) { null }
+                        if (fs == null) { listener?.onNothingSelected(); mode = M_IGNORE; return }
+                        floating = fs; listener?.onSelectionChanged(true)
+                        if (!startTransform(e)) { xKind = 0; beginXform(e) }
+                    }
+                    return
+                }
+                mode = M_LASSO
+                lasso.reset(); lasso.moveTo(p[0], p[1]); lassoN = 1
+                invalidate()
+                return
+            }
             val button = pen && (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
             val eraserEnd = e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
             when {
@@ -410,7 +532,7 @@ class CanvasView(ctx: Context) : View(ctx) {
                 mode = M_GESTURE; startGesture(e, -1)
             }
             M_TAP -> { picking = false; mode = M_GESTURE; startGesture(e, -1) }
-            M_GUIDE -> { mode = M_GESTURE; startGesture(e, -1) }
+            M_GUIDE, M_LASSO, M_SHAPE, M_XFORM -> { mode = M_GESTURE; startGesture(e, -1) }
             M_IGNORE -> {}
             else -> { mode = M_GESTURE; startGesture(e, -1) }
         }
@@ -431,11 +553,25 @@ class CanvasView(ctx: Context) : View(ctx) {
             }
             M_TAP -> if (tapIsPick) pickAt(e.x, e.y)
             M_GUIDE -> { val p = toDoc(e.x, e.y); guideEX = p[0]; guideEY = p[1]; invalidate() }
+            M_LASSO, M_SHAPE -> {
+                for (h in 0 until e.historySize) {
+                    val p = toDoc(e.getHistoricalX(0, h), e.getHistoricalY(0, h))
+                    if (mode == M_LASSO) { lasso.lineTo(p[0], p[1]); lassoN++ }
+                }
+                val p = toDoc(e.x, e.y)
+                selEX = p[0]; selEY = p[1]
+                if (mode == M_LASSO) { lasso.lineTo(p[0], p[1]); lassoN++ }
+                invalidate()
+            }
+            M_XFORM -> moveXform(e)
         }
     }
 
     private fun onUp(e: MotionEvent) {
         when (mode) {
+            M_LASSO -> finishSelection(e)
+            M_SHAPE -> finishShape()
+            M_XFORM -> { /* transform stays floating until Done */ }
             M_GUIDE -> {
                 val d = doc
                 if (d != null && hypot(guideEX - guideSX, guideEY - guideSY) * currentScale() > context.dp(12)) {
@@ -473,6 +609,193 @@ class CanvasView(ctx: Context) : View(ctx) {
         pickColor = c or 0xFF000000.toInt()
         pickX = x; pickY = y; picking = true
         listener?.onColorPicked(pickColor)
+        invalidate()
+    }
+
+    // ------------------------------------------------------------ selection & shapes
+
+    private fun finishSelection(e: MotionEvent) {
+        val d = doc ?: return
+        val layer = d.active
+        val moved = hypot(e.x - downX, e.y - downY) > context.dp(10)
+        val fs = try {
+            when {
+                selectMode == SelectMode.TAP || !moved -> { val p = toDoc(e.x, e.y); SelectionOps.fromTap(d, layer, p[0].toInt(), p[1].toInt()) }
+                selectMode == SelectMode.RECT -> {
+                    val path = android.graphics.Path()
+                    path.addRect(min(selSX, selEX), min(selSY, selEY), max(selSX, selEX), max(selSY, selEY), android.graphics.Path.Direction.CW)
+                    SelectionOps.fromPath(d, layer, path)
+                }
+                else -> { if (lassoN < 3) null else { lasso.close(); SelectionOps.fromPath(d, layer, lasso) } }
+            }
+        } catch (t: Throwable) { listener?.onError("Selecting", t); null }
+        lasso.reset()
+        if (fs == null) { listener?.onNothingSelected(); return }
+        floating = fs
+        listener?.onSelectionChanged(true)
+    }
+
+    private fun finishShape() {
+        val d = doc ?: return
+        if (hypot(selEX - selSX, selEY - selSY) * currentScale() < context.dp(8)) return
+        val layer = d.active
+        val pts = ShapeGen.points(shapeType, selSX, selSY, selEX, selEY)
+        val edits = ArrayList<UndoEntry>()
+        val closed = ShapeGen.isClosed(shapeType)
+        if (shapeFill && closed) {
+            val fe = TileEdit(layer)
+            ShapeGen.fill(d, layer, pts, color, fe)
+            if (!fe.isEmpty) edits.add(fe)
+        }
+        if (shapeOutline || !closed) {
+            val b = listener?.brushFor(ToolKind.PAINT)?.copy()
+            if (b != null) {
+                b.stabilizer = 0f; b.taper = 0f; b.taperEnd = 0f; b.scatter = 0f
+                val s = StrokeEngine(d, layer, b, ToolKind.PAINT, color, gamma, symmetry)
+                s.begin(pts[0], pts[1], 0.8f, 0f, 0f)
+                var k = 2
+                while (k + 1 < pts.size) { s.add(pts[k], pts[k + 1], 0.8f, 0f, 0f); k += 2 }
+                if (closed && pts.size >= 4) s.add(pts[2], pts[3], 0.8f, 0f, 0f)
+                s.end()
+                if (s.touched) edits.add(s.edit)
+            }
+        }
+        if (edits.isEmpty()) return
+        d.undo.push(if (edits.size == 1) edits[0] else GroupEdit(edits))
+        listener?.onStrokeCommitted()
+    }
+
+    /** Starts moving / scaling / rotating the floating selection if the touch hits it. */
+    private fun startTransform(e: MotionEvent): Boolean {
+        val p = floatScreenCorners() ?: return false
+        val rh = rotateHandle(p)
+        val tol = context.dp(26)
+        xKind = when {
+            hypot(e.x - rh[0], e.y - rh[1]) < tol -> 2
+            hypot(e.x - p[4], e.y - p[5]) < tol -> 1
+            insideFloating(e.x, e.y) -> 0
+            else -> return false
+        }
+        beginXform(e)
+        return true
+    }
+
+    private fun beginXform(e: MotionEvent) {
+        val fs = floating ?: return
+        mode = M_XFORM
+        xStart.set(fs.m)
+        val c = floatArrayOf(fs.w / 2, fs.h / 2); fs.m.mapPoints(c)
+        xCx = c[0]; xCy = c[1]
+        val p = toDoc(e.x, e.y)
+        xDocX = p[0]; xDocY = p[1]
+        xAngle = atan2(xDocY - xCy, xDocX - xCx)
+        xDist = max(1f, hypot(xDocX - xCx, xDocY - xCy))
+    }
+
+    private fun insideFloating(x: Float, y: Float): Boolean {
+        val fs = floating ?: return false
+        val m = Matrix(fs.m); m.postConcat(viewM)
+        val inv2 = Matrix()
+        if (!m.invert(inv2)) return false
+        val q = floatArrayOf(x, y); inv2.mapPoints(q)
+        val pad = context.dp(12) / max(0.01f, currentScale())
+        return q[0] >= -pad && q[1] >= -pad && q[0] <= fs.w + pad && q[1] <= fs.h + pad
+    }
+
+    private fun moveXform(e: MotionEvent) {
+        val fs = floating ?: return
+        val p = toDoc(e.x, e.y)
+        val px = p[0]; val py = p[1]
+        fs.m.set(xStart)
+        when (xKind) {
+            0 -> fs.m.postTranslate(px - xDocX, py - xDocY)
+            1 -> { val s = (hypot(px - xCx, py - xCy) / xDist).coerceIn(0.05f, 20f); fs.m.postScale(s, s, xCx, xCy) }
+            2 -> {
+                var deg = Math.toDegrees((atan2(py - xCy, px - xCx) - xAngle).toDouble()).toFloat()
+                val total = rotationOfMatrix(xStart) + deg
+                val snap = (total / 45f).roundToInt() * 45f
+                if (abs(total - snap) < 4f) deg += snap - total
+                fs.m.postRotate(deg, xCx, xCy)
+            }
+        }
+        invalidate()
+    }
+
+    private fun rotationOfMatrix(m: Matrix): Float {
+        val v = FloatArray(9); m.getValues(v)
+        return Math.toDegrees(atan2(v[Matrix.MSKEW_Y].toDouble(), v[Matrix.MSCALE_X].toDouble())).toFloat()
+    }
+
+    fun commitSelection() {
+        val fs = floating ?: return
+        val d = doc ?: return
+        floating = null
+        try { SelectionOps.stamp(d, fs, fs.layer, fs.edit) } catch (t: Throwable) { listener?.onError("Placing selection", t) }
+        if (!fs.edit.isEmpty) d.undo.push(fs.edit)
+        fs.bmp.recycle()
+        listener?.onSelectionChanged(false)
+        listener?.onStrokeCommitted()
+        invalidate()
+    }
+
+    fun cancelSelection() {
+        val fs = floating ?: return
+        val d = doc ?: return
+        floating = null
+        fs.edit.swap(d)
+        fs.bmp.recycle()
+        listener?.onSelectionChanged(false)
+        invalidate()
+    }
+
+    fun deleteSelection() {
+        val fs = floating ?: return
+        val d = doc ?: return
+        floating = null
+        if (!fs.edit.isEmpty) d.undo.push(fs.edit)
+        fs.bmp.recycle()
+        listener?.onSelectionChanged(false)
+        listener?.onStrokeCommitted()
+        invalidate()
+    }
+
+    /** Leaves a copy where the selection is now and keeps moving the selection. */
+    fun duplicateSelection() {
+        val fs = floating ?: return
+        val d = doc ?: return
+        SelectionOps.stamp(d, fs, fs.layer, fs.edit)
+        val off = context.dp(24) / max(0.01f, currentScale())
+        fs.m.postTranslate(off, off)
+        invalidate()
+    }
+
+    fun flipSelection(horizontal: Boolean) {
+        val fs = floating ?: return
+        if (horizontal) fs.m.preScale(-1f, 1f, fs.w / 2, fs.h / 2) else fs.m.preScale(1f, -1f, fs.w / 2, fs.h / 2)
+        invalidate()
+    }
+
+    fun rotateSelection90() {
+        val fs = floating ?: return
+        fs.m.preRotate(90f, fs.w / 2, fs.h / 2)
+        invalidate()
+    }
+
+    fun selectionToNewLayer(name: String) {
+        val fs = floating ?: return
+        val d = doc ?: return
+        val stack = LayerStack(ArrayList(d.layers), d.activeIndex)
+        val nl = d.createLayer(name)
+        SelectionOps.stamp(d, fs, nl, null)
+        nl.markAllDirty()
+        val at = (d.layers.indexOf(fs.layer) + 1).coerceIn(0, d.layers.size)
+        d.layers.add(at, nl)
+        d.activeIndex = at
+        floating = null
+        d.undo.push(GroupEdit(listOf(fs.edit, stack)))
+        fs.bmp.recycle()
+        listener?.onSelectionChanged(false)
+        listener?.onStrokeCommitted()
         invalidate()
     }
 
@@ -617,7 +940,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         stroke = ns
         snapped = true
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-        listener?.onShapeSnapped(res.isLine, res.isCircle)
+        listener?.onShapeSnapped(res.kind)
         invalidate()
     }
 

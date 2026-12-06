@@ -86,9 +86,33 @@ class Prefs(ctx: Context) {
     var gridSaved: String
         get() = str("grid_saved", "{}")
         set(v) = put("grid_saved", v)
+    var gridColor: Int
+        get() = sp.getInt("grid_color", C.ACCENT)
+        set(v) { sp.edit().putInt("grid_color", v).apply() }
     var sidebarHidden: Boolean
         get() = sp.getBoolean("sidebar_hidden", false)
         set(v) = putB("sidebar_hidden", v)
+    var selectMode: String
+        get() = str("select_mode", "LASSO")
+        set(v) = put("select_mode", v)
+    var shapeType: String
+        get() = str("shape_type", "RECT")
+        set(v) = put("shape_type", v)
+    var shapeFill: Boolean
+        get() = sp.getBoolean("shape_fill", false)
+        set(v) = putB("shape_fill", v)
+    var shapeOutline: Boolean
+        get() = sp.getBoolean("shape_outline", true)
+        set(v) = putB("shape_outline", v)
+    var eraserMigrated: Boolean
+        get() = sp.getBoolean("eraser_v2", false)
+        set(v) = putB("eraser_v2", v)
+    var palettes: String
+        get() = str("palettes", "")
+        set(v) = put("palettes", v)
+    var activePalette: String
+        get() = str("active_palette", "")
+        set(v) = put("active_palette", v)
     var quickShape: Boolean
         get() = sp.getBoolean("quick_shape", true)
         set(v) = putB("quick_shape", v)
@@ -161,6 +185,11 @@ object AppInit {
     private var done = false
     fun ensure(ctx: Context, prefs: Prefs) {
         if (!done) { BrushLibrary.load(prefs); done = true }
+        if (!prefs.eraserMigrated) {
+            // v6: the default eraser now wipes fully in one pass
+            prefs.setToolBrush(ToolKind.ERASE, "eraser_main")
+            prefs.eraserMigrated = true
+        }
         if (!prefs.spenSupported && SPen.detect(ctx)) prefs.spenSupported = true
     }
 }

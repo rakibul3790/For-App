@@ -31,6 +31,7 @@ class Guides {
     var vp1x = 0.5f
     var vp2x = 0.9f
     var horizon = 0.42f
+    var lineColor = C.ACCENT
     /** Custom guide lines: x1, y1, x2, y2 as fractions of the canvas. */
     val custom = ArrayList<FloatArray>()
 
@@ -41,13 +42,13 @@ class Guides {
     fun load(p: Prefs) {
         type = try { GridType.valueOf(p.gridType) } catch (e: Exception) { GridType.NONE }
         size = p.gridSize; opacity = p.gridOpacity; assist = p.gridAssist; divisions = p.gridDivisions
-        vp1x = p.gridVp1; vp2x = p.gridVp2; horizon = p.gridHorizon
+        vp1x = p.gridVp1; vp2x = p.gridVp2; horizon = p.gridHorizon; lineColor = p.gridColor
         custom.clear(); custom.addAll(linesFromJson(p.gridCustom))
     }
 
     fun save(p: Prefs) {
         p.gridType = type.name; p.gridSize = size; p.gridOpacity = opacity; p.gridAssist = assist
-        p.gridDivisions = divisions; p.gridVp1 = vp1x; p.gridVp2 = vp2x; p.gridHorizon = horizon
+        p.gridDivisions = divisions; p.gridVp1 = vp1x; p.gridVp2 = vp2x; p.gridHorizon = horizon; p.gridColor = lineColor
         p.gridCustom = linesToJson(custom)
     }
 
@@ -56,8 +57,8 @@ class Guides {
     fun draw(c: Canvas, w: Float, h: Float) {
         if (type == GridType.NONE) return
         val a = (opacity * 255f).toInt().coerceIn(20, 255)
-        main.color = C.ACCENT; main.alpha = a
-        faint.color = 0xFF3B6FD8.toInt(); faint.alpha = (a * 0.55f).toInt()
+        main.color = lineColor; main.alpha = a
+        faint.color = lineColor; faint.alpha = (a * 0.5f).toInt()
         when (type) {
             GridType.NONE -> {}
             GridType.SQUARE -> { family(c, w, h, 0.0, size.toFloat(), faint); family(c, w, h, PI / 2, size.toFloat(), faint) }
@@ -201,6 +202,26 @@ class Guides {
     }
 
     companion object {
+        private val previews = HashMap<String, android.graphics.Bitmap>()
+
+        /** Small picture of a grid type for the chooser. */
+        fun preview(t: GridType, custom: List<FloatArray>, w: Int, h: Int): android.graphics.Bitmap {
+            val key = "${t.name}:$w:$h:${if (t == GridType.CUSTOM) custom.size else 0}"
+            previews[key]?.let { return it }
+            val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawColor(0xFFFFFFFF.toInt())
+            val g = Guides()
+            g.type = t; g.opacity = 1f; g.size = (w / 6).coerceAtLeast(6); g.divisions = 4
+            g.custom.addAll(if (custom.isEmpty()) listOf(floatArrayOf(0.2f, 0.8f, 0.8f, 0.2f), floatArrayOf(0.15f, 0.3f, 0.85f, 0.35f)) else custom)
+            g.main.strokeWidth = 1.6f; g.faint.strokeWidth = 1.2f
+            c.save(); c.clipRect(0, 0, w, h)
+            g.draw(c, w.toFloat(), h.toFloat())
+            c.restore()
+            previews[key] = b
+            return b
+        }
+
         fun linesFromJson(s: String): List<FloatArray> = try {
             val a = JSONArray(s)
             (0 until a.length()).map { i ->

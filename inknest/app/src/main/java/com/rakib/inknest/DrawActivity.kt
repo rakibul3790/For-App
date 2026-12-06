@@ -58,6 +58,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var gridBtn: IconButton
     private lateinit var refBtn: IconButton
     private lateinit var customBar: LinearLayout
+    private lateinit var selBar: View
+    private var lastTapTool: CanvasView.Tool? = null
+    private var lastTapTime = 0L
     private lateinit var colorDot: ColorDot
     private lateinit var sizeSlider: VSlider
     private lateinit var opacitySlider: VSlider
@@ -124,6 +127,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onPause() {
         super.onPause()
+        if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
         saveNow()
     }
 
@@ -184,7 +188,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         ui.addView(sideTab, flp(dp(26), dp(64), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
 
         bottomBar = buildBottomBar()
-        ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
+        ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(2); leftMargin = dp(6); rightMargin = dp(6) })
 
         panelHost = FrameLayout(this)
         panelHost.visibility = View.GONE
@@ -210,6 +214,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             visibility = View.GONE
         }
         ui.addView(customBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(74) })
+
+        selBar = buildSelectionBar()
+        selBar.visibility = View.GONE
+        ui.addView(selBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(76); leftMargin = dp(10); rightMargin = dp(10) })
 
         restoreBtn = IconButton(this, Icon.FULLSCREEN).onClick { setUiHidden(false) }
         restoreBtn.background = rounded(C.PANEL, dp(22).toFloat(), C.STROKE, 1)
@@ -244,6 +252,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.liquifyMode = try { LiquifyMode.valueOf(prefs.liquifyMode) } catch (e: Exception) { LiquifyMode.PUSH }
         canvas.liquifySize = prefs.liquifySize
         canvas.liquifyStrength = prefs.liquifyStrength
+        canvas.selectMode = try { SelectMode.valueOf(prefs.selectMode) } catch (e: Exception) { SelectMode.LASSO }
+        canvas.shapeType = try { ShapeType.valueOf(prefs.shapeType) } catch (e: Exception) { ShapeType.RECT }
+        canvas.shapeFill = prefs.shapeFill
+        canvas.shapeOutline = prefs.shapeOutline
         if (::spenBtn.isInitialized) spenBtn.isOn = prefs.spenOnly
     }
 
@@ -376,24 +388,82 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val b = IconButton(this, icon, null, 23)
             b.contentDescription = getString(label)
             b.tooltipText = getString(label)
-            b.onClick { selectTool(t, openIfSame = true) }
+            b.onClick { toolTapped(t) }
             tools[t] = b
-            bar.addView(b, llp(dp(46), dp(46)))
+            bar.addView(b, llp(dp(44), dp(44)))
         }
         tool(CanvasView.Tool.BRUSH, Icon.BRUSH, R.string.tool_brush)
         tool(CanvasView.Tool.SMUDGE, Icon.SMUDGE, R.string.tool_smudge)
         tool(CanvasView.Tool.ERASER, Icon.ERASER, R.string.tool_eraser)
         tool(CanvasView.Tool.FILL, Icon.FILL, R.string.tool_fill)
+        tool(CanvasView.Tool.SELECT, Icon.SELECT, R.string.tool_select)
+        tool(CanvasView.Tool.SHAPE, Icon.SHAPE, R.string.tool_shapes)
         tool(CanvasView.Tool.LIQUIFY, Icon.LIQUIFY, R.string.tool_liquify)
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(26)).apply { leftMargin = dp(5); rightMargin = dp(5) })
         refBtn = IconButton(this, Icon.IMAGE, null, 23).onClick { toggleReference() }
         refBtn.contentDescription = getString(R.string.reference); refBtn.tooltipText = getString(R.string.reference)
-        bar.addView(refBtn, llp(dp(46), dp(46)))
+        bar.addView(refBtn, llp(dp(44), dp(44)))
         gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
         gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
-        bar.addView(gridBtn, llp(dp(46), dp(46)))
+        bar.addView(gridBtn, llp(dp(44), dp(44)))
         updateGridButton()
-        return bar
+        val sc = android.widget.HorizontalScrollView(this)
+        sc.isHorizontalScrollBarEnabled = false
+        sc.isFillViewport = false
+        sc.addView(bar)
+        sc.clipToPadding = false
+        sc.setPadding(dp(4), dp(8), dp(4), dp(8))
+        sc.clipChildren = false
+        return sc
+    }
+
+    private fun buildSelectionBar(): View {
+        val bar = hbox()
+        bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
+        bar.elevation = dp(8).toFloat()
+        bar.setPadding(dp(6), dp(4), dp(6), dp(4))
+        fun b(icon: Icon, tip: Int, f: () -> Unit) { bar.addView(topIcon(icon, tip, f), llp(dp(42), dp(42))) }
+        b(Icon.CLOSE, R.string.sel_cancel) { canvas.cancelSelection() }
+        b(Icon.DUPLICATE, R.string.sel_duplicate) { canvas.duplicateSelection(); flash(getString(R.string.sel_duplicated)) }
+        b(Icon.FLIP, R.string.sel_flip_h) { canvas.flipSelection(true) }
+        b(Icon.FLIP_V, R.string.sel_flip_v) { canvas.flipSelection(false) }
+        b(Icon.ROTATE, R.string.sel_rotate) { canvas.rotateSelection90() }
+        b(Icon.NEW_LAYER, R.string.sel_new_layer) {
+            val d = doc
+            if (d != null && d.layers.size >= d.maxLayers()) toast(getString(R.string.layer_limit, d.maxLayers()))
+            else canvas.selectionToNewLayer(d?.nextLayerName(getString(R.string.layer)) ?: getString(R.string.layer))
+        }
+        b(Icon.TRASH, R.string.delete) { canvas.deleteSelection() }
+        val done = topIcon(Icon.CHECK, R.string.done) { canvas.commitSelection() }
+        done.background = rounded(C.ACCENT, dp(100).toFloat())
+        (done.getChildAt(0) as android.widget.ImageView).setImageDrawable(IconDrawable(Icon.CHECK, 0xFFFFFFFF.toInt()))
+        bar.addView(done, llp(dp(42), dp(42)).apply { leftMargin = dp(4) })
+        val sc = android.widget.HorizontalScrollView(this)
+        sc.isHorizontalScrollBarEnabled = false
+        sc.addView(bar)
+        return sc
+    }
+
+    private fun toolTapped(t: CanvasView.Tool) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (t == lastTapTool && now - lastTapTime < 380) {
+            // double tap: straight to the settings
+            lastTapTime = 0
+            if (canvas.tool != t) selectTool(t, openIfSame = false)
+            when (t) {
+                CanvasView.Tool.BRUSH, CanvasView.Tool.SMUDGE, CanvasView.Tool.ERASER -> showPanel("brush", brushSettings = true)
+                else -> showPanel(ownPanel(t))
+            }
+            return
+        }
+        lastTapTool = t; lastTapTime = now
+        selectTool(t, openIfSame = true)
+    }
+
+    private fun ownPanel(t: CanvasView.Tool): String = when (t) {
+        CanvasView.Tool.FILL -> "fill"; CanvasView.Tool.LIQUIFY -> "liquify"
+        CanvasView.Tool.SELECT -> "select"; CanvasView.Tool.SHAPE -> "shapes"
+        else -> "brush"
     }
 
     private fun updateGridButton() {
@@ -490,11 +560,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.tool = t
         for ((k, b) in tools) b.isOn = k == t
         syncSliders()
-        val own = when (t) { CanvasView.Tool.FILL -> "fill"; CanvasView.Tool.LIQUIFY -> "liquify"; else -> "brush" }
+        if (!same && canvas.floating != null) canvas.commitSelection()
+        val own = ownPanel(t)
         if (same && openIfSame) togglePanel(own)
-        else if (openPanel == "brush" || openPanel == "fill" || openPanel == "liquify") {
-            if (own == "brush") showPanel("brush") else closePanel()
+        else if (openPanel in listOf("brush", "fill", "liquify", "select", "shapes")) {
+            if (own == "brush" && openPanel == "brush") showPanel("brush") else closePanel()
         }
+        if (!same && t == CanvasView.Tool.SELECT) flash(getString(R.string.select_hint_short))
+        if (!same && t == CanvasView.Tool.SHAPE) flash(getString(R.string.shapes_hint_short))
         if (!same && t == CanvasView.Tool.LIQUIFY) flash(getString(R.string.liquify_hint_short))
     }
 
@@ -524,17 +597,20 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     fun togglePanel(n: String) { if (openPanel == n) closePanel() else showPanel(n) }
 
-    fun showPanel(n: String) {
+    fun showPanel(n: String, brushSettings: Boolean = false) {
         val d = doc ?: return
+        if (n in listOf("layers", "more", "export") && canvas.floating != null) canvas.commitSelection()
         panelHost.removeAllViews()
         colorPanel = null; layersPanel = null; brushPanel = null
-        if (n == "brush" && openPanel != "brush") BrushPanel.settingsOpen = false
+        if (n == "brush") BrushPanel.settingsOpen = brushSettings || (openPanel == "brush" && BrushPanel.settingsOpen)
         val v: View = when (n) {
             "brush" -> BrushPanel(this, activeKind()).also { brushPanel = it }.view
             "layers" -> LayersPanel(this, d).also { layersPanel = it }.view
             "color" -> ColorPanel(this).also { colorPanel = it }.view
             "fill" -> fillPanel()
             "liquify" -> liquifyPanel()
+            "select" -> selectPanel()
+            "shapes" -> shapesPanel()
             "grid" -> gridPanel()
             "view" -> viewPanel()
             "export" -> exportPanel()
@@ -594,6 +670,73 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.tool_liquify, c)
     }
 
+    private fun selectPanel(): View {
+        val c = vbox()
+        c.addView(label(getString(R.string.select_hint), 12f, C.TEXT2))
+        val modes = listOf(
+            Triple(SelectMode.LASSO, Icon.SELECT, R.string.sel_lasso),
+            Triple(SelectMode.RECT, Icon.RECT_SELECT, R.string.sel_rect),
+            Triple(SelectMode.TAP, Icon.TAP_SELECT, R.string.sel_tap),
+            Triple(SelectMode.MOVER, Icon.MOVE, R.string.sel_mover)
+        )
+        c.addView(buttonGridTall(2, modes.map { (m, ic, res) ->
+            tile(ic, getString(res), canvas.selectMode == m) { canvas.selectMode = m; prefs.selectMode = m.name; showPanel("select") }
+        }))
+        val hint = when (canvas.selectMode) {
+            SelectMode.LASSO -> R.string.sel_lasso_hint; SelectMode.RECT -> R.string.sel_rect_hint
+            SelectMode.TAP -> R.string.sel_tap_hint; SelectMode.MOVER -> R.string.sel_mover_hint
+        }
+        c.addView(label(getString(hint), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
+        c.addView(label(getString(R.string.sel_actions_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+        return card(R.string.tool_select, c)
+    }
+
+    private fun shapesPanel(): View {
+        val c = vbox()
+        c.addView(label(getString(R.string.shapes_hint), 12f, C.TEXT2))
+        val shapes = listOf(
+            Triple(ShapeType.LINE, Icon.LINE, R.string.shape_line), Triple(ShapeType.RECT, Icon.RECT, R.string.shape_rect),
+            Triple(ShapeType.ROUND_RECT, Icon.ROUNDED, R.string.shape_round_rect), Triple(ShapeType.ELLIPSE, Icon.CIRCLE, R.string.shape_ellipse),
+            Triple(ShapeType.TRIANGLE, Icon.TRIANGLE, R.string.shape_triangle), Triple(ShapeType.RIGHT_TRIANGLE, Icon.TRIANGLE, R.string.shape_right_triangle),
+            Triple(ShapeType.DIAMOND, Icon.SQUARE, R.string.shape_diamond), Triple(ShapeType.PENTAGON, Icon.POLYGON, R.string.shape_pentagon),
+            Triple(ShapeType.HEXAGON, Icon.HEXAGON, R.string.shape_hexagon), Triple(ShapeType.STAR, Icon.STAR, R.string.shape_star),
+            Triple(ShapeType.ARROW, Icon.ARROW, R.string.shape_arrow), Triple(ShapeType.HEART, Icon.HEART, R.string.shape_heart)
+        )
+        c.addView(buttonGridTall(4, shapes.map { (t, ic, res) ->
+            tile(ic, getString(res), canvas.shapeType == t) { canvas.shapeType = t; prefs.shapeType = t.name; showPanel("shapes") }
+        }))
+        c.addView(sectionTitle(getString(R.string.shape_style)))
+        c.addView(switchRow(getString(R.string.shape_outline), canvas.shapeOutline) { canvas.shapeOutline = it; prefs.shapeOutline = it })
+        c.addView(switchRow(getString(R.string.shape_fill), canvas.shapeFill) { canvas.shapeFill = it; prefs.shapeFill = it })
+        c.addView(label(getString(R.string.shape_style_hint), 11f, C.TEXT2))
+        return card(R.string.tool_shapes, c)
+    }
+
+    /** Icon above a label, highlighted when selected (same size for every tile). */
+    private fun tile(icon: Icon, text: String, selected: Boolean, onClick: () -> Unit): View {
+        val v = vbox()
+        v.gravity = Gravity.CENTER
+        v.setPadding(dp(4), dp(8), dp(4), dp(6))
+        v.background = if (selected) rounded(C.ACCENT_DIM, dp(16).toFloat(), C.ACCENT, dp(1.5f)) else rounded(C.SURFACE, dp(16).toFloat(), C.STROKE, 1)
+        val ic = IconDrawable(icon, if (selected) C.ACCENT else C.TEXT).apply { filled = selected }
+        v.addView(android.widget.ImageView(this).apply { setImageDrawable(ic) }, llp(dp(26), dp(26)))
+        v.addView(label(text, 11f, if (selected) C.ACCENT else C.TEXT, selected).apply { gravity = Gravity.CENTER; maxLines = 2 }, llp(MATCH, WRAP).apply { topMargin = dp(4) })
+        v.setOnClickListener { onClick() }
+        return v
+    }
+
+    private fun buttonGridTall(cols: Int, items: List<View>): LinearLayout {
+        val box = vbox()
+        var row: LinearLayout? = null
+        items.forEachIndexed { i, v ->
+            if (i % cols == 0) row = hbox().also { box.addView(it, llp(MATCH, WRAP).apply { topMargin = dp(6) }) }
+            row!!.addView(v, llp(0, dp(76), 1f).apply { if (i % cols != 0) leftMargin = dp(6) })
+        }
+        val rest = items.size % cols
+        if (rest != 0) for (k in rest until cols) row!!.addView(View(this), llp(0, dp(76), 1f).apply { leftMargin = dp(6) })
+        return box
+    }
+
     private fun gridName(t: GridType): String = getString(when (t) {
         GridType.NONE -> R.string.grid_none; GridType.SQUARE -> R.string.grid_square; GridType.THIRDS -> R.string.grid_thirds
         GridType.GOLDEN -> R.string.grid_golden; GridType.DIAGONAL -> R.string.grid_diagonal; GridType.ISOMETRIC -> R.string.grid_isometric
@@ -606,13 +749,38 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         fun changed(rebuild: Boolean = false) { g.save(prefs); canvas.invalidate(); updateGridButton(); if (rebuild) showPanel("grid") }
         val c = vbox()
         c.addView(sectionTitle(getString(R.string.grid_type)))
-        c.addView(buttonGrid(3, GridType.values().map { t -> chip(gridName(t), g.type == t) { g.type = t; changed(true) } }))
+        val pw = dp(84); val ph = dp(56)
+        c.addView(buttonGridTall(3, GridType.values().map { t ->
+            val v = vbox()
+            v.gravity = Gravity.CENTER
+            v.setPadding(dp(4), dp(5), dp(4), dp(4))
+            val sel = g.type == t
+            v.background = if (sel) rounded(C.ACCENT_DIM, dp(14).toFloat(), C.ACCENT, dp(1.5f)) else rounded(C.SURFACE, dp(14).toFloat(), C.STROKE, 1)
+            val iv = android.widget.ImageView(this)
+            iv.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            iv.setImageBitmap(Guides.preview(t, g.custom, pw, ph))
+            iv.background = rounded(0xFFFFFFFF.toInt(), dp(6).toFloat(), C.STROKE, 1)
+            iv.clipToOutline = true
+            v.addView(iv, llp(MATCH, 0, 1f))
+            v.addView(label(gridName(t), 11f, if (sel) C.ACCENT else C.TEXT, sel).apply { gravity = Gravity.CENTER; maxLines = 1 }, llp(MATCH, WRAP).apply { topMargin = dp(3) })
+            v.setOnClickListener { g.type = t; changed(true) }
+            v
+        }))
 
         if (g.type != GridType.NONE) {
             c.addView(sectionTitle(getString(R.string.grid_settings)))
             c.addView(switchRow(getString(R.string.drawing_assist), g.assist) { g.assist = it; changed() })
             c.addView(label(getString(R.string.drawing_assist_hint), 11f, C.TEXT2))
             c.addView(sliderRow(getString(R.string.grid_opacity), 100, (g.opacity * 100).roundToInt(), { "$it%" }) { g.opacity = max(0.08f, it / 100f); changed() })
+            c.addView(label(getString(R.string.grid_color), 13f).apply { setPadding(0, dp(6), 0, dp(4)) })
+            val crow = hbox()
+            for (gc in intArrayOf(C.ACCENT, 0xFF3B6FD8.toInt(), 0xFF2E9E6A.toInt(), 0xFF8A57D6.toInt(), 0xFF6F6E69.toInt(), 0xFF1F1E1B.toInt())) {
+                crow.addView(View(this).apply {
+                    background = rounded(gc, dp(14).toFloat(), if (gc == g.lineColor) C.TEXT else 0x22000000, if (gc == g.lineColor) dp(2) else 1)
+                    setOnClickListener { g.lineColor = gc; changed(true) }
+                }, llp(0, dp(28), 1f).apply { rightMargin = dp(8) })
+            }
+            c.addView(crow, llp(MATCH, WRAP))
             when (g.type) {
                 GridType.SQUARE, GridType.ISOMETRIC, GridType.RADIAL, GridType.PERSPECTIVE_1, GridType.PERSPECTIVE_2 ->
                     c.addView(sliderRow(getString(R.string.grid_size), 480, g.size - 20, { "${it + 20}px" }) { g.size = it + 20; changed() })
@@ -781,6 +949,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun saveNow() {
         val d = doc ?: return
         handler.removeCallbacks(saveTask)
+        if (::canvas.isInitialized && canvas.floating != null) { scheduleSave(); return }
         try { ProjectStore.save(dir, d, name, folder, created) } catch (e: Throwable) { Log.e("InkNest", "save", e) }
     }
 
@@ -793,11 +962,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun doUndo() {
         val d = doc ?: return
+        if (canvas.floating != null) canvas.commitSelection()
         if (d.undo.undo()) { flash(getString(R.string.undo)); afterUndoRedo() }
     }
 
     private fun doRedo() {
         val d = doc ?: return
+        if (canvas.floating != null) canvas.commitSelection()
         if (d.undo.redo()) { flash(getString(R.string.redo)); afterUndoRedo() }
     }
 
@@ -911,6 +1082,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onLayerBlocked() = flash(getString(R.string.layer_blocked))
 
+    override fun onSelectionChanged(active: Boolean) {
+        selBar.visibility = if (active) View.VISIBLE else View.GONE
+        if (active) { closePanel(); flash(getString(R.string.sel_move_hint)) }
+        layersPanel?.refreshThumbs()
+    }
+
+    override fun onNothingSelected() = flash(getString(R.string.sel_nothing))
+
     override fun onGuidesChanged() {
         canvas.guides.save(prefs)
         canvas.invalidate()
@@ -921,8 +1100,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
         try { super.dispatchGenericMotionEvent(ev) } catch (e: NullPointerException) { Log.w("InkNest", "hover", e); false }
 
-    override fun onShapeSnapped(line: Boolean, circle: Boolean) =
-        flash(getString(if (line) R.string.snap_line else if (circle) R.string.snap_circle else R.string.snap_ellipse))
+    override fun onShapeSnapped(kind: QuickShape.Kind) = flash(getString(when (kind) {
+        QuickShape.Kind.LINE -> R.string.snap_line; QuickShape.Kind.POLYLINE -> R.string.snap_polyline
+        QuickShape.Kind.TRIANGLE -> R.string.snap_triangle; QuickShape.Kind.RECT -> R.string.snap_rect
+        QuickShape.Kind.POLYGON -> R.string.snap_polygon; QuickShape.Kind.CIRCLE -> R.string.snap_circle
+        QuickShape.Kind.ELLIPSE -> R.string.snap_ellipse
+    }))
 
     // ------------------------------------------------------------ images, reference, export
 

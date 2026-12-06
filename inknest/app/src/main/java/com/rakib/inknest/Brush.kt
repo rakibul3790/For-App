@@ -126,9 +126,10 @@ object BrushLibrary {
         Brush("finger", "Finger Smudge", "blend", 40f, hardness = 0.2f, spacing = 0.08f, pressureSize = false, minOpacity = 0.4f, strength = 0.8f, stabilizer = 0.05f),
         Brush("soft_blender", "Soft Blender", "blend", 60f, hardness = 0f, spacing = 0.1f, pressureSize = false, minOpacity = 0.3f, strength = 0.3f, stabilizer = 0.1f),
         // Erasers
-        Brush("eraser_kneaded", "Kneaded Eraser", "erase", 30f, opacity = 0.35f, hardness = 0.2f, grain = 0.5f, spacing = 0.07f, pressureSize = false, minOpacity = 0.1f),
+        Brush("eraser_main", "Eraser", "erase", 30f, hardness = 0.85f, spacing = 0.05f, minSize = 0.6f, pressureOpacity = false, stabilizer = 0.05f),
+        Brush("eraser_kneaded", "Kneaded Eraser", "erase", 30f, opacity = 0.5f, hardness = 0.2f, grain = 0.5f, spacing = 0.07f, pressureSize = false, minOpacity = 0.1f),
         Brush("eraser_precision", "Precision Eraser", "erase", 4f, hardness = 0.95f, spacing = 0.05f, minSize = 0.5f, pressureOpacity = false),
-        Brush("eraser_soft", "Soft Eraser", "erase", 60f, opacity = 0.6f, hardness = 0.1f, spacing = 0.06f, pressureSize = false, minOpacity = 0.1f),
+        Brush("eraser_soft", "Soft Eraser", "erase", 60f, opacity = 0.9f, hardness = 0.1f, spacing = 0.06f, pressureSize = false, minOpacity = 0.1f),
         Brush("eraser_hard", "Hard Eraser", "erase", 20f, hardness = 0.9f, spacing = 0.05f, pressureSize = false, pressureOpacity = false),
         Brush("eraser_grain", "Grain Eraser", "erase", 25f, opacity = 0.7f, hardness = 0.5f, grain = 0.8f, spacing = 0.07f, minOpacity = 0.15f)
     )
@@ -139,7 +140,7 @@ object BrushLibrary {
     fun defaultFor(tool: ToolKind): String = when (tool) {
         ToolKind.PAINT -> "pencil_hb"
         ToolKind.SMUDGE -> "blend_stump"
-        ToolKind.ERASE -> "eraser_kneaded"
+        ToolKind.ERASE -> "eraser_main"
     }
 
     fun load(prefs: Prefs) {
