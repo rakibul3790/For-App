@@ -1,0 +1,441 @@
+package com.rakib.inknest
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ComposeShader
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import org.json.JSONObject
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+enum class ToolKind { PAINT, SMUDGE, ERASE }
+enum class TipShape { ROUND, NIB }
+
+class Brush(
+    val id: String, val name: String, val category: String,
+    var size: Float,
+    var opacity: Float = 1f,
+    var flow: Float = 1f,
+    var hardness: Float = 0.8f,
+    var grain: Float = 0f,
+    var spacing: Float = 0.1f,
+    var minSize: Float = 0.3f,
+    var minOpacity: Float = 0.2f,
+    var pressureSize: Boolean = true,
+    var pressureOpacity: Boolean = true,
+    var tilt: Boolean = false,
+    var stabilizer: Float = 0.2f,
+    var taper: Float = 0f,
+    var scatter: Float = 0f,
+    var strength: Float = 0.5f,
+    val shape: TipShape = TipShape.ROUND,
+    var angle: Float = 45f,
+    var roundness: Float = 1f,
+    val maxSize: Float = 500f
+) {
+    private var defaults: JSONObject? = null
+
+    init { defaults = toJson() }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("size", size.toDouble()); put("opacity", opacity.toDouble()); put("flow", flow.toDouble())
+        put("hardness", hardness.toDouble()); put("grain", grain.toDouble()); put("spacing", spacing.toDouble())
+        put("minSize", minSize.toDouble()); put("minOpacity", minOpacity.toDouble())
+        put("pressureSize", pressureSize); put("pressureOpacity", pressureOpacity); put("tilt", tilt)
+        put("stabilizer", stabilizer.toDouble()); put("taper", taper.toDouble()); put("scatter", scatter.toDouble())
+        put("strength", strength.toDouble()); put("angle", angle.toDouble()); put("roundness", roundness.toDouble())
+    }
+
+    fun load(j: JSONObject) {
+        fun f(k: String, d: Float) = j.optDouble(k, d.toDouble()).toFloat()
+        size = f("size", size).coerceIn(0.5f, maxSize); opacity = f("opacity", opacity); flow = f("flow", flow)
+        hardness = f("hardness", hardness); grain = f("grain", grain); spacing = f("spacing", spacing)
+        minSize = f("minSize", minSize); minOpacity = f("minOpacity", minOpacity)
+        pressureSize = j.optBoolean("pressureSize", pressureSize)
+        pressureOpacity = j.optBoolean("pressureOpacity", pressureOpacity)
+        tilt = j.optBoolean("tilt", tilt)
+        stabilizer = f("stabilizer", stabilizer); taper = f("taper", taper); scatter = f("scatter", scatter)
+        strength = f("strength", strength); angle = f("angle", angle); roundness = f("roundness", roundness)
+    }
+
+    fun reset() { defaults?.let { load(it) } }
+
+    fun copy(): Brush = Brush(id, name, category, size, shape = shape, maxSize = maxSize).also { it.load(toJson()) }
+}
+
+object BrushLibrary {
+    val categories = listOf("sketch", "shading", "charcoal", "ink", "paint", "airbrush", "blend", "erase")
+
+    val all: List<Brush> = listOf(
+        // Sketch — graphite grades from hard/light to soft/dark
+        Brush("pencil_2h", "2H Pencil", "sketch", 4f, opacity = 0.38f, hardness = 0.7f, grain = 0.85f, spacing = 0.08f, minSize = 0.45f, minOpacity = 0.12f, tilt = true, stabilizer = 0.15f),
+        Brush("pencil_hb", "HB Pencil", "sketch", 5f, opacity = 0.55f, hardness = 0.68f, grain = 0.72f, spacing = 0.08f, minSize = 0.42f, minOpacity = 0.12f, tilt = true, stabilizer = 0.15f),
+        Brush("pencil_2b", "2B Pencil", "sketch", 6f, opacity = 0.68f, hardness = 0.65f, grain = 0.62f, spacing = 0.08f, minSize = 0.4f, minOpacity = 0.14f, tilt = true, stabilizer = 0.15f),
+        Brush("pencil_4b", "4B Pencil", "sketch", 7f, opacity = 0.8f, hardness = 0.6f, grain = 0.52f, spacing = 0.08f, minSize = 0.38f, minOpacity = 0.16f, tilt = true, stabilizer = 0.12f),
+        Brush("pencil_6b", "6B Pencil", "sketch", 8f, opacity = 0.9f, hardness = 0.55f, grain = 0.42f, spacing = 0.08f, minSize = 0.36f, minOpacity = 0.18f, tilt = true, stabilizer = 0.12f),
+        Brush("pencil_8b", "8B Pencil", "sketch", 10f, opacity = 1f, hardness = 0.5f, grain = 0.34f, spacing = 0.08f, minSize = 0.34f, minOpacity = 0.2f, tilt = true, stabilizer = 0.1f),
+        Brush("mech_pencil", "Mechanical 0.5", "sketch", 2.5f, opacity = 0.72f, hardness = 0.9f, grain = 0.4f, spacing = 0.06f, minSize = 0.7f, minOpacity = 0.25f, stabilizer = 0.25f),
+        Brush("sketch_liner", "Sketch Liner", "sketch", 3f, opacity = 0.9f, hardness = 0.85f, grain = 0.2f, spacing = 0.06f, minSize = 0.35f, minOpacity = 0.5f, stabilizer = 0.35f, taper = 0.3f),
+        // Shading
+        Brush("soft_shader", "Soft Graphite", "shading", 40f, opacity = 0.25f, flow = 0.5f, hardness = 0.1f, grain = 0.7f, spacing = 0.06f, minSize = 0.6f, minOpacity = 0.05f, tilt = true, stabilizer = 0.1f),
+        Brush("hatching", "Hatching Pencil", "shading", 4f, opacity = 0.6f, hardness = 0.8f, grain = 0.55f, spacing = 0.07f, minSize = 0.3f, minOpacity = 0.2f, stabilizer = 0.4f, taper = 0.5f),
+        Brush("graphite_powder", "Graphite Powder", "shading", 90f, opacity = 0.14f, flow = 0.4f, hardness = 0f, grain = 0.8f, spacing = 0.08f, pressureSize = false, minOpacity = 0.05f, stabilizer = 0.1f),
+        Brush("side_shading", "Side Shading", "shading", 28f, opacity = 0.35f, flow = 0.7f, hardness = 0.3f, grain = 0.9f, spacing = 0.07f, minSize = 0.6f, minOpacity = 0.08f, angle = 35f, roundness = 0.4f, stabilizer = 0.1f),
+        // Charcoal
+        Brush("vine_charcoal", "Vine Charcoal", "charcoal", 14f, opacity = 0.55f, hardness = 0.45f, grain = 0.9f, spacing = 0.07f, minSize = 0.4f, minOpacity = 0.15f, scatter = 0.05f, tilt = true),
+        Brush("compressed_charcoal", "Compressed Charcoal", "charcoal", 18f, opacity = 0.9f, hardness = 0.55f, grain = 0.7f, spacing = 0.07f, minSize = 0.4f, minOpacity = 0.25f, tilt = true),
+        Brush("charcoal_pencil", "Charcoal Pencil", "charcoal", 7f, opacity = 0.85f, hardness = 0.6f, grain = 0.75f, spacing = 0.07f, minSize = 0.4f, minOpacity = 0.2f, tilt = true),
+        // Ink
+        Brush("tech_pen", "Technical Pen", "ink", 4f, hardness = 1f, spacing = 0.05f, pressureSize = false, pressureOpacity = false, stabilizer = 0.4f),
+        Brush("fine_liner", "Fine Liner", "ink", 3f, hardness = 1f, spacing = 0.05f, minSize = 0.6f, pressureOpacity = false, stabilizer = 0.3f),
+        Brush("brush_pen", "Brush Pen", "ink", 10f, hardness = 0.95f, spacing = 0.04f, minSize = 0.1f, pressureOpacity = false, stabilizer = 0.35f, taper = 0.4f),
+        Brush("calligraphy", "Calligraphy Nib", "ink", 16f, hardness = 1f, spacing = 0.03f, minSize = 0.5f, pressureOpacity = false, stabilizer = 0.3f, shape = TipShape.NIB, angle = 40f, roundness = 0.22f),
+        // Paint / colouring
+        Brush("marker", "Marker", "paint", 24f, opacity = 0.7f, flow = 0.35f, hardness = 0.9f, spacing = 0.05f, pressureSize = false, minOpacity = 0.5f),
+        Brush("gouache", "Gouache Flat", "paint", 36f, opacity = 0.95f, hardness = 0.85f, grain = 0.25f, spacing = 0.06f, minSize = 0.5f, pressureOpacity = false),
+        Brush("watercolor", "Watercolor Wash", "paint", 70f, opacity = 0.3f, flow = 0.25f, hardness = 0.15f, grain = 0.5f, spacing = 0.06f, minSize = 0.5f, minOpacity = 0.2f),
+        Brush("oil_round", "Oil Round", "paint", 30f, hardness = 0.75f, grain = 0.35f, spacing = 0.06f, minSize = 0.4f, minOpacity = 0.6f),
+        Brush("color_pencil", "Colored Pencil", "paint", 6f, opacity = 0.75f, hardness = 0.65f, grain = 0.7f, spacing = 0.08f, minSize = 0.4f, minOpacity = 0.15f, tilt = true),
+        // Airbrush
+        Brush("soft_air", "Soft Airbrush", "airbrush", 120f, opacity = 0.35f, flow = 0.15f, hardness = 0f, spacing = 0.05f, pressureSize = false, minOpacity = 0.02f, stabilizer = 0.1f),
+        Brush("hard_air", "Hard Airbrush", "airbrush", 60f, opacity = 0.5f, flow = 0.3f, hardness = 0.6f, spacing = 0.05f, pressureSize = false, minOpacity = 0.05f, stabilizer = 0.1f),
+        // Blending (smudge tool)
+        Brush("blend_stump", "Blending Stump", "blend", 30f, hardness = 0.25f, spacing = 0.08f, pressureSize = false, minOpacity = 0.3f, strength = 0.55f, stabilizer = 0.1f),
+        Brush("tortillon", "Tortillon", "blend", 12f, hardness = 0.35f, spacing = 0.08f, pressureSize = false, minOpacity = 0.3f, strength = 0.65f, stabilizer = 0.1f),
+        Brush("tissue", "Tissue", "blend", 80f, hardness = 0.05f, spacing = 0.1f, pressureSize = false, minOpacity = 0.3f, strength = 0.4f, stabilizer = 0.1f),
+        Brush("finger", "Finger Smudge", "blend", 40f, hardness = 0.2f, spacing = 0.08f, pressureSize = false, minOpacity = 0.4f, strength = 0.8f, stabilizer = 0.05f),
+        Brush("soft_blender", "Soft Blender", "blend", 60f, hardness = 0f, spacing = 0.1f, pressureSize = false, minOpacity = 0.3f, strength = 0.3f, stabilizer = 0.1f),
+        // Erasers
+        Brush("eraser_kneaded", "Kneaded Eraser", "erase", 30f, opacity = 0.35f, hardness = 0.2f, grain = 0.5f, spacing = 0.07f, pressureSize = false, minOpacity = 0.1f),
+        Brush("eraser_precision", "Precision Eraser", "erase", 4f, hardness = 0.95f, spacing = 0.05f, minSize = 0.5f, pressureOpacity = false),
+        Brush("eraser_soft", "Soft Eraser", "erase", 60f, opacity = 0.6f, hardness = 0.1f, spacing = 0.06f, pressureSize = false, minOpacity = 0.1f),
+        Brush("eraser_hard", "Hard Eraser", "erase", 20f, hardness = 0.9f, spacing = 0.05f, pressureSize = false, pressureOpacity = false),
+        Brush("eraser_grain", "Grain Eraser", "erase", 25f, opacity = 0.7f, hardness = 0.5f, grain = 0.8f, spacing = 0.07f, minOpacity = 0.15f)
+    )
+
+    fun byId(id: String?): Brush? = all.firstOrNull { it.id == id }
+    fun inCategory(c: String): List<Brush> = all.filter { it.category == c }
+
+    fun defaultFor(tool: ToolKind): String = when (tool) {
+        ToolKind.PAINT -> "pencil_hb"
+        ToolKind.SMUDGE -> "blend_stump"
+        ToolKind.ERASE -> "eraser_kneaded"
+    }
+
+    fun load(prefs: Prefs) {
+        for (b in all) prefs.brushOverride(b.id)?.let { s -> runCatching { b.load(JSONObject(s)) } }
+    }
+
+    fun save(prefs: Prefs, b: Brush) = prefs.setBrushOverride(b.id, b.toJson().toString())
+
+    fun reset(prefs: Prefs, b: Brush) { b.reset(); prefs.setBrushOverride(b.id, null) }
+}
+
+// ---------------------------------------------------------------- stroke engine
+
+/**
+ * Turns pen input into brush dabs on a layer's tiles. Coordinates are canvas pixels.
+ * Paint and erase stamp a soft round (or nib) tip, optionally textured by the paper grain;
+ * smudge drags the pixels under the previous dab to the new position.
+ */
+class StrokeEngine(
+    private val doc: Document,
+    private val layer: Layer,
+    private val brush: Brush,
+    private val mode: ToolKind,
+    color: Int,
+    private val gamma: Float,
+    private val symmetry: Boolean
+) {
+    val edit = TileEdit(layer)
+    var touched = false
+        private set
+
+    private val solid = color or 0xFF000000.toInt()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val grainShader: BitmapShader? =
+        if (brush.grain > 0.01f && mode != ToolKind.SMUDGE)
+            BitmapShader(
+                Paper.grainBitmap(doc.paperType, if (mode == ToolKind.ERASE) Color.BLACK else solid, brush.grain),
+                Shader.TileMode.REPEAT, Shader.TileMode.REPEAT
+            )
+        else null
+    private val eraseMode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+    private val atopMode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+    private val addMode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    private val baseSize = brush.size
+    private val stab = brush.stabilizer.coerceIn(0f, 0.95f) * 0.93f
+    private val rnd = java.util.Random(7)
+
+    private var sx = 0f; private var sy = 0f; private var sp = 0f; private var st = 0f; private var so = 0f
+    private var rx = 0f; private var ry = 0f; private var rp = 0f; private var rt = 0f; private var ro = 0f
+    private var residual = 0f
+    private var travelled = 0f
+
+    private var smBuf: Bitmap? = null
+    private var smCanvas: Canvas? = null
+    private var smD = 0
+    private var smValid = false
+
+    fun begin(x: Float, y: Float, p: Float, tilt: Float, orient: Float) {
+        sx = x; sy = y; sp = p; st = tilt; so = orient
+        rx = x; ry = y; rp = p; rt = tilt; ro = orient
+        if (mode == ToolKind.SMUDGE) {
+            smD = (ceil(baseSize).toInt() + 4).coerceIn(6, 1100)
+            val b = Bitmap.createBitmap(smD, smD, Bitmap.Config.ARGB_8888)
+            smBuf = b; smCanvas = Canvas(b)
+        }
+        dab(x, y, p, tilt, orient)
+    }
+
+    fun add(x: Float, y: Float, p: Float, tilt: Float, orient: Float) {
+        rx = x; ry = y; rp = p; rt = tilt; ro = orient
+        val k = stab
+        val nx = sx + (x - sx) * (1f - k)
+        val ny = sy + (y - sy) * (1f - k)
+        val np = sp + (p - sp) * (1f - k * 0.6f)
+        val nt = st + (tilt - st) * (1f - k * 0.6f)
+        segment(sx, sy, sp, st, nx, ny, np, nt, orient)
+        sx = nx; sy = ny; sp = np; st = nt; so = orient
+    }
+
+    fun end() {
+        if (stab > 0.01f) segment(sx, sy, sp, st, rx, ry, rp, rt, ro)
+        smBuf?.recycle(); smBuf = null; smCanvas = null
+    }
+
+    private fun mapP(p: Float) = p.coerceIn(0f, 1f).pow(gamma)
+
+    private fun taperF(): Float {
+        if (brush.taper <= 0.01f) return 1f
+        val len = brush.taper * (baseSize * 8f + 60f)
+        return min(1f, 0.12f + 0.88f * (travelled / len))
+    }
+
+    private fun dabSize(p: Float): Float {
+        var s = baseSize
+        if (brush.pressureSize) s *= brush.minSize + (1f - brush.minSize) * mapP(p)
+        return max(0.6f, s * taperF())
+    }
+
+    private fun segment(ax: Float, ay: Float, ap: Float, at: Float, bx: Float, by: Float, bp: Float, bt: Float, o: Float) {
+        val d = hypot(bx - ax, by - ay)
+        if (d < 1e-4f) return
+        var pos = 0f
+        while (true) {
+            val p0 = ap + (bp - ap) * (pos / d)
+            val step = max(0.35f, dabSize(p0) * brush.spacing)
+            val next = pos + (step - residual)
+            if (next > d) { residual += d - pos; break }
+            pos = next; residual = 0f
+            travelled += step
+            val f = pos / d
+            dab(ax + (bx - ax) * f, ay + (by - ay) * f, ap + (bp - ap) * f, at + (bt - at) * f, o)
+        }
+    }
+
+    private fun dab(x: Float, y: Float, p: Float, tilt: Float, orient: Float) {
+        val pp = mapP(p)
+        var size = dabSize(p)
+        var alpha = brush.opacity * brush.flow
+        if (brush.pressureOpacity) alpha *= brush.minOpacity + (1f - brush.minOpacity) * pp
+        var round = brush.roundness
+        var angle = brush.angle
+        if (brush.tilt && tilt > 0.25f) {
+            val k = ((tilt - 0.25f) / 0.9f).coerceIn(0f, 1f)
+            size *= 1f + 2.2f * k
+            alpha *= 1f - 0.55f * k
+            round *= 1f - 0.6f * k
+            angle = Math.toDegrees(orient.toDouble()).toFloat() + 90f
+        }
+        var cx = x; var cy = y
+        if (brush.scatter > 0f) {
+            cx += (rnd.nextFloat() * 2f - 1f) * size * brush.scatter
+            cy += (rnd.nextFloat() * 2f - 1f) * size * brush.scatter
+        }
+        val r = size / 2f
+        if (mode == ToolKind.SMUDGE) {
+            var a = brush.strength
+            if (brush.pressureOpacity) a *= brush.minOpacity + (1f - brush.minOpacity) * pp
+            smudge(cx, cy, r, a.coerceIn(0f, 1f))
+            return
+        }
+        val ai = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        if (ai == 0) return
+        stamp(cx, cy, r, ai, round, angle)
+        if (symmetry) stamp(doc.width - cx, cy, r, ai, round, 180f - angle)
+    }
+
+    private fun mask(cx: Float, cy: Float, r: Float, c: Int): Shader {
+        val h = brush.hardness.coerceIn(0f, 0.97f)
+        return RadialGradient(cx, cy, max(r, 0.5f), intArrayOf(c, c, c and 0x00FFFFFF), floatArrayOf(0f, h, 1f), Shader.TileMode.CLAMP)
+    }
+
+    private fun stamp(cx: Float, cy: Float, r: Float, a: Int, round: Float, angle: Float) {
+        val ext = r + 2f
+        val tx0 = floor((cx - ext) / TILE).toInt().coerceAtLeast(0)
+        val tx1 = floor((cx + ext) / TILE).toInt().coerceAtMost(doc.cols - 1)
+        val ty0 = floor((cy - ext) / TILE).toInt().coerceAtLeast(0)
+        val ty1 = floor((cy + ext) / TILE).toInt().coerceAtMost(doc.rows - 1)
+        if (tx0 > tx1 || ty0 > ty1) return
+        val gs = grainShader
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.shader = if (gs != null) ComposeShader(gs, mask(cx, cy, r, 0xFF000000.toInt()), PorterDuff.Mode.DST_IN)
+        else mask(cx, cy, r, solid)
+        paint.alpha = a
+        paint.xfermode = when {
+            mode == ToolKind.ERASE -> eraseMode
+            layer.alphaLock -> atopMode
+            else -> null
+        }
+        val ellipse = round < 0.98f
+        for (ty in ty0..ty1) for (tx in tx0..tx1) {
+            val idx = ty * doc.cols + tx
+            val existing = layer.tiles[idx]
+            val tile: Tile
+            if (existing == null) {
+                if (mode == ToolKind.ERASE || layer.alphaLock) continue
+                edit.record(idx)
+                tile = Tile.blank()
+                layer.tiles[idx] = tile
+            } else {
+                edit.record(idx)
+                tile = existing
+            }
+            layer.dirty.add(idx)
+            touched = true
+            val c = tile.canvas
+            c.save()
+            c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+            if (ellipse) {
+                c.rotate(angle, cx, cy)
+                c.scale(1f, max(0.08f, round), cx, cy)
+            }
+            c.drawCircle(cx, cy, r, paint)
+            c.restore()
+        }
+        layer.thumbDirty = true
+    }
+
+    private fun sample(cx: Float, cy: Float) {
+        val buf = smBuf ?: return
+        val cv = smCanvas ?: return
+        val left = floor(cx - smD / 2f).toInt()
+        val top = floor(cy - smD / 2f).toInt()
+        buf.eraseColor(0)
+        val tx0 = Math.floorDiv(left, TILE).coerceAtLeast(0)
+        val tx1 = Math.floorDiv(left + smD, TILE).coerceAtMost(doc.cols - 1)
+        val ty0 = Math.floorDiv(top, TILE).coerceAtLeast(0)
+        val ty1 = Math.floorDiv(top + smD, TILE).coerceAtMost(doc.rows - 1)
+        for (ty in ty0..ty1) for (tx in tx0..tx1) {
+            val t = layer.tiles[ty * doc.cols + tx] ?: continue
+            cv.drawBitmap(t.bitmap, (tx * TILE - left).toFloat(), (ty * TILE - top).toFloat(), null)
+        }
+        smValid = true
+    }
+
+    private fun smudge(cx: Float, cy: Float, r: Float, a: Float) {
+        val buf = smBuf ?: return
+        if (!smValid) { sample(cx, cy); return }
+        val ai = (a * 255f).roundToInt().coerceIn(0, 255)
+        if (ai > 0) {
+            val rr = min(r, smD / 2f - 1f).coerceAtLeast(0.5f)
+            val m = Matrix()
+            m.setTranslate(cx - smD / 2f, cy - smD / 2f)
+            val bs = BitmapShader(buf, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            bs.setLocalMatrix(m)
+            val p1 = Paint(Paint.ANTI_ALIAS_FLAG)
+            p1.shader = mask(cx, cy, rr, 0xFF000000.toInt()); p1.alpha = ai; p1.xfermode = eraseMode
+            val p2 = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            p2.shader = ComposeShader(bs, mask(cx, cy, rr, 0xFF000000.toInt()), PorterDuff.Mode.DST_IN)
+            p2.alpha = ai; p2.xfermode = addMode
+            val ext = rr + 2f
+            val tx0 = floor((cx - ext) / TILE).toInt().coerceAtLeast(0)
+            val tx1 = floor((cx + ext) / TILE).toInt().coerceAtMost(doc.cols - 1)
+            val ty0 = floor((cy - ext) / TILE).toInt().coerceAtLeast(0)
+            val ty1 = floor((cy + ext) / TILE).toInt().coerceAtMost(doc.rows - 1)
+            for (ty in ty0..ty1) for (tx in tx0..tx1) {
+                val idx = ty * doc.cols + tx
+                val existing = layer.tiles[idx]
+                val tile: Tile
+                if (existing == null) {
+                    if (layer.alphaLock) continue
+                    edit.record(idx)
+                    tile = Tile.blank()
+                    layer.tiles[idx] = tile
+                } else {
+                    edit.record(idx)
+                    tile = existing
+                }
+                layer.dirty.add(idx)
+                touched = true
+                val c = tile.canvas
+                c.save()
+                c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+                c.drawCircle(cx, cy, rr, p1)
+                c.drawCircle(cx, cy, rr, p2)
+                c.restore()
+            }
+            layer.thumbDirty = true
+        }
+        sample(cx, cy)
+    }
+}
+
+/** Small stroke previews for the brush list. */
+object BrushPreview {
+    private val cache = HashMap<String, Bitmap>()
+
+    fun get(b: Brush, w: Int, h: Int): Bitmap {
+        val key = b.id + b.toJson().toString()
+        cache[key]?.let { return it }
+        val bmp = render(b, w, h)
+        cache.keys.filter { it.startsWith(b.id + "{") }.forEach { cache.remove(it) }
+        cache[key] = bmp
+        return bmp
+    }
+
+    private fun render(brush: Brush, w: Int, h: Int): Bitmap {
+        val doc = Document(w, h)
+        doc.paperType = PaperType.FINE
+        val layer = doc.createLayer("p")
+        doc.layers.add(layer)
+        val b = brush.copy()
+        b.size = brush.size.coerceIn(3f, h * 0.36f)
+        b.stabilizer = 0f
+        b.scatter = min(b.scatter, 0.1f)
+        if (b.opacity < 0.35f) b.opacity = 0.35f
+        val e = StrokeEngine(doc, layer, b, ToolKind.PAINT, 0xFFEDEDED.toInt(), 1f, false)
+        val n = 80
+        for (i in 0..n) {
+            val t = i / n.toFloat()
+            val x = w * 0.06f + t * w * 0.88f
+            val y = h / 2f + sin(t * PI * 2).toFloat() * h * 0.2f
+            val p = sin(t * PI).toFloat() * 0.85f + 0.15f
+            if (i == 0) e.begin(x, y, p, 0f, 0f) else e.add(x, y, p, 0f, 0f)
+        }
+        e.end()
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
+            val t = layer.tiles[ty * doc.cols + tx] ?: continue
+            c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), null)
+        }
+        return out
+    }
+}

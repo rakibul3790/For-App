@@ -1,0 +1,335 @@
+package com.rakib.inknest
+
+import android.graphics.Bitmap
+import android.graphics.BlendMode
+import android.graphics.Canvas
+import android.graphics.Color
+import java.util.UUID
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+const val TILE = 256
+
+// ---------------------------------------------------------------- paper
+
+enum class PaperType { NONE, FINE, MEDIUM, ROUGH, COLD_PRESS, CANVAS }
+
+/** Procedural, seamless paper textures: shown on the canvas and used as brush grain. */
+object Paper {
+    const val SIZE = 256
+    private val heightCache = HashMap<PaperType, FloatArray>()
+    private val displayCache = HashMap<PaperType, Bitmap>()
+    private val grainCache = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 10
+    }
+
+    private fun hash(x: Int, y: Int, seed: Int): Float {
+        var h = x * 374761393 + y * 668265263 + seed * 1442695041
+        h = (h xor (h ushr 13)) * 1274126177
+        h = h xor (h ushr 16)
+        return (h and 0x7fffffff) / 2147483647f
+    }
+
+    private fun valueNoise(x: Float, y: Float, period: Int, seed: Int): Float {
+        val xi = floor(x).toInt(); val yi = floor(y).toInt()
+        val fx = x - xi; val fy = y - yi
+        val sx = fx * fx * (3 - 2 * fx); val sy = fy * fy * (3 - 2 * fy)
+        val a = hash(Math.floorMod(xi, period), Math.floorMod(yi, period), seed)
+        val b = hash(Math.floorMod(xi + 1, period), Math.floorMod(yi, period), seed)
+        val c = hash(Math.floorMod(xi, period), Math.floorMod(yi + 1, period), seed)
+        val d = hash(Math.floorMod(xi + 1, period), Math.floorMod(yi + 1, period), seed)
+        val top = a + (b - a) * sx
+        val bottom = c + (d - c) * sx
+        return top + (bottom - top) * sy
+    }
+
+    private fun fbm(px: Int, py: Int, basePeriod: Int, octaves: Int, seed: Int, billow: Boolean): Float {
+        var sum = 0f; var amp = 1f; var norm = 0f; var period = basePeriod
+        for (o in 0 until octaves) {
+            val scale = period.toFloat() / SIZE
+            var n = valueNoise(px * scale, py * scale, period, seed + o * 31)
+            if (billow) n = abs(n * 2f - 1f)
+            sum += n * amp; norm += amp; amp *= 0.55f
+            period = min(period * 2, SIZE)
+        }
+        return sum / norm
+    }
+
+    private fun generate(type: PaperType): FloatArray {
+        val out = FloatArray(SIZE * SIZE)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            out[y * SIZE + x] = when (type) {
+                PaperType.NONE, PaperType.FINE -> fbm(x, y, 64, 3, 11, false) * 0.65f + hash(x, y, 5) * 0.35f
+                PaperType.MEDIUM -> fbm(x, y, 32, 4, 23, false) * 0.8f + hash(x, y, 7) * 0.2f
+                PaperType.ROUGH -> fbm(x, y, 16, 5, 37, false) * 0.85f + hash(x, y, 9) * 0.15f
+                PaperType.COLD_PRESS -> fbm(x, y, 8, 5, 41, true) * 0.7f + fbm(x, y, 64, 2, 43, false) * 0.3f
+                PaperType.CANVAS -> {
+                    val weave = if (((x / 8) + (y / 8)) % 2 == 0)
+                        0.5f + 0.5f * sin(y * PI / 8).toFloat()
+                    else 0.5f + 0.5f * sin(x * PI / 8).toFloat()
+                    weave * 0.7f + fbm(x, y, 32, 3, 47, false) * 0.3f
+                }
+            }
+        }
+        var mn = 1f; var mx = 0f
+        for (v in out) { if (v < mn) mn = v; if (v > mx) mx = v }
+        val r = max(1e-4f, mx - mn)
+        for (i in out.indices) out[i] = (out[i] - mn) / r
+        return out
+    }
+
+    @Synchronized
+    fun heights(type: PaperType): FloatArray = heightCache.getOrPut(type) { generate(type) }
+
+    /** Brush grain: the brush colour with alpha shaped by the paper's peaks and valleys. */
+    @Synchronized
+    fun grainBitmap(type: PaperType, color: Int, amount: Float): Bitmap {
+        val q = (amount * 20f).roundToInt().coerceIn(0, 20)
+        val key = "${type.name}:$color:$q"
+        grainCache[key]?.let { return it }
+        val h = heights(if (type == PaperType.NONE) PaperType.FINE else type)
+        val g = q / 20f
+        val rgb = color and 0x00FFFFFF
+        val px = IntArray(SIZE * SIZE)
+        for (i in px.indices) {
+            val f = ((h[i] - 0.3f) / 0.7f).coerceIn(0f, 1f).pow(0.85f)
+            val a = (1f - g + g * f).coerceIn(0f, 1f)
+            px[i] = ((a * 255f).toInt() shl 24) or rgb
+        }
+        val bmp = Bitmap.createBitmap(px, SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        grainCache[key] = bmp
+        return bmp
+    }
+
+    /** Subtle shading drawn over the paper colour so the texture is visible on the canvas. */
+    @Synchronized
+    fun displayBitmap(type: PaperType): Bitmap? {
+        if (type == PaperType.NONE) return null
+        return displayCache.getOrPut(type) {
+            val h = heights(type)
+            val strength = when (type) {
+                PaperType.FINE -> 0.10f; PaperType.MEDIUM -> 0.14f; PaperType.ROUGH -> 0.2f
+                PaperType.COLD_PRESS -> 0.18f; PaperType.CANVAS -> 0.2f; PaperType.NONE -> 0f
+            }
+            val px = IntArray(SIZE * SIZE)
+            for (i in px.indices) px[i] = (((1f - h[i]) * strength * 255f).toInt() shl 24) or 0x3A2F25
+            Bitmap.createBitmap(px, SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- document
+
+class Tile(val bitmap: Bitmap) {
+    private var cv: Canvas? = null
+    val canvas: Canvas get() = cv ?: Canvas(bitmap).also { cv = it }
+
+    init { bitmap.setHasMipMap(true) }
+
+    fun copy(): Tile = Tile(bitmap.copy(Bitmap.Config.ARGB_8888, true))
+
+    companion object {
+        fun blank(): Tile = Tile(Bitmap.createBitmap(TILE, TILE, Bitmap.Config.ARGB_8888))
+    }
+}
+
+enum class LayerBlend(val label: String, val mode: BlendMode) {
+    NORMAL("Normal", BlendMode.SRC_OVER),
+    MULTIPLY("Multiply", BlendMode.MULTIPLY),
+    SCREEN("Screen", BlendMode.SCREEN),
+    OVERLAY("Overlay", BlendMode.OVERLAY),
+    SOFT_LIGHT("Soft Light", BlendMode.SOFT_LIGHT),
+    HARD_LIGHT("Hard Light", BlendMode.HARD_LIGHT),
+    DARKEN("Darken", BlendMode.DARKEN),
+    LIGHTEN("Lighten", BlendMode.LIGHTEN),
+    COLOR_DODGE("Color Dodge", BlendMode.COLOR_DODGE),
+    COLOR_BURN("Color Burn", BlendMode.COLOR_BURN),
+    ADD("Add", BlendMode.PLUS),
+    DIFFERENCE("Difference", BlendMode.DIFFERENCE),
+    EXCLUSION("Exclusion", BlendMode.EXCLUSION),
+    HUE("Hue", BlendMode.HUE),
+    SATURATION("Saturation", BlendMode.SATURATION),
+    COLOR("Color", BlendMode.COLOR),
+    LUMINOSITY("Luminosity", BlendMode.LUMINOSITY);
+
+    companion object {
+        fun of(name: String?): LayerBlend = values().firstOrNull { it.name == name } ?: NORMAL
+    }
+}
+
+data class LayerProps(
+    val name: String, val opacity: Float, val blend: LayerBlend, val visible: Boolean,
+    val locked: Boolean, val alphaLock: Boolean, val clipping: Boolean, val reference: Boolean
+)
+
+class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
+    val tiles: Array<Tile?> = arrayOfNulls(cols * rows)
+    var opacity = 1f
+    var blend = LayerBlend.NORMAL
+    var visible = true
+    var locked = false
+    var alphaLock = false
+    var clipping = false
+    var reference = false
+    /** Tile indexes changed since the last save (null tile = file to delete). */
+    val dirty = HashSet<Int>()
+    var thumb: Bitmap? = null
+    var thumbDirty = true
+
+    fun markAllDirty() { for (i in tiles.indices) dirty.add(i); thumbDirty = true }
+    fun props() = LayerProps(name, opacity, blend, visible, locked, alphaLock, clipping, reference)
+    fun apply(p: LayerProps) {
+        name = p.name; opacity = p.opacity; blend = p.blend; visible = p.visible
+        locked = p.locked; alphaLock = p.alphaLock; clipping = p.clipping; reference = p.reference
+        thumbDirty = true
+    }
+
+    fun duplicate(newName: String): Layer {
+        val l = Layer(newUid(), newName, cols, rows)
+        for (i in tiles.indices) l.tiles[i] = tiles[i]?.copy()
+        l.apply(props().copy(name = newName))
+        l.markAllDirty()
+        return l
+    }
+
+    companion object {
+        fun newUid(): String = UUID.randomUUID().toString().replace("-", "").take(12)
+    }
+}
+
+class Document(val width: Int, val height: Int) {
+    val cols = (width + TILE - 1) / TILE
+    val rows = (height + TILE - 1) / TILE
+    val layers = ArrayList<Layer>()
+    var activeIndex = 0
+    var paperColor = Color.WHITE
+    var paperType = PaperType.FINE
+    var paperVisible = true
+    val undo = UndoManager(this)
+
+    val active: Layer get() = layers[activeIndex.coerceIn(0, layers.size - 1)]
+
+    fun createLayer(name: String) = Layer(Layer.newUid(), name, cols, rows)
+    fun bytesPerFullLayer(): Long = cols.toLong() * rows * TILE * TILE * 4
+
+    fun nextLayerName(prefix: String): String {
+        var n = layers.size + 1
+        while (layers.any { it.name == "$prefix $n" }) n++
+        return "$prefix $n"
+    }
+
+    /** Rough number of layers that fit in memory at this canvas size. */
+    fun maxLayers(): Int = maxLayersFor(width, height)
+
+    companion object {
+        fun maxLayersFor(w: Int, h: Int): Int {
+            val bytes = ((w + TILE - 1) / TILE).toLong() * ((h + TILE - 1) / TILE) * TILE * TILE * 4
+            val budget = Runtime.getRuntime().maxMemory() * 0.62
+            return (budget / (bytes * 0.7)).toInt().coerceIn(2, 200)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- undo
+
+abstract class UndoEntry {
+    /** Swaps the stored state with the document's state (undo and redo are both a swap). */
+    abstract fun swap(doc: Document)
+    open val bytes: Long get() = 0L
+}
+
+class TileEdit(val layer: Layer) : UndoEntry() {
+    val saved = HashMap<Int, Tile?>()
+    val isEmpty: Boolean get() = saved.isEmpty()
+
+    fun record(i: Int) {
+        if (!saved.containsKey(i)) saved[i] = layer.tiles[i]?.copy()
+    }
+
+    override fun swap(doc: Document) {
+        for (e in saved.entries) {
+            val cur = layer.tiles[e.key]
+            layer.tiles[e.key] = e.value
+            e.setValue(cur)
+            layer.dirty.add(e.key)
+        }
+        layer.thumbDirty = true
+    }
+
+    override val bytes: Long get() = saved.size.toLong() * TILE * TILE * 4
+}
+
+class LayerStack(private var list: List<Layer>, private var active: Int) : UndoEntry() {
+    override fun swap(doc: Document) {
+        val curList = ArrayList(doc.layers)
+        val curActive = doc.activeIndex
+        doc.layers.clear()
+        doc.layers.addAll(list)
+        doc.activeIndex = active.coerceIn(0, max(0, doc.layers.size - 1))
+        for (l in doc.layers) if (curList.none { it === l }) l.markAllDirty()
+        list = curList
+        active = curActive
+    }
+}
+
+class PropsEdit(private val layer: Layer, private var props: LayerProps) : UndoEntry() {
+    override fun swap(doc: Document) {
+        val cur = layer.props()
+        layer.apply(props)
+        props = cur
+    }
+}
+
+class PaperEdit(private var color: Int, private var type: PaperType, private var visible: Boolean) : UndoEntry() {
+    override fun swap(doc: Document) {
+        val c = doc.paperColor; val t = doc.paperType; val v = doc.paperVisible
+        doc.paperColor = color; doc.paperType = type; doc.paperVisible = visible
+        color = c; type = t; visible = v
+    }
+}
+
+class GroupEdit(private val items: List<UndoEntry>) : UndoEntry() {
+    private var undoNext = true
+    override fun swap(doc: Document) {
+        val seq = if (undoNext) items.asReversed() else items
+        for (e in seq) e.swap(doc)
+        undoNext = !undoNext
+    }
+    override val bytes: Long get() = items.sumOf { it.bytes }
+}
+
+class UndoManager(private val doc: Document) {
+    private val undoStack = ArrayDeque<UndoEntry>()
+    private val redoStack = ArrayDeque<UndoEntry>()
+    private val budget: Long = Runtime.getRuntime().maxMemory() / 4
+    var onChange: (() -> Unit)? = null
+
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    fun push(e: UndoEntry) {
+        undoStack.addLast(e)
+        redoStack.clear()
+        var total = undoStack.sumOf { it.bytes }
+        while (undoStack.size > 1 && (undoStack.size > 100 || total > budget)) {
+            total -= undoStack.removeFirst().bytes
+        }
+        onChange?.invoke()
+    }
+
+    fun undo(): Boolean {
+        val e = undoStack.removeLastOrNull() ?: return false
+        e.swap(doc); redoStack.addLast(e); onChange?.invoke(); return true
+    }
+
+    fun redo(): Boolean {
+        val e = redoStack.removeLastOrNull() ?: return false
+        e.swap(doc); undoStack.addLast(e); onChange?.invoke(); return true
+    }
+}

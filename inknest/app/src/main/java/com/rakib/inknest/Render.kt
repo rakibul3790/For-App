@@ -1,0 +1,332 @@
+package com.rakib.inknest
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlendMode
+import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+object Renderer {
+    private var checkerBmp: Bitmap? = null
+
+    private fun checker(): Bitmap {
+        checkerBmp?.let { return it }
+        val px = IntArray(32 * 32) { i ->
+            val x = i % 32; val y = i / 32
+            if ((x / 16 + y / 16) % 2 == 0) 0xFFF2F2F2.toInt() else 0xFFD9D9D9.toInt()
+        }
+        return Bitmap.createBitmap(px, 32, 32, Bitmap.Config.ARGB_8888).also { checkerBmp = it }
+    }
+
+    fun drawPaper(c: Canvas, doc: Document, showChecker: Boolean = true) {
+        val w = doc.width.toFloat(); val h = doc.height.toFloat()
+        val p = Paint()
+        if (doc.paperVisible) {
+            p.color = doc.paperColor or 0xFF000000.toInt()
+            c.drawRect(0f, 0f, w, h, p)
+            Paper.displayBitmap(doc.paperType)?.let { bmp ->
+                val tp = Paint()
+                tp.shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+                c.drawRect(0f, 0f, w, h, tp)
+            }
+        } else if (showChecker) {
+            p.shader = BitmapShader(checker(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            c.drawRect(0f, 0f, w, h, p)
+        }
+    }
+
+    /**
+     * Draws all visible layers, bottom to top, with opacity, blend modes and clipping masks.
+     * [referenceOnly]: if any layer is marked as reference, only those are drawn (used by fill).
+     */
+    fun drawLayers(c: Canvas, doc: Document, vis: RectF, filter: Boolean, referenceOnly: Boolean = false) {
+        val p = Paint()
+        val layers = doc.layers
+        if (referenceOnly && layers.any { it.reference }) {
+            for (l in layers) if (l.reference) drawTiles(c, doc, l, vis, 1f, null, filter, p)
+            return
+        }
+        var i = 0
+        while (i < layers.size) {
+            val base = layers[i]
+            var j = i + 1
+            while (j < layers.size && layers[j].clipping) j++
+            if (base.visible) {
+                if (j == i + 1) {
+                    drawTiles(c, doc, base, vis, base.opacity, base.blend.mode, filter, p)
+                } else {
+                    val lp = Paint()
+                    lp.alpha = (base.opacity * 255f).roundToInt().coerceIn(0, 255)
+                    lp.blendMode = base.blend.mode
+                    val sc = c.saveLayer(vis, lp)
+                    drawTiles(c, doc, base, vis, 1f, null, filter, p)
+                    for (k in i + 1 until j) {
+                        val l = layers[k]
+                        if (l.visible) drawTiles(c, doc, l, vis, l.opacity, BlendMode.SRC_ATOP, filter, p)
+                    }
+                    c.restoreToCount(sc)
+                }
+            }
+            i = j
+        }
+    }
+
+    fun drawSingle(c: Canvas, doc: Document, layer: Layer, vis: RectF) =
+        drawTiles(c, doc, layer, vis, 1f, null, false, Paint())
+
+    private fun drawTiles(c: Canvas, doc: Document, layer: Layer, vis: RectF, alpha: Float, mode: BlendMode?, filter: Boolean, p: Paint) {
+        val tx0 = floor(vis.left / TILE).toInt().coerceAtLeast(0)
+        val tx1 = floor((vis.right - 0.001f) / TILE).toInt().coerceAtMost(doc.cols - 1)
+        val ty0 = floor(vis.top / TILE).toInt().coerceAtLeast(0)
+        val ty1 = floor((vis.bottom - 0.001f) / TILE).toInt().coerceAtMost(doc.rows - 1)
+        if (tx0 > tx1 || ty0 > ty1) return
+        p.reset()
+        p.isFilterBitmap = filter
+        p.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        if (mode != null && mode != BlendMode.SRC_OVER) p.blendMode = mode
+        for (ty in ty0..ty1) for (tx in tx0..tx1) {
+            val t = layer.tiles[ty * doc.cols + tx] ?: continue
+            c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
+        }
+    }
+
+    fun renderComposite(doc: Document, withPaper: Boolean, scale: Float = 1f): Bitmap {
+        val w = max(1, (doc.width * scale).roundToInt())
+        val h = max(1, (doc.height * scale).roundToInt())
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(scale, scale)
+        c.clipRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())
+        if (withPaper) drawPaper(c, doc, false)
+        drawLayers(c, doc, RectF(0f, 0f, doc.width.toFloat(), doc.height.toFloat()), scale < 1f)
+        return bmp
+    }
+
+    fun layerThumb(doc: Document, layer: Layer, maxPx: Int): Bitmap {
+        val s = maxPx.toFloat() / max(doc.width, doc.height)
+        val w = max(1, (doc.width * s).roundToInt())
+        val h = max(1, (doc.height * s).roundToInt())
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.scale(s, s)
+        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
+            val t = layer.tiles[ty * doc.cols + tx] ?: continue
+            c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
+        }
+        return b
+    }
+
+    /** Colour of the finished picture at a canvas pixel (paper included when visible). */
+    fun sampleColor(doc: Document, x: Float, y: Float): Int {
+        val ix = floor(x); val iy = floor(y)
+        val b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.translate(-ix, -iy)
+        if (doc.paperVisible) drawPaper(c, doc, false)
+        drawLayers(c, doc, RectF(ix, iy, ix + 1f, iy + 1f), false)
+        val p = b.getPixel(0, 0)
+        b.recycle()
+        return p
+    }
+}
+
+class FillMask(val bits: BooleanArray, val minX: Int, val minY: Int, val maxX: Int, val maxY: Int)
+
+object FloodFill {
+    fun compute(doc: Document, active: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, sampleAll: Boolean): FillMask? {
+        val w = doc.width; val h = doc.height
+        if (sx !in 0 until w || sy !in 0 until h) return null
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val full = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        if (sampleAll) Renderer.drawLayers(c, doc, full, false, true) else Renderer.drawSingle(c, doc, active, full)
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        bmp.recycle()
+
+        val seed = px[sy * w + sx]
+        val tol = (tolerance * 255f).roundToInt()
+        val sa = seed ushr 24; val sr = (seed shr 16) and 255; val sg = (seed shr 8) and 255; val sb = seed and 255
+        fun match(v: Int): Boolean {
+            val a = v ushr 24
+            if (abs(a - sa) > tol) return false
+            if (a == 0 && sa == 0) return true
+            return abs(((v shr 16) and 255) - sr) <= tol && abs(((v shr 8) and 255) - sg) <= tol && abs((v and 255) - sb) <= tol
+        }
+
+        val bits = BooleanArray(w * h)
+        var stack = IntArray(4096)
+        var sp = 0
+        fun push(x: Int, y: Int) {
+            if (sp + 2 > stack.size) stack = stack.copyOf(stack.size * 2)
+            stack[sp++] = x; stack[sp++] = y
+        }
+        var minX = sx; var maxX = sx; var minY = sy; var maxY = sy
+        push(sx, sy)
+        while (sp > 0) {
+            val y = stack[--sp]; val x = stack[--sp]
+            val row = y * w
+            if (bits[row + x] || !match(px[row + x])) continue
+            var lx = x
+            while (lx > 0 && !bits[row + lx - 1] && match(px[row + lx - 1])) lx--
+            var rx = x
+            while (rx < w - 1 && !bits[row + rx + 1] && match(px[row + rx + 1])) rx++
+            for (i in lx..rx) bits[row + i] = true
+            if (lx < minX) minX = lx
+            if (rx > maxX) maxX = rx
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            for (ny in intArrayOf(y - 1, y + 1)) {
+                if (ny < 0 || ny >= h) continue
+                val nrow = ny * w
+                var i = lx
+                while (i <= rx) {
+                    if (!bits[nrow + i] && match(px[nrow + i])) {
+                        push(i, ny)
+                        while (i <= rx && !bits[nrow + i] && match(px[nrow + i])) i++
+                    } else i++
+                }
+            }
+        }
+
+        val n = expand.coerceIn(0, 6)
+        if (n > 0) {
+            minX = max(0, minX - n); minY = max(0, minY - n); maxX = min(w - 1, maxX + n); maxY = min(h - 1, maxY + n)
+            repeat(n) {
+                val copy = bits.copyOf()
+                for (y in minY..maxY) {
+                    val row = y * w
+                    for (x in minX..maxX) {
+                        val i = row + x
+                        if (copy[i]) continue
+                        if ((x > 0 && copy[i - 1]) || (x < w - 1 && copy[i + 1]) || (y > 0 && copy[i - w]) || (y < h - 1 && copy[i + w])) bits[i] = true
+                    }
+                }
+            }
+        }
+        return FillMask(bits, minX, minY, maxX, maxY)
+    }
+
+    fun apply(doc: Document, layer: Layer, m: FillMask, color: Int): TileEdit? {
+        val w = doc.width; val h = doc.height
+        val edit = TileEdit(layer)
+        val col = color or 0xFF000000.toInt()
+        val tp = IntArray(TILE * TILE)
+        for (ty in m.minY / TILE..m.maxY / TILE) for (tx in m.minX / TILE..m.maxX / TILE) {
+            val x0 = tx * TILE; val y0 = ty * TILE
+            val xe = min(x0 + TILE, w); val ye = min(y0 + TILE, h)
+            var any = false
+            loop@ for (y in y0 until ye) {
+                val row = y * w
+                for (x in x0 until xe) if (m.bits[row + x]) { any = true; break@loop }
+            }
+            if (!any) continue
+            val idx = ty * doc.cols + tx
+            val existing = layer.tiles[idx]
+            if (existing == null && layer.alphaLock) continue
+            edit.record(idx)
+            val tile = existing ?: Tile.blank().also { layer.tiles[idx] = it }
+            tile.bitmap.getPixels(tp, 0, TILE, 0, 0, TILE, TILE)
+            for (y in y0 until ye) {
+                val row = y * w
+                for (x in x0 until xe) {
+                    if (!m.bits[row + x]) continue
+                    val li = (y - y0) * TILE + (x - x0)
+                    if (layer.alphaLock) {
+                        if ((tp[li] ushr 24) == 0) continue
+                        tp[li] = (tp[li] and 0xFF000000.toInt()) or (col and 0x00FFFFFF)
+                    } else tp[li] = col
+                }
+            }
+            tile.bitmap.setPixels(tp, 0, TILE, 0, 0, TILE, TILE)
+            layer.dirty.add(idx)
+        }
+        layer.thumbDirty = true
+        return if (edit.isEmpty) null else edit
+    }
+}
+
+object ImageUtil {
+    fun decode(ctx: Context, uri: Uri, maxSide: Int): Bitmap? = try {
+        val src = ImageDecoder.createSource(ctx.contentResolver, uri)
+        val b = ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+            dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            dec.isMutableRequired = true
+            val w = info.size.width; val h = info.size.height
+            val s = min(1f, maxSide.toFloat() / max(w, h))
+            if (s < 1f) dec.setTargetSize(max(1, (w * s).toInt()), max(1, (h * s).toInt()))
+        }
+        if (b.config != Bitmap.Config.ARGB_8888) b.copy(Bitmap.Config.ARGB_8888, true) else b
+    } catch (e: Throwable) { null }
+
+    /** Paints [bmp] into [layer], scaled to fit the canvas and centred. */
+    fun placeFit(doc: Document, layer: Layer, bmp: Bitmap) {
+        val s = min(doc.width.toFloat() / bmp.width, doc.height.toFloat() / bmp.height)
+        val dw = bmp.width * s; val dh = bmp.height * s
+        val dx = (doc.width - dw) / 2f; val dy = (doc.height - dh) / 2f
+        val m = Matrix()
+        m.setScale(s, s); m.postTranslate(dx, dy)
+        val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        val tx0 = floor(dx / TILE).toInt().coerceAtLeast(0)
+        val tx1 = floor((dx + dw - 0.01f) / TILE).toInt().coerceAtMost(doc.cols - 1)
+        val ty0 = floor(dy / TILE).toInt().coerceAtLeast(0)
+        val ty1 = floor((dy + dh - 0.01f) / TILE).toInt().coerceAtMost(doc.rows - 1)
+        for (ty in ty0..ty1) for (tx in tx0..tx1) {
+            val idx = ty * doc.cols + tx
+            val t = layer.tiles[idx] ?: Tile.blank().also { layer.tiles[idx] = it }
+            val c = t.canvas
+            c.save()
+            c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+            c.drawBitmap(bmp, m, p)
+            c.restore()
+        }
+        layer.markAllDirty()
+    }
+
+    fun saveToGallery(ctx: Context, bmp: Bitmap, baseName: String, jpg: Boolean): Boolean = try {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$baseName.${if (jpg) "jpg" else "png"}")
+            put(MediaStore.Images.Media.MIME_TYPE, if (jpg) "image/jpeg" else "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/InkNest")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val r = ctx.contentResolver
+        val uri = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        if (uri == null) false else {
+            val out = r.openOutputStream(uri)
+            if (out == null) false else {
+                out.use { bmp.compress(if (jpg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, if (jpg) 95 else 100, it) }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                r.update(uri, values, null, null)
+                true
+            }
+        }
+    } catch (e: Exception) { false }
+
+    fun createInTree(ctx: Context, tree: Uri, name: String): Uri? = try {
+        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        DocumentsContract.createDocument(ctx.contentResolver, parent, "application/octet-stream", name)
+    } catch (e: Exception) { null }
+
+    fun safeName(s: String): String {
+        val t = s.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim()
+        return if (t.isEmpty()) "InkNest" else t.take(60)
+    }
+}

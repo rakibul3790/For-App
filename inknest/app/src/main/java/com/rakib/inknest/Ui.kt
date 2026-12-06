@@ -1,0 +1,322 @@
+package com.rakib.inknest
+
+import android.app.AlertDialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.min
+
+object C {
+    const val BG = 0xFF111114.toInt()
+    const val PANEL = 0xF51B1C20.toInt()
+    const val SURFACE = 0xFF25262B.toInt()
+    const val SURFACE2 = 0xFF303137.toInt()
+    const val STROKE = 0xFF3A3B42.toInt()
+    const val ACCENT = 0xFF22D3EE.toInt()
+    const val ACCENT_DIM = 0x3322D3EE
+    const val ON_ACCENT = 0xFF06181C.toInt()
+    const val TEXT = 0xFFEDEEF0.toInt()
+    const val TEXT2 = 0xFF9C9EA6.toInt()
+    const val DANGER = 0xFFF0616D.toInt()
+}
+
+const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+fun Context.dp(v: Float): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+fun Context.dp(v: Int): Int = dp(v.toFloat())
+
+fun rounded(color: Int, radius: Float, strokeColor: Int = 0, strokeWidth: Int = 0): GradientDrawable =
+    GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius
+        if (strokeWidth > 0) setStroke(strokeWidth, strokeColor)
+    }
+
+fun llp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
+fun flp(w: Int, h: Int, gravity: Int) = FrameLayout.LayoutParams(w, h, gravity)
+
+fun Context.label(text: CharSequence, sp: Float = 14f, color: Int = C.TEXT, bold: Boolean = false): TextView =
+    TextView(this).apply {
+        this.text = text
+        textSize = sp
+        setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+fun Context.hbox(): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+}
+
+fun Context.vbox(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+fun Context.spacer(): View = View(this).apply { layoutParams = llp(0, 1, 1f) }
+
+fun Context.sectionTitle(text: String): TextView = label(text, 12f, C.TEXT2, true).apply {
+    setPadding(0, dp(12), 0, dp(4))
+}
+
+fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+fun Context.dialogBuilder(): AlertDialog.Builder =
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+
+fun Context.askText(title: String, initial: String, onOk: (String) -> Unit) {
+    val et = EditText(this).apply {
+        setText(initial)
+        setSelectAllOnFocus(true)
+        inputType = InputType.TYPE_CLASS_TEXT
+        setSingleLine()
+    }
+    val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(et) }
+    dialogBuilder().setTitle(title).setView(box)
+        .setPositiveButton(R.string.ok) { _, _ ->
+            val t = et.text.toString().trim()
+            if (t.isNotEmpty()) onOk(t)
+        }
+        .setNegativeButton(R.string.cancel, null)
+        .show()
+}
+
+fun Context.confirm(title: String, msg: String, okText: String, onOk: () -> Unit) {
+    dialogBuilder().setTitle(title).setMessage(msg)
+        .setPositiveButton(okText) { _, _ -> onOk() }
+        .setNegativeButton(R.string.cancel, null)
+        .show()
+}
+
+fun tintSwitch(s: Switch) {
+    val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+    s.thumbTintList = ColorStateList(states, intArrayOf(C.ACCENT, 0xFFE0E0E0.toInt()))
+    s.trackTintList = ColorStateList(states, intArrayOf(0x8822D3EE.toInt(), 0xFF55565C.toInt()))
+}
+
+fun Context.switchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
+    val row = hbox()
+    row.setPadding(0, dp(3), 0, dp(3))
+    row.addView(label(title, 14f), llp(0, WRAP, 1f))
+    val sw = Switch(this)
+    sw.isChecked = checked
+    tintSwitch(sw)
+    sw.setOnCheckedChangeListener { _, b -> onChange(b) }
+    row.addView(sw, llp(WRAP, WRAP))
+    row.setOnClickListener { sw.toggle() }
+    return row
+}
+
+fun Context.sliderRow(
+    title: String, max: Int, value: Int, format: (Int) -> String,
+    onStart: () -> Unit = {}, onStop: () -> Unit = {}, onChange: (Int) -> Unit
+): LinearLayout {
+    val box = vbox()
+    box.setPadding(0, dp(3), 0, 0)
+    val head = hbox()
+    head.addView(label(title, 13f), llp(0, WRAP, 1f))
+    val v = label(format(value), 12f, C.TEXT2)
+    head.addView(v)
+    box.addView(head, llp(MATCH, WRAP))
+    val sb = SeekBar(this)
+    sb.max = max
+    sb.progress = value
+    sb.progressTintList = ColorStateList.valueOf(C.ACCENT)
+    sb.thumbTintList = ColorStateList.valueOf(C.ACCENT)
+    sb.progressBackgroundTintList = ColorStateList.valueOf(0xFF55565C.toInt())
+    sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+            v.text = format(p)
+            if (fromUser) onChange(p)
+        }
+        override fun onStartTrackingTouch(s: SeekBar) { onStart() }
+        override fun onStopTrackingTouch(s: SeekBar) { onStop() }
+    })
+    box.addView(sb, llp(MATCH, WRAP))
+    return box
+}
+
+fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
+    label(text, 13f, if (selected) C.ON_ACCENT else C.TEXT, selected).apply {
+        background = rounded(if (selected) C.ACCENT else C.SURFACE2, dp(16).toFloat())
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        gravity = Gravity.CENTER
+        setOnClickListener { onClick() }
+    }
+
+fun Context.actionButton(text: String, primary: Boolean = false, onClick: () -> Unit): TextView =
+    label(text, 13f, if (primary) C.ON_ACCENT else C.TEXT, true).apply {
+        background = rounded(if (primary) C.ACCENT else C.SURFACE2, dp(12).toFloat())
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        gravity = Gravity.CENTER
+        maxLines = 2
+        setOnClickListener { onClick() }
+    }
+
+/** A grid of equal-sized buttons, [cols] per row. */
+fun Context.buttonGrid(cols: Int, items: List<View>): LinearLayout {
+    val box = vbox()
+    var row: LinearLayout? = null
+    items.forEachIndexed { i, v ->
+        if (i % cols == 0) {
+            row = hbox().also { box.addView(it, llp(MATCH, WRAP).apply { topMargin = dp(6) }) }
+        }
+        row!!.addView(v, llp(0, dp(46), 1f).apply { if (i % cols != 0) leftMargin = dp(6) })
+    }
+    val rest = items.size % cols
+    if (rest != 0) for (k in rest until cols) row!!.addView(View(this), llp(0, dp(46), 1f).apply { leftMargin = dp(6) })
+    return box
+}
+
+fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () -> Unit, content: View): View {
+    val card = MaxHeightLinearLayout(this)
+    card.orientation = LinearLayout.VERTICAL
+    card.maxHeight = maxH
+    card.background = rounded(C.PANEL, dp(18).toFloat(), C.STROKE, 1)
+    card.setPadding(dp(14), dp(6), dp(14), dp(10))
+    card.isClickable = true
+    val handle = View(this).apply { background = rounded(0xFF55565C.toInt(), dp(2).toFloat()) }
+    card.addView(handle, llp(dp(36), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(4) })
+    val head = hbox()
+    head.addView(label(title, 17f, C.TEXT, true), llp(0, WRAP, 1f))
+    for (e in extras) head.addView(e, llp(dp(38), dp(38)))
+    head.addView(IconButton(this, Icon.CLOSE).onClick(onClose), llp(dp(38), dp(38)))
+    card.addView(head, llp(MATCH, WRAP))
+    val sv = ScrollView(this)
+    sv.isVerticalScrollBarEnabled = false
+    sv.addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
+    card.addView(sv, llp(MATCH, WRAP, 1f).apply { topMargin = dp(4) })
+    return card
+}
+
+class MaxHeightLinearLayout(ctx: Context) : LinearLayout(ctx) {
+    var maxHeight = Int.MAX_VALUE
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val size = MeasureSpec.getSize(heightMeasureSpec)
+        val mode = MeasureSpec.getMode(heightMeasureSpec)
+        val cap = if (mode == MeasureSpec.UNSPECIFIED) maxHeight else min(size, maxHeight)
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
+    }
+}
+
+class IconButton(ctx: Context, icon: Icon, text: String? = null, iconDp: Int = 22) : LinearLayout(ctx) {
+    private val icd = IconDrawable(icon, C.TEXT)
+    var isOn = false
+        set(v) { field = v; refresh() }
+
+    init {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER
+        val pad = ctx.dp(7)
+        setPadding(pad, pad - ctx.dp(1), pad, pad - ctx.dp(1))
+        val iv = ImageView(ctx)
+        iv.setImageDrawable(icd)
+        addView(iv, llp(ctx.dp(iconDp), ctx.dp(iconDp)))
+        if (text != null) {
+            val t = ctx.label(text, 9f, C.TEXT2)
+            t.gravity = Gravity.CENTER
+            t.maxLines = 1
+            t.ellipsize = TextUtils.TruncateAt.END
+            addView(t, llp(WRAP, WRAP).apply { topMargin = ctx.dp(2) })
+            contentDescription = text
+        }
+        isClickable = true
+        isFocusable = true
+        refresh()
+    }
+
+    private fun refresh() {
+        icd.color = if (isOn) C.ACCENT else C.TEXT
+        val r = context.dp(12).toFloat()
+        background = RippleDrawable(
+            ColorStateList.valueOf(0x33FFFFFF),
+            if (isOn) rounded(C.ACCENT_DIM, r) else null,
+            rounded(0xFFFFFFFF.toInt(), r)
+        )
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        alpha = if (enabled) 1f else 0.35f
+    }
+
+    fun onClick(f: () -> Unit): IconButton { setOnClickListener { f() }; return this }
+}
+
+class ColorDot(ctx: Context) : View(ctx) {
+    var color = 0xFF000000.toInt()
+        set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(c: Canvas) {
+        val r = min(width, height) / 2f
+        p.style = Paint.Style.FILL
+        p.color = color
+        c.drawCircle(width / 2f, height / 2f, r - context.dp(3), p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = context.dp(2).toFloat()
+        p.color = 0xCCFFFFFF.toInt()
+        c.drawCircle(width / 2f, height / 2f, r - context.dp(1), p)
+    }
+}
+
+/** Vertical slider used on the side bar (size / opacity). Value 0..1, bottom = 0. */
+class VSlider(ctx: Context) : View(ctx) {
+    var value = 0.5f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    var onChange: ((Float) -> Unit)? = null
+    var onStart: (() -> Unit)? = null
+    var onEnd: (() -> Unit)? = null
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A3B42.toInt() }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.ACCENT }
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF5F5F5.toInt() }
+    private val r = RectF()
+
+    private fun pad() = context.dp(8).toFloat()
+
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        val tw = context.dp(5).toFloat()
+        val top = pad(); val bottom = height - pad()
+        r.set(cx - tw / 2, top, cx + tw / 2, bottom)
+        c.drawRoundRect(r, tw, tw, track)
+        val y = bottom - value * (bottom - top)
+        r.set(cx - tw / 2, y, cx + tw / 2, bottom)
+        c.drawRoundRect(r, tw, tw, fill)
+        val th = context.dp(9).toFloat(); val tW = context.dp(24).toFloat()
+        r.set(cx - tW / 2, y - th / 2, cx + tW / 2, y + th / 2)
+        c.drawRoundRect(r, th / 2, th / 2, thumb)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val top = pad(); val bottom = height - pad()
+        fun set() {
+            value = 1f - ((e.y - top) / (bottom - top)).coerceIn(0f, 1f)
+            onChange?.invoke(value)
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); onStart?.invoke(); set() }
+            MotionEvent.ACTION_MOVE -> set()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onEnd?.invoke()
+        }
+        return true
+    }
+}
