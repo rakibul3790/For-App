@@ -95,12 +95,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  refreshed by refreshSwatches() whenever the current colour changes.
      *  Empty in portrait — the portrait column has no swatches. */
     private var swatchViews: MutableList<Pair<View, Int>> = mutableListOf()
-    /** v6 — the quick colour set (landscape strip): the 3 small SQUARE
-     *  swatches. The floating colour-set panel can replace the last one,
-     *  so the user can change the set from the panel. */
-    private var quickColors: MutableList<Int> = mutableListOf(
-        0xFF000000.toInt(), 0xFFD32F2F.toInt(), 0xFF3B6FD8.toInt()
-    )
     /** v6 — the floating colour-set panel (landscape strip) + its scrim,
      *  if currently shown. Both are added to `ui` and removed on hide. */
     private var colorSetPanel: View? = null
@@ -785,20 +779,22 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return v
     }
 
-    /** Landscape side strip — TWO-LINE (two-column) system (see mockup B5).
+    /** Landscape side strip — TWO-LINE (two-column) system (see mockup B7).
      *  One vertical line made the sliders short and cramped and the strip too
      *  tall (~305dp); two columns side by side make it roomy: left column
      *  S Pen + Size (chip + slider), right column eyedropper + Opacity
-     *  (chip + slider); below them a row with the colour dot (main colour —
-     *  tap opens the colour wheel + settings) + 3 small SQUARE quick swatches
-     *  + a palette button that opens the floating colour-set panel. The
-     *  S / M / L size presets were removed in v6 (user asked for a better
-     *  feature in that slot). Still a rounded pill, sitting on the left just
-     *  below the undo button (inside sideStripZone, TOP-anchored at layout
-     *  time). The minimize button is a › circle on the strip's RIGHT edge at
-     *  mid-height — not at the bottom; tapping it collapses the strip to the
-     *  small round button on the edge (sideTab), tapping that restores it.
-     *  Sliders are built at 110dp (mockup v5 — tall and big, easy to drag);
+     *  (chip + slider); below them a row with the main colour dot (tap opens
+     *  the colour wheel + settings) + a palette button that opens the
+     *  floating colour-set panel. v7: the 3 square quick swatches were
+     *  removed — the row was 132dp wide in a 112dp pill and stuck out past
+     *  the edges; now the row is ~57dp and sits perfectly inside. The
+     *  S / M / L size presets were removed in v6. Still a rounded pill,
+     *  sitting on the left just below the undo button (inside sideStripZone,
+     *  TOP-anchored at layout time). The minimize button is a › circle on
+     *  the strip's RIGHT edge at mid-height — not at the bottom; tapping it
+     *  collapses the strip to the small round button on the edge (sideTab),
+     *  tapping that restores it. Sliders are built at 130dp (v7 — longer,
+     *  so the strip is taller and everything aligns inside);
      *  fitStripToZone() shrinks them from the zone's MEASURED height if the
      *  strip would otherwise be taller than its zone. Nothing here reads
      *  displayMetrics: buildChrome() can run before the window has rotated,
@@ -831,10 +827,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         spenBtn.isOn = prefs.spenOnly
         spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.INVISIBLE
         leftCol.addView(spenBtn, llp(dp(36), dp(36)))
-        leftCol.addView(sliderGroup(VSlider.Kind.SIZE, 110f, compact = true))
+        leftCol.addView(sliderGroup(VSlider.Kind.SIZE, 130f, compact = true))
         val rightCol = vbox().apply { gravity = Gravity.CENTER_HORIZONTAL }
         rightCol.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(36), dp(36)))
-        rightCol.addView(sliderGroup(VSlider.Kind.OPACITY, 110f, compact = true))
+        rightCol.addView(sliderGroup(VSlider.Kind.OPACITY, 130f, compact = true))
         cols.addView(leftCol, llp(0, WRAP, 1f))
         cols.addView(rightCol, llp(0, WRAP, 1f))
         pill.addView(cols, llp(MATCH, WRAP))
@@ -842,9 +838,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
         pill.addView(spenDivider, llp(dp(28), 1).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(4); bottomMargin = dp(5) })
 
-        // Colour row: main colour dot + 3 small SQUARE quick swatches +
-        // a palette button. The main dot opens the colour wheel + settings
-        // (togglePanel("color")); a square tap selects that colour at once;
+        // Colour row (v7): ONLY the main colour dot + the palette button.
+        // The 3 square quick swatches were removed — the row was 132dp wide
+        // in a 112dp pill, so the dot and the palette button stuck out past
+        // the edges. Now the row is ~57dp and sits perfectly inside. The
+        // main dot opens the colour wheel + settings (togglePanel("color"));
         // the palette button opens the floating colour-set panel.
         val colorRow = hbox().apply { gravity = Gravity.CENTER }
         colorDot = ColorDot(this)
@@ -852,21 +850,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         colorDot.contentDescription = getString(R.string.color_studio)
         colorDot.setOnClickListener { togglePanel("color") }
         colorRow.addView(colorDot, llp(dp(28), dp(28)))
-        for (sw in quickColors) {
-            val dot = View(this).apply {
-                contentDescription = getString(R.string.color_studio)
-                setOnClickListener { setColor(sw) }
-            }
-            swatchViews.add(dot to sw)
-            colorRow.addView(dot, llp(dp(20), dp(20)).apply { leftMargin = dp(5) })
-        }
         // Palette button: opens the floating colour-set panel (hidden by
-        // default). The panel lets the user pick a colour and change the
-        // quick set — v6 replaces the old S / M / L preset row.
+        // default). The panel lets the user pick a colour — v6's colour-set
+        // feature, now the only extra button in this row.
         val paletteBtn = IconButton(this, Icon.PALETTE, null, 18).onClick { toggleColorSetPanel() }
         paletteBtn.background = rounded(C.SURFACE2, dp(6).toFloat())
         paletteBtn.tooltipText = getString(R.string.color_studio)
-        colorRow.addView(paletteBtn, llp(dp(24), dp(24)).apply { leftMargin = dp(5) })
+        colorRow.addView(paletteBtn, llp(dp(24), dp(24)).apply { leftMargin = dp(8) })
         pill.addView(colorRow, llp(MATCH, WRAP).apply { topMargin = dp(2) })
 
         // Pill toward the screen edge, minimize button on the strip's inner
@@ -1229,9 +1219,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** The floating colour-set panel (landscape strip): a small rounded
      *  panel with a grid of colours, hidden by default. The palette button
      *  in the strip toggles it. Tapping a colour sets it as the current
-     *  colour AND stores it in the quick set (replacing the last square),
-     *  so the user can change the set from the panel. Tapping outside the
-     *  panel (the scrim) or the × hides it. */
+     *  colour, then hides the panel. Tapping outside the panel (the scrim)
+     *  or the × hides it. */
     private fun toggleColorSetPanel() {
         if (colorSetPanel != null) hideColorSetPanel() else showColorSetPanel()
     }
@@ -1294,17 +1283,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Pick a colour from the floating colour-set panel: set it as the
-     *  current colour AND store it in the quick set (replacing the last
-     *  square), so the set can be changed from the panel. Then hide. */
+     *  current colour, then hide the panel. (v7: the quick-square set was
+     *  removed, so there is no quick set to update any more.) */
     private fun pickColorFromSet(c: Int) {
-        if (quickColors.isNotEmpty()) {
-            val idx = quickColors.size - 1
-            quickColors[idx] = c or 0xFF000000.toInt()
-            if (idx < swatchViews.size) {
-                val (dot, _) = swatchViews[idx]
-                swatchViews[idx] = dot to quickColors[idx]
-            }
-        }
         setColor(c)
         hideColorSetPanel()
     }
