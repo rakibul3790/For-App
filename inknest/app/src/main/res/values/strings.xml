@@ -113,6 +113,9 @@
     <string name="colouring_page_imported">Colouring page imported</string>
     <string name="colouring_tap_inside">Tap inside a shape, not on a line</string>
     <string name="duplicate">Duplicate</string>
+    <string name="dual_brush">Dual tip</string>
+    <string name="dual_scale">Second tip distance</string>
+    <string name="dynamics">Dynamics</string>
     <string name="empty_trash">Empty trash</string>
     <string name="empty_trash_msg">All projects in the trash will be deleted forever.</string>
     <string name="eraser_studio">Eraser Studio</string>
@@ -379,6 +382,7 @@
     <string name="sel_cancel">Cancel</string>
     <string name="sel_duplicate">Copy</string>
     <string name="sel_duplicated">Copy left in place</string>
+    <string name="sel_feather">Feather</string>
     <string name="sel_flip_h">Flip horizontally</string>
     <string name="sel_flip_v">Flip vertically</string>
     <string name="sel_lasso">Lasso</string>
@@ -391,8 +395,11 @@
     <string name="sel_rect">Rectangle</string>
     <string name="sel_rect_hint">Drag a box over what you want to move.</string>
     <string name="sel_rotate">Rotate 90°</string>
+    <string name="sel_skew_h">Skew horizontal</string>
+    <string name="sel_skew_v">Skew vertical</string>
     <string name="sel_tap">Tap object</string>
     <string name="sel_tap_hint">Tap a drawn line or shape; everything connected to it is selected.</string>
+    <string name="sel_warp">Warp</string>
     <string name="set_as_line_art">Set as Line Art</string>
     <string name="select_hint">Choose how to select on the active layer. A short tap on a drawing always selects the whole drawn object.</string>
     <string name="select_hint_short">Select: draw around something, or tap it</string>
@@ -448,6 +455,10 @@
     <string name="spen_section">S Pen</string>
     <string name="spen_short">S Pen</string>
     <string name="stabilizer">Stabilizer</string>
+    <string name="stab_mode">Stabilizer mode</string>
+    <string name="stab_off">Off</string>
+    <string name="stab_rope">Rope</string>
+    <string name="stab_smooth">Smooth</string>
     <string name="strength">Strength</string>
     <string name="stroke_shape">Stroke shape</string>
     <string name="symmetry">Symmetry (mirror drawing)</string>
@@ -464,7 +475,12 @@
     <string name="timelapse">Timelapse</string>
     <string name="timelapse_empty">Nothing recorded yet. Draw and it records by itself.</string>
     <string name="timelapse_frames">%d frames recorded. Choose a length:</string>
+    <string name="tip_angle">Tip angle</string>
+    <string name="tip_nib">Nib</string>
     <string name="tip_rotation">Tip rotation</string>
+    <string name="tip_round">Round</string>
+    <string name="tip_roundness">Tip roundness</string>
+    <string name="tip_shape">Tip shape</string>
     <string name="tl_15s">15 sec video</string>
     <string name="tl_30s">30 sec video</string>
     <string name="tl_60s">60 sec video</string>
@@ -492,6 +508,10 @@
     <string name="untitled">Untitled</string>
     <string name="vanishing_1">Vanishing point 1</string>
     <string name="vanishing_2">Vanishing point 2</string>
+    <string name="vel_opacity">Fainter when fast</string>
+    <string name="vel_opacity_amt">Fade amount</string>
+    <string name="vel_size">Smaller when fast</string>
+    <string name="vel_size_amt">Shrink amount</string>
     <string name="version_line">Version %1$s · sketch and colour studio</string>
     <string name="vertical_mode">Vertical mode</string>
     <string name="vertical_mode_hint">The whole screen turns upright, canvas included. In portrait the pen tools stay in the bottom bar and colour, size and opacity stay on the side. Rotate to landscape and the tools move together to the top (hide them with the arrow). Same as the rotate button in the top bar.</string>
@@ -499,6 +519,7 @@
     <string name="vertical_off_btn">Turn screen horizontal</string>
     <string name="vertical_on">Vertical screen</string>
     <string name="vertical_on_btn">Turn screen vertical</string>
+    <string name="wet_paint">Wet paint</string>
     <string name="view">View</string>
     <string name="zoom">Zoom</string>
 

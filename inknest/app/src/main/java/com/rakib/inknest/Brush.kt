@@ -15,6 +15,7 @@ import java.util.concurrent.Executors
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -43,9 +44,25 @@ class Brush(
     var taper: Float = 0f,
     var scatter: Float = 0f,
     var strength: Float = 0.5f,
-    val shape: TipShape = TipShape.ROUND,
+    /** v8 step 6 — 0 Off / 1 Smooth / 2 Rope. Default Smooth: the old behaviour
+     *  was always the exponential lerp, so existing brushes keep their feel. */
+    var stabMode: Int = 1,
+    var shape: TipShape = TipShape.ROUND,
     var angle: Float = 45f,
     var roundness: Float = 1f,
+    /** v8 step 6 — per-brush blend mode, applied only to normal paint strokes. */
+    var blendMode: LayerBlend = LayerBlend.NORMAL,
+    /** v8 step 6 — velocity dynamics: faster strokes get smaller / fainter. */
+    var velSize: Boolean = false,
+    var velSizeAmt: Float = 0.5f,
+    var velOpacity: Boolean = false,
+    var velOpacityAmt: Float = 0.5f,
+    /** v8 step 6 — wet paint: 0 = pure colour, 1 = fully picks up the paint below. */
+    var wetMix: Float = 0f,
+    /** v8 step 6 — dual tip: a second tip stamped perpendicular to the stroke. */
+    var dual: Boolean = false,
+    /** Distance of the second tip from the main tip, in dab radii. */
+    var dualScale: Float = 1f,
     val maxSize: Float = 500f,
     /** Own pressure curve for this brush (0 soft … 1 firm), or -1 to use the app setting. */
     var curve: Float = -1f,
@@ -70,6 +87,10 @@ class Brush(
         put("pressureSize", pressureSize); put("pressureOpacity", pressureOpacity); put("tilt", tilt)
         put("stabilizer", stabilizer.toDouble()); put("taper", taper.toDouble()); put("scatter", scatter.toDouble())
         put("strength", strength.toDouble()); put("angle", angle.toDouble()); put("roundness", roundness.toDouble())
+        put("stabMode", stabMode); put("blendMode", blendMode.name); put("shape", shape.name)
+        put("velSize", velSize); put("velSizeAmt", velSizeAmt.toDouble())
+        put("velOpacity", velOpacity); put("velOpacityAmt", velOpacityAmt.toDouble())
+        put("wetMix", wetMix.toDouble()); put("dual", dual); put("dualScale", dualScale.toDouble())
         put("curve", curve.toDouble()); put("taperEnd", taperEnd.toDouble())
         put("tip", tip ?: ""); put("grainImg", grainImg ?: ""); put("tipRotation", tipRotation)
     }
@@ -89,6 +110,13 @@ class Brush(
         tilt = j.optBoolean("tilt", tilt)
         stabilizer = f("stabilizer", stabilizer, 0f, 1f); taper = f("taper", taper, 0f, 1f); scatter = f("scatter", scatter, 0f, 1f)
         strength = f("strength", strength, 0f, 1f); angle = f("angle", angle, 0f, 360f); roundness = f("roundness", roundness, 0f, 1f)
+        stabMode = j.optInt("stabMode", stabMode).coerceIn(0, 2)
+        blendMode = LayerBlend.of(j.optString("blendMode", blendMode.name))
+        shape = try { TipShape.valueOf(j.optString("shape", shape.name)) } catch (_: Exception) { shape }
+        velSize = j.optBoolean("velSize", velSize); velSizeAmt = f("velSizeAmt", velSizeAmt, 0f, 1f)
+        velOpacity = j.optBoolean("velOpacity", velOpacity); velOpacityAmt = f("velOpacityAmt", velOpacityAmt, 0f, 1f)
+        wetMix = f("wetMix", wetMix, 0f, 1f)
+        dual = j.optBoolean("dual", dual); dualScale = f("dualScale", dualScale, 0f, 2f)
         curve = f("curve", curve, -1f, 1f); taperEnd = f("taperEnd", taperEnd, 0f, 1f)
         // Tip/grain paths are only trusted when they live in this brush's own folder
         // (files/brushes/<id>/): a crafted .inkbrush must not point them elsewhere.
@@ -120,7 +148,7 @@ object BrushLibrary {
         Brush("soft_shader", "Soft Graphite", "shading", 40f, opacity = 0.25f, flow = 0.5f, hardness = 0.1f, grain = 0.7f, spacing = 0.06f, minSize = 0.6f, minOpacity = 0.05f, tilt = true, stabilizer = 0.1f),
         Brush("hatching", "Hatching Pencil", "shading", 4f, opacity = 0.6f, hardness = 0.8f, grain = 0.55f, spacing = 0.07f, minSize = 0.3f, minOpacity = 0.2f, stabilizer = 0.4f, taper = 0.5f, taperEnd = 0.5f),
         Brush("graphite_powder", "Graphite Powder", "shading", 90f, opacity = 0.14f, flow = 0.4f, hardness = 0f, grain = 0.8f, spacing = 0.08f, pressureSize = false, minOpacity = 0.05f, stabilizer = 0.1f),
-        Brush("side_shading", "Side Shading", "shading", 28f, opacity = 0.35f, flow = 0.7f, hardness = 0.3f, grain = 0.9f, spacing = 0.07f, minSize = 0.6f, minOpacity = 0.08f, angle = 35f, roundness = 0.4f, stabilizer = 0.1f),
+        Brush("side_shading", "Side Shading", "shading", 28f, opacity = 0.35f, flow = 0.7f, hardness = 0.3f, grain = 0.9f, spacing = 0.07f, minSize = 0.6f, minOpacity = 0.08f, shape = TipShape.NIB, angle = 35f, roundness = 0.4f, stabilizer = 0.1f),
         // Charcoal
         Brush("vine_charcoal", "Vine Charcoal", "charcoal", 14f, opacity = 0.55f, hardness = 0.45f, grain = 0.9f, spacing = 0.07f, minSize = 0.4f, minOpacity = 0.15f, scatter = 0.05f, tilt = true),
         Brush("compressed_charcoal", "Compressed Charcoal", "charcoal", 18f, opacity = 0.9f, hardness = 0.55f, grain = 0.7f, spacing = 0.07f, minSize = 0.4f, minOpacity = 0.25f, tilt = true),
@@ -268,6 +296,14 @@ class StrokeEngine(
     private val addMode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     private val baseSize = brush.size
     private val stab = brush.stabilizer.coerceIn(0f, 0.95f) * 0.93f
+    /** v8 step 6 — Rope mode: the smoothed point only moves once the pointer is
+     *  a rope-length away, snapping to rope-length behind the pointer. */
+    private val ropeLen = max(2f, brush.size * (0.5f + brush.stabilizer))
+    /** v8 step 6 — velocity dynamics: how far the pointer moved since the last
+     *  event, normalised against the brush size (0 = still, 1 = fast). */
+    private var velF = 0f
+    /** v8 step 6 — wet paint, paint strokes only: dabs mix toward the paint below. */
+    private val wetPaint = brush.wetMix > 0.01f && mode == ToolKind.PAINT && !maskMode
     private val rnd = java.util.Random(7)
 
     private var sx = 0f; private var sy = 0f; private var sp = 0f; private var st = 0f; private var so = 0f
@@ -296,17 +332,41 @@ class StrokeEngine(
 
     fun add(x: Float, y: Float, p: Float, tilt: Float, orient: Float) {
         rx = x; ry = y; rp = p; rt = tilt; ro = orient
-        val k = stab
-        val nx = sx + (x - sx) * (1f - k)
-        val ny = sy + (y - sy) * (1f - k)
-        val np = sp + (p - sp) * (1f - k * 0.6f)
-        val nt = st + (tilt - st) * (1f - k * 0.6f)
-        segment(sx, sy, sp, st, nx, ny, np, nt, orient)
-        sx = nx; sy = ny; sp = np; st = nt; so = orient
+        // v8 step 6 — velocity dynamics: the raw move distance since the last event.
+        velF = (hypot(x - sx, y - sy) / (baseSize * 2f + 20f)).coerceIn(0f, 1f)
+        when (brush.stabMode) {
+            0 -> { // Off: no smoothing, the raw point is stamped as-is.
+                segment(sx, sy, sp, st, x, y, p, tilt, orient)
+                sx = x; sy = y; sp = p; st = tilt; so = orient
+            }
+            2 -> { // Rope: the smoothed point only moves once the pointer is a
+                // rope-length away, snapping to rope-length behind the pointer.
+                val dx = x - sx; val dy = y - sy; val d = hypot(dx, dy)
+                if (d > ropeLen) {
+                    val nx = x - dx / d * ropeLen
+                    val ny = y - dy / d * ropeLen
+                    val np = sp + (p - sp) * (1f - stab * 0.6f)
+                    val nt = st + (tilt - st) * (1f - stab * 0.6f)
+                    segment(sx, sy, sp, st, nx, ny, np, nt, orient)
+                    sx = nx; sy = ny; sp = np; st = nt; so = orient
+                }
+            }
+            else -> { // Smooth: the existing exponential lerp.
+                val k = stab
+                val nx = sx + (x - sx) * (1f - k)
+                val ny = sy + (y - sy) * (1f - k)
+                val np = sp + (p - sp) * (1f - k * 0.6f)
+                val nt = st + (tilt - st) * (1f - k * 0.6f)
+                segment(sx, sy, sp, st, nx, ny, np, nt, orient)
+                sx = nx; sy = ny; sp = np; st = nt; so = orient
+            }
+        }
     }
 
     fun end() {
-        if (stab > 0.01f) segment(sx, sy, sp, st, rx, ry, rp, rt, ro)
+        // Rope mode always draws the final segment to the raw point, even with
+        // the strength slider at 0 (which would otherwise make stab 0).
+        if (brush.stabMode == 2 || stab > 0.01f) segment(sx, sy, sp, st, rx, ry, rp, rt, ro)
         // End taper: the last dabs were held back; draw them getting thinner towards the end.
         if (pending.isNotEmpty()) {
             val endT = travelled
@@ -376,6 +436,9 @@ class StrokeEngine(
             cx += (rnd.nextFloat() * 2f - 1f) * size * brush.scatter
             cy += (rnd.nextFloat() * 2f - 1f) * size * brush.scatter
         }
+        // v8 step 6 — velocity dynamics: faster strokes get smaller / fainter.
+        if (brush.velSize) size *= 1f - brush.velSizeAmt * velF
+        if (brush.velOpacity) alpha *= 1f - brush.velOpacityAmt * velF
         val r = size / 2f
         if (mode == ToolKind.SMUDGE) {
             var a = brush.strength
@@ -399,7 +462,35 @@ class StrokeEngine(
     private fun stampBoth(cx: Float, cy: Float, r: Float, a: Int, round: Float, angle: Float) {
         if (a <= 0) return
         stamp(cx, cy, r, a, round, angle)
+        // v8 step 6 — dual tip: a second tip stamped perpendicular to the stroke
+        // direction, a dab-radius multiple away (mirrored with symmetry).
+        if (brush.dual && mode != ToolKind.SMUDGE) {
+            val rad = Math.toRadians(dirDeg.toDouble())
+            val ox = (-sin(rad) * r * brush.dualScale).toFloat()
+            val oy = (cos(rad) * r * brush.dualScale).toFloat()
+            stamp(cx + ox, cy + oy, r, a, round, angle)
+            if (symmetry) stamp(doc.width - cx - ox, cy + oy, r, a, round, 180f - angle)
+        }
         if (symmetry) stamp(doc.width - cx, cy, r, a, round, 180f - angle)
+    }
+
+    /** v8 step 6 — wet paint: the paint colour mixed toward the pixel already
+     *  under the dab centre, so strokes pick up the paint below them. */
+    private fun wetColor(cx: Float, cy: Float): Int {
+        val tx = floor(cx / TILE).toInt(); val ty = floor(cy / TILE).toInt()
+        if (tx !in 0 until doc.cols || ty !in 0 until doc.rows) return solid
+        val t = layer.tiles[ty * doc.cols + tx] ?: return solid
+        val lx = (cx - tx * TILE).toInt().coerceIn(0, TILE - 1)
+        val ly = (cy - ty * TILE).toInt().coerceIn(0, TILE - 1)
+        val under = t.bitmap.getPixel(lx, ly)
+        val ua = (under ushr 24) / 255f
+        if (ua <= 0.02f) return solid
+        val m = (brush.wetMix * ua).coerceIn(0f, 1f)
+        fun mix(a: Int, b: Int): Int = (a + ((b - a) * m)).roundToInt()
+        val r = mix((solid shr 16) and 255, (under shr 16) and 255)
+        val g = mix((solid shr 8) and 255, (under shr 8) and 255)
+        val b = mix(solid and 255, under and 255)
+        return 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
     }
 
     private fun mask(cx: Float, cy: Float, r: Float, c: Int): Shader {
@@ -419,7 +510,10 @@ class StrokeEngine(
         paint.reset()
         paint.isAntiAlias = true
         paint.isFilterBitmap = true
-        if (gs != null) paint.shader = ComposeShader(gs, ts, PorterDuff.Mode.DST_IN)
+        // v8 step 6 — wet paint bypasses the grain shader: the mixed colour is
+        // the paint, the grain would wash it back toward the solid colour.
+        if (wetPaint) { paint.shader = ts; paint.colorFilter = android.graphics.PorterDuffColorFilter(wetColor(cx, cy), PorterDuff.Mode.SRC_IN) }
+        else if (gs != null) paint.shader = ComposeShader(gs, ts, PorterDuff.Mode.DST_IN)
         else { paint.shader = ts; paint.colorFilter = android.graphics.PorterDuffColorFilter(solid, PorterDuff.Mode.SRC_IN) }
         paint.alpha = a
         paint.xfermode = when {
@@ -428,6 +522,9 @@ class StrokeEngine(
             !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
+        // v8 step 6 — per-brush blend mode, paint strokes only (never erase,
+        // mask or alpha-lock: those paths already set an xfermode above).
+        paint.blendMode = if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) brush.blendMode.mode else null
         val ext = r * 1.45f + 2f
         val tx0 = floor((cx - ext) / TILE).toInt().coerceAtLeast(0)
         val tx1 = floor((cx + ext) / TILE).toInt().coerceAtMost(doc.cols - 1)
@@ -461,11 +558,13 @@ class StrokeEngine(
         val ty0 = floor((cy - ext) / TILE).toInt().coerceAtLeast(0)
         val ty1 = floor((cy + ext) / TILE).toInt().coerceAtMost(doc.rows - 1)
         if (tx0 > tx1 || ty0 > ty1) return
-        val gs = grainShader
+        // v8 step 6 — wet paint bypasses the grain shader and uses the mixed colour.
+        val solidHere = if (wetPaint) wetColor(cx, cy) else solid
+        val gs = if (wetPaint) null else grainShader
         paint.reset()
         paint.isAntiAlias = true
         paint.shader = if (gs != null) ComposeShader(gs, mask(cx, cy, r, 0xFF000000.toInt()), PorterDuff.Mode.DST_IN)
-        else mask(cx, cy, r, solid)
+        else mask(cx, cy, r, solidHere)
         paint.alpha = a
         paint.xfermode = when {
             mode == ToolKind.ERASE -> eraseMode
@@ -473,7 +572,12 @@ class StrokeEngine(
             !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
-        val ellipse = round < 0.98f
+        // v8 step 6 — per-brush blend mode, paint strokes only (never erase,
+        // mask or alpha-lock: those paths already set an xfermode above).
+        paint.blendMode = if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) brush.blendMode.mode else null
+        // v8 step 6 — the ellipse transform applies only to the Nib tip: a Round
+        // tip stays round even when tilt flattens its roundness value.
+        val ellipse = brush.shape == TipShape.NIB && round < 0.98f
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
             val idx = ty * doc.cols + tx
             val existing = tileAt(idx)

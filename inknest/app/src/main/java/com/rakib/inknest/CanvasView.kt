@@ -13,10 +13,12 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * The drawing surface. Handles pen input, finger gestures (pan / pinch-zoom / rotate,
@@ -99,6 +101,23 @@ class CanvasView(ctx: Context) : View(ctx) {
     var pointerToolIcon = true
     var floating: FloatingSelection? = null
         private set
+    /** v8 step 6 — selection feather in px for the next selection (from prefs). */
+    var selFeather = 0
+    /** v8 step 6 — warp mode: dragging a corner of the floating selection moves
+     *  that corner alone (perspective warp) instead of move/scale/rotate. */
+    var warpMode = false
+        private set
+    /** v8 step 6 — skew of the floating selection, -1..1 each way (Select panel). */
+    var skewX = 0f
+        private set
+    var skewY = 0f
+        private set
+    /** v8 step 6 — the matrix a skew is applied on top of; reset whenever a new
+     *  floating selection appears, it is committed/cancelled, or a warp drag
+     *  starts, so a skew always starts from the current placement. */
+    private var skewAnchor: Matrix? = null
+    private fun resetSkewAnchor() { skewAnchor = null }
+    private fun clearSkew() { skewAnchor = null; skewX = 0f; skewY = 0f }
     var liquifyMode = LiquifyMode.PUSH
     var liquifySize = 120f
     var liquifyStrength = 0.5f
@@ -138,6 +157,9 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var selEY = 0f
     private var xKind = 0
     private val xStart = Matrix()
+    /** v8 step 6 — the warp corners when a warp drag started, so scale/rotate
+     *  always work from the drag start instead of compounding each move. */
+    private val xWarpStart = FloatArray(8)
     private var xCx = 0f
     private var xCy = 0f
     private var xDocX = 0f
@@ -367,7 +389,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         inv.mapRect(vis)
         if (!vis.intersect(0f, 0f, dw, dh)) vis.setEmpty()
         if (!vis.isEmpty && !drawSuspended) Renderer.drawLayers(c, d, vis, currentScale() < 1.5f)
-        floating?.let { fs -> c.save(); c.concat(fs.m); c.drawBitmap(fs.bmp, 0f, 0f, floatPaint); c.restore() }
+        floating?.let { fs -> c.save(); c.concat(fs.effM()); c.drawBitmap(fs.bmp, 0f, 0f, floatPaint); c.restore() }
         drawGuides(c, d)
         drawSelectionTools(c, s0)
         // v8 step 4 — with the Text tool active, every text layer gets a dashed
@@ -466,7 +488,7 @@ class CanvasView(ctx: Context) : View(ctx) {
     private fun floatScreenCorners(): FloatArray? {
         val fs = floating ?: return null
         val pts = floatArrayOf(0f, 0f, fs.w, 0f, fs.w, fs.h, 0f, fs.h)
-        fs.m.mapPoints(pts)
+        fs.effM().mapPoints(pts)
         viewM.mapPoints(pts)
         return pts
     }
@@ -487,6 +509,20 @@ class CanvasView(ctx: Context) : View(ctx) {
         val path = android.graphics.Path()
         path.moveTo(p[0], p[1]); path.lineTo(p[2], p[3]); path.lineTo(p[4], p[5]); path.lineTo(p[6], p[7]); path.close()
         c.drawPath(path, selPaint)
+        if (warpMode) {
+            // Warp: the four corners are the handles, filled accent so they read
+            // as draggable; no rotate handle while warping.
+            val hr = context.dp(9).toFloat()
+            for (i in 0 until 4) {
+                handlePaint.style = Paint.Style.FILL; handlePaint.color = C.ACCENT; handlePaint.alpha = 255
+                handlePaint.setShadowLayer(4f, 0f, 1f, 0x40000000)
+                c.drawCircle(p[i * 2], p[i * 2 + 1], hr, handlePaint)
+                handlePaint.clearShadowLayer()
+                handlePaint.style = Paint.Style.STROKE; handlePaint.color = 0xFFFFFFFF.toInt()
+                c.drawCircle(p[i * 2], p[i * 2 + 1], hr, handlePaint)
+            }
+            return
+        }
         val rh = rotateHandle(p)
         handlePaint.style = Paint.Style.STROKE; handlePaint.color = C.ACCENT; handlePaint.alpha = 255; handlePaint.strokeWidth = context.dp(1.5f).toFloat()
         c.drawLine(rh[2], rh[3], rh[0], rh[1], handlePaint)
@@ -658,7 +694,7 @@ class CanvasView(ctx: Context) : View(ctx) {
                 // A system cancel mid-transform must revert it: moveXform() mutates the
                 // floating matrix in place, and Done would otherwise commit a transform
                 // the user never finished.
-                if (mode == M_XFORM) floating?.m?.set(xStart)
+                if (mode == M_XFORM) revertXform()
                 if (mode == M_LASSO) { lasso.reset(); lassoN = 0 }
                 // v8 step 4 — a system cancel mid-drag puts the text back where it was.
                 if (mode == M_TEXT_DRAG) {
@@ -695,9 +731,9 @@ class CanvasView(ctx: Context) : View(ctx) {
                 if (tool == Tool.SHAPE) { mode = M_SHAPE; invalidate(); return }
                 if (selectMode == SelectMode.MOVER) {
                     if (d != null) {
-                        val fs = try { SelectionOps.wholeLayer(d, d.active) } catch (t: Throwable) { null }
+                        val fs = try { SelectionOps.wholeLayer(d, d.active, selFeather) } catch (t: Throwable) { null }
                         if (fs == null) { listener?.onNothingSelected(); mode = M_IGNORE; return }
-                        floating = fs; listener?.onSelectionChanged(true)
+                        floating = fs; clearSkew(); listener?.onSelectionChanged(true)
                         if (!startTransform(e)) { xKind = 0; beginXform(e) }
                     }
                     return
@@ -765,7 +801,7 @@ class CanvasView(ctx: Context) : View(ctx) {
                 // lasso/shape cleanly and revert a half-applied transform to where it started.
                 when (mode) {
                     M_LASSO -> { lasso.reset(); lassoN = 0 }
-                    M_XFORM -> floating?.m?.set(xStart)
+                    M_XFORM -> revertXform()
                     // v8 step 4 — a second finger cancels a text drag: put the text back.
                     M_TEXT_DRAG -> {
                         textDragLayer?.let { l -> textDragStart?.let { s -> l.text = s; l.thumbDirty = true } }
@@ -889,24 +925,65 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ selection & shapes
 
+    /** v8 step 6 — warp on/off. Turning it on snapshots the selection's current
+     *  corners as independently draggable points; turning it off bakes the warp
+     *  back into the plain matrix so move/scale/rotate work on it as usual. */
+    fun setWarpMode(on: Boolean) {
+        val fs = floating
+        if (on == warpMode) return
+        if (on) {
+            if (fs == null) return
+            val pts = floatArrayOf(0f, 0f, fs.w, 0f, fs.w, fs.h, 0f, fs.h)
+            fs.effM().mapPoints(pts)
+            fs.warpPts = pts
+            warpMode = true
+        } else {
+            if (fs?.warpPts != null) { fs.m.set(fs.effM()); fs.warpPts = null }
+            warpMode = false
+        }
+        resetSkewAnchor()
+        invalidate()
+    }
+
+    /** v8 step 6 — skew the floating selection about its centre, from the Select
+     *  panel sliders. A warp is baked first: skew works on the matrix. */
+    fun setSelectionSkew(sx: Float, sy: Float) {
+        val fs = floating ?: return
+        if (fs.warpPts != null) setWarpMode(false)
+        if (skewAnchor == null) skewAnchor = Matrix(fs.m)
+        skewX = sx; skewY = sy
+        fs.m.set(skewAnchor!!)
+        val c = floatArrayOf(fs.w / 2, fs.h / 2); skewAnchor!!.mapPoints(c)
+        fs.m.postSkew(sx, sy, c[0], c[1])
+        invalidate()
+    }
+
+    /** Puts a half-applied transform back where it started (second finger, or a
+     *  system cancel mid-drag): the matrix, or the warp corners when warping. */
+    private fun revertXform() {
+        val fs = floating ?: return
+        if (fs.warpPts != null) xWarpStart.copyInto(fs.warpPts!!) else fs.m.set(xStart)
+    }
+
     private fun finishSelection(e: MotionEvent) {
         val d = doc ?: return
         val layer = d.active
         val moved = hypot(e.x - downX, e.y - downY) > context.dp(10)
         val fs = try {
             when {
-                selectMode == SelectMode.TAP || !moved -> { val p = toDoc(e.x, e.y); SelectionOps.fromTap(d, layer, p[0].toInt(), p[1].toInt()) }
+                selectMode == SelectMode.TAP || !moved -> { val p = toDoc(e.x, e.y); SelectionOps.fromTap(d, layer, p[0].toInt(), p[1].toInt(), selFeather) }
                 selectMode == SelectMode.RECT -> {
                     val path = android.graphics.Path()
                     path.addRect(min(selSX, selEX), min(selSY, selEY), max(selSX, selEX), max(selSY, selEY), android.graphics.Path.Direction.CW)
-                    SelectionOps.fromPath(d, layer, path)
+                    SelectionOps.fromPath(d, layer, path, selFeather)
                 }
-                else -> { if (lassoN < 3) null else { lasso.close(); SelectionOps.fromPath(d, layer, lasso) } }
+                else -> { if (lassoN < 3) null else { lasso.close(); SelectionOps.fromPath(d, layer, lasso, selFeather) } }
             }
         } catch (t: Throwable) { listener?.onError("Selecting", t); null }
         lasso.reset()
         if (fs == null) { listener?.onNothingSelected(); return }
         floating = fs
+        clearSkew()
         listener?.onSelectionChanged(true)
     }
 
@@ -953,8 +1030,18 @@ class CanvasView(ctx: Context) : View(ctx) {
     /** Starts moving / scaling / rotating the floating selection if the touch hits it. */
     private fun startTransform(e: MotionEvent): Boolean {
         val p = floatScreenCorners() ?: return false
-        val rh = rotateHandle(p)
         val tol = context.dp(26)
+        if (warpMode) {
+            // Warp: a corner drag moves that corner alone (xKind 10..13); a drag
+            // inside still moves the whole selection; no rotate/scale handles.
+            for (i in 0 until 4) {
+                if (hypot(e.x - p[i * 2], e.y - p[i * 2 + 1]) < tol) { xKind = 10 + i; beginXform(e); return true }
+            }
+            if (!insideFloating(e.x, e.y)) return false
+            xKind = 0; beginXform(e)
+            return true
+        }
+        val rh = rotateHandle(p)
         xKind = when {
             hypot(e.x - rh[0], e.y - rh[1]) < tol -> 2
             hypot(e.x - p[4], e.y - p[5]) < tol -> 1
@@ -969,7 +1056,11 @@ class CanvasView(ctx: Context) : View(ctx) {
         val fs = floating ?: return
         mode = M_XFORM
         xStart.set(fs.m)
-        val c = floatArrayOf(fs.w / 2, fs.h / 2); fs.m.mapPoints(c)
+        fs.warpPts?.copyInto(xWarpStart)
+        // v8 step 6 — a warp drag starts from the current placement: any skew
+        // anchor from before is stale.
+        if (warpMode && xKind >= 10) resetSkewAnchor()
+        val c = floatArrayOf(fs.w / 2, fs.h / 2); fs.effM().mapPoints(c)
         xCx = c[0]; xCy = c[1]
         val p = toDoc(e.x, e.y)
         xDocX = p[0]; xDocY = p[1]
@@ -979,7 +1070,7 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     private fun insideFloating(x: Float, y: Float): Boolean {
         val fs = floating ?: return false
-        val m = Matrix(fs.m); m.postConcat(viewM)
+        val m = Matrix(fs.effM()); m.postConcat(viewM)
         val inv2 = Matrix()
         if (!m.invert(inv2)) return false
         val q = floatArrayOf(x, y); inv2.mapPoints(q)
@@ -991,6 +1082,40 @@ class CanvasView(ctx: Context) : View(ctx) {
         val fs = floating ?: return
         val p = toDoc(e.x, e.y)
         val px = p[0]; val py = p[1]
+        val w = fs.warpPts
+        if (w != null) {
+            // Warp: the matrix is derived from the corners, so move the corners.
+            when (xKind) {
+                in 10..13 -> { val i = xKind - 10; w[i * 2] = px; w[i * 2 + 1] = py }
+                0 -> { // move: shift every corner by the pointer's move since last event
+                    val dx = px - xDocX; val dy = py - xDocY
+                    for (i in 0 until 4) { w[i * 2] += dx; w[i * 2 + 1] += dy }
+                    xDocX = px; xDocY = py
+                }
+                1 -> { // scale about the centre, from the drag-start corners
+                    val s = (hypot(px - xCx, py - xCy) / xDist).coerceIn(0.05f, 20f)
+                    for (i in 0 until 4) {
+                        w[i * 2] = xCx + (xWarpStart[i * 2] - xCx) * s
+                        w[i * 2 + 1] = xCy + (xWarpStart[i * 2 + 1] - xCy) * s
+                    }
+                }
+                2 -> { // rotate about the centre, from the drag-start corners
+                    var deg = Math.toDegrees((atan2(py - xCy, px - xCx) - xAngle).toDouble()).toFloat()
+                    val total = rotationOfMatrix(xStart) + deg
+                    val snap = (total / 45f).roundToInt() * 45f
+                    if (abs(total - snap) < 4f) deg += snap - total
+                    val rad = Math.toRadians(deg.toDouble())
+                    val cr = cos(rad).toFloat(); val sr = sin(rad).toFloat()
+                    for (i in 0 until 4) {
+                        val dx = xWarpStart[i * 2] - xCx; val dy = xWarpStart[i * 2 + 1] - xCy
+                        w[i * 2] = xCx + dx * cr - dy * sr
+                        w[i * 2 + 1] = xCy + dx * sr + dy * cr
+                    }
+                }
+            }
+            invalidate()
+            return
+        }
         fs.m.set(xStart)
         when (xKind) {
             0 -> fs.m.postTranslate(px - xDocX, py - xDocY)
@@ -1015,6 +1140,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         val fs = floating ?: return
         val d = doc ?: return
         floating = null
+        warpMode = false
+        clearSkew()
         // Dragging a selection fully off-canvas and pressing Done used to delete those
         // pixels: the cut had already happened, but stamp() painted nothing. Treat it as
         // a cancel instead and put the pixels back.
@@ -1031,6 +1158,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         val fs = floating ?: return
         val d = doc ?: return
         floating = null
+        warpMode = false
+        clearSkew()
         fs.edit.swap(d)
         fs.bmp.recycle()
         listener?.onSelectionChanged(false)
@@ -1041,6 +1170,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         val fs = floating ?: return
         val d = doc ?: return
         floating = null
+        warpMode = false
+        clearSkew()
         if (!fs.edit.isEmpty) d.undo.push(fs.edit)
         fs.bmp.recycle()
         listener?.onSelectionChanged(false)
@@ -1054,18 +1185,23 @@ class CanvasView(ctx: Context) : View(ctx) {
         val d = doc ?: return
         SelectionOps.stamp(d, fs, fs.layer, fs.edit)
         val off = context.dp(24) / max(0.01f, currentScale())
-        fs.m.postTranslate(off, off)
+        // Warp: the corners hold the placement, so shift them instead of the matrix.
+        fs.warpPts?.let { w -> for (i in 0 until 4) { w[i * 2] += off; w[i * 2 + 1] += off } }
+            ?: fs.m.postTranslate(off, off)
         invalidate()
     }
 
     fun flipSelection(horizontal: Boolean) {
         val fs = floating ?: return
+        // A warp is baked into the matrix first: flip/rotate work on the matrix.
+        if (fs.warpPts != null) setWarpMode(false)
         if (horizontal) fs.m.preScale(-1f, 1f, fs.w / 2, fs.h / 2) else fs.m.preScale(1f, -1f, fs.w / 2, fs.h / 2)
         invalidate()
     }
 
     fun rotateSelection90() {
         val fs = floating ?: return
+        if (fs.warpPts != null) setWarpMode(false)
         fs.m.preRotate(90f, fs.w / 2, fs.h / 2)
         invalidate()
     }
@@ -1082,6 +1218,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         d.adoptGroup(at)
         d.activeIndex = at
         floating = null
+        warpMode = false
+        clearSkew()
         d.undo.push(GroupEdit(listOf(fs.edit, stack)))
         fs.bmp.recycle()
         listener?.onSelectionChanged(false)

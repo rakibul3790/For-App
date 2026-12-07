@@ -1,6 +1,7 @@
 package com.rakib.inknest
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -23,16 +24,38 @@ class FloatingSelection(val layer: Layer, val bmp: Bitmap, val edit: TileEdit, l
     val m = Matrix().apply { setTranslate(left.toFloat(), top.toFloat()) }
     val w: Float get() = bmp.width.toFloat()
     val h: Float get() = bmp.height.toFloat()
+    /** v8 step 6 — warp: the four corners in doc coordinates, dragged
+     *  independently in warp mode. Null when no warp is active. */
+    var warpPts: FloatArray? = null
+    private val warpM = Matrix()
+    /** The transform to draw/stamp with: a true perspective warp (setPolyToPoly)
+     *  when warp corners are set, else the plain move/scale/rotate matrix [m]. */
+    fun effM(): Matrix {
+        val pts = warpPts ?: return m
+        val src = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h)
+        return if (warpM.setPolyToPoly(src, 0, pts, 0, 4)) warpM else m
+    }
 }
 
 object SelectionOps {
     private val dstIn = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     private val dstOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
 
-    /** Lifts the pixels covered by [mask] (ARGB, alpha = selection) placed at (left, top). */
-    private fun extract(doc: Document, layer: Layer, mask: Bitmap, left: Int, top: Int): FloatingSelection? {
+    /** Lifts the pixels covered by [mask] (ARGB, alpha = selection) placed at (left, top).
+     *  [feather] (v8 step 6) blurs the mask first, so the lifted edge is soft; the
+     *  same blurred mask cuts the layer, so the lifted pixels match the hole.
+     *  Only layer.tiles are read/cut: text layers are vector (never lifted) and
+     *  layer masks are untouched, so a mask stays aligned to the layer grid. */
+    private fun extract(doc: Document, layer: Layer, mask: Bitmap, left: Int, top: Int, feather: Int = 0): FloatingSelection? {
         val w = mask.width; val h = mask.height
         if (w <= 0 || h <= 0) return null
+        val useMask = if (feather > 0) {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
+                Canvas(b).drawBitmap(mask, 0f, 0f, Paint().apply {
+                    maskFilter = BlurMaskFilter(feather.toFloat(), BlurMaskFilter.Blur.NORMAL)
+                })
+            }
+        } else mask
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val tx0 = max(0, Math.floorDiv(left, TILE)); val tx1 = min(doc.cols - 1, Math.floorDiv(left + w - 1, TILE))
@@ -43,9 +66,9 @@ object SelectionOps {
             c.drawBitmap(t.bitmap, (tx * TILE - left).toFloat(), (ty * TILE - top).toFloat(), null)
             any = true
         }
-        if (!any) { bmp.recycle(); return null }
-        c.drawBitmap(mask, 0f, 0f, Paint().apply { xfermode = dstIn })
-        if (isEmpty(bmp)) { bmp.recycle(); return null }
+        if (!any) { bmp.recycle(); if (useMask !== mask) useMask.recycle(); return null }
+        c.drawBitmap(useMask, 0f, 0f, Paint().apply { xfermode = dstIn })
+        if (isEmpty(bmp)) { bmp.recycle(); if (useMask !== mask) useMask.recycle(); return null }
         val edit = TileEdit(layer)
         val cut = Paint().apply { xfermode = dstOut }
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
@@ -54,11 +77,12 @@ object SelectionOps {
             edit.record(idx)
             val tc = t.canvas
             tc.save(); tc.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
-            tc.drawBitmap(mask, left.toFloat(), top.toFloat(), cut)
+            tc.drawBitmap(useMask, left.toFloat(), top.toFloat(), cut)
             tc.restore()
             layer.dirty.add(idx)
         }
         layer.thumbDirty = true
+        if (useMask !== mask) useMask.recycle()
         return FloatingSelection(layer, bmp, edit, left, top)
     }
 
@@ -74,7 +98,7 @@ object SelectionOps {
         return true
     }
 
-    fun fromPath(doc: Document, layer: Layer, path: Path): FloatingSelection? {
+    fun fromPath(doc: Document, layer: Layer, path: Path, feather: Int = 0): FloatingSelection? {
         val r = RectF(); path.computeBounds(r, true)
         if (!r.intersect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())) return null
         val left = floor(r.left).toInt() - 1; val top = floor(r.top).toInt() - 1
@@ -84,13 +108,13 @@ object SelectionOps {
         val c = Canvas(mask)
         c.translate(-left.toFloat(), -top.toFloat())
         c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); style = Paint.Style.FILL })
-        val fs = extract(doc, layer, mask, left, top)
+        val fs = extract(doc, layer, mask, left, top, feather)
         mask.recycle()
         return fs
     }
 
     /** Taps on a drawn thing and selects all of it: every touching non-transparent pixel of the layer. */
-    fun fromTap(doc: Document, layer: Layer, x: Int, y: Int): FloatingSelection? {
+    fun fromTap(doc: Document, layer: Layer, x: Int, y: Int, feather: Int = 0): FloatingSelection? {
         val w = doc.width; val h = doc.height
         if (x !in 0 until w || y !in 0 until h) return null
         val alpha = ByteArray(w * h)
@@ -149,13 +173,13 @@ object SelectionOps {
             if (on) px[yy * bw + xx] = 0xFF000000.toInt()
         }
         val mask = Bitmap.createBitmap(px, bw, bh, Bitmap.Config.ARGB_8888)
-        val fs = extract(doc, layer, mask, left, top)
+        val fs = extract(doc, layer, mask, left, top, feather)
         mask.recycle()
         return fs
     }
 
     /** Mover: lifts everything on the layer. */
-    fun wholeLayer(doc: Document, layer: Layer): FloatingSelection? {
+    fun wholeLayer(doc: Document, layer: Layer, feather: Int = 0): FloatingSelection? {
         var minTx = Int.MAX_VALUE; var minTy = Int.MAX_VALUE; var maxTx = -1; var maxTy = -1
         for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) if (layer.tiles[ty * doc.cols + tx] != null) {
             minTx = min(minTx, tx); maxTx = max(maxTx, tx); minTy = min(minTy, ty); maxTy = max(maxTy, ty)
@@ -166,7 +190,7 @@ object SelectionOps {
         val h = min(doc.height, (maxTy + 1) * TILE) - top
         val mask = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         mask.eraseColor(0xFF000000.toInt())
-        val fs = extract(doc, layer, mask, left, top)
+        val fs = extract(doc, layer, mask, left, top, feather)
         mask.recycle()
         return fs
     }
@@ -175,7 +199,7 @@ object SelectionOps {
      *  Returns false when the selection lies fully off-canvas and nothing was painted. */
     fun stamp(doc: Document, fs: FloatingSelection, target: Layer, edit: TileEdit?): Boolean {
         val r = RectF(0f, 0f, fs.w, fs.h)
-        fs.m.mapRect(r)
+        fs.effM().mapRect(r)
         if (!r.intersect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())) return false
         val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         val tx0 = floor(r.left / TILE).toInt().coerceAtLeast(0); val tx1 = floor(r.right / TILE).toInt().coerceAtMost(doc.cols - 1)
@@ -187,7 +211,7 @@ object SelectionOps {
             val c = t.canvas
             c.save()
             c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
-            c.concat(fs.m)
+            c.concat(fs.effM())
             c.drawBitmap(fs.bmp, 0f, 0f, p)
             c.restore()
             target.dirty.add(idx)

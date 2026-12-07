@@ -147,6 +147,10 @@ class Prefs(ctx: Context) {
     var selectMode: String
         get() = str("select_mode", "LASSO")
         set(v) = put("select_mode", v)
+    /** v8 step 6 — selection feather: soft-edge radius in px, applied to the next selection. */
+    var selFeather: Int
+        get() = ii("sel_feather", 0, 0, 64)
+        set(v) { sp.edit().putInt("sel_feather", v).apply() }
     var shapeType: String
         get() = str("shape_type", "RECT")
         set(v) = put("shape_type", v)

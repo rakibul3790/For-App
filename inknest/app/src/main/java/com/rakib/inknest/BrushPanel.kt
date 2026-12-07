@@ -187,9 +187,28 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         }
 
         body.addView(a.sectionTitle(a.getString(R.string.stroke_shape)))
+        // v8 step 6 — tip shape: Round stays round; Nib is a flat ellipse with
+        // an angle and a roundness (only the Nib tip shows those two sliders).
+        body.addView(a.label(a.getString(R.string.tip_shape), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
+        val shapeRow = a.hbox()
+        shapeRow.addView(a.chip(a.getString(R.string.tip_round), b.shape == TipShape.ROUND) { b.shape = TipShape.ROUND; save(); rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+        shapeRow.addView(a.chip(a.getString(R.string.tip_nib), b.shape == TipShape.NIB) { b.shape = TipShape.NIB; save(); rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+        body.addView(shapeRow)
+        if (b.shape == TipShape.NIB) {
+            body.addView(a.sliderRow(a.getString(R.string.tip_angle), 360, b.angle.roundToInt(), { "$it°" }, onStop = { save() }) { b.angle = it.toFloat() })
+            body.addView(a.sliderRow(a.getString(R.string.tip_roundness), 100, (b.roundness * 100).roundToInt(), ::pct, onStop = { save() }) { b.roundness = it / 100f })
+        }
         body.addView(a.sliderRow(a.getString(R.string.taper_start), 100, (b.taper * 100).roundToInt(), ::pct, onStop = { save() }) { b.taper = it / 100f })
         body.addView(a.sliderRow(a.getString(R.string.taper_end), 100, (b.taperEnd * 100).roundToInt(), ::pct, onStop = { save() }) { b.taperEnd = it / 100f })
         body.addView(a.label(a.getString(R.string.taper_hint), 11f, C.TEXT2))
+        // v8 step 6 — stabilizer mode: Off stamps the raw point, Smooth is the
+        // old exponential lerp, Rope only moves once the pointer is a rope-length away.
+        body.addView(a.label(a.getString(R.string.stab_mode), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
+        val stabRow = a.hbox()
+        listOf(R.string.stab_off to 0, R.string.stab_smooth to 1, R.string.stab_rope to 2).forEach { (res, mode) ->
+            stabRow.addView(a.chip(a.getString(res), b.stabMode == mode) { b.stabMode = mode; save(); rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+        }
+        body.addView(stabRow)
         body.addView(a.sliderRow(a.getString(R.string.stabilizer), 100, (b.stabilizer * 100).roundToInt(), ::pct, onStop = { save() }) { b.stabilizer = it / 100f })
         body.addView(a.sliderRow(a.getString(R.string.hardness), 100, (b.hardness * 100).roundToInt(), ::pct, onStop = { save() }) { b.hardness = it / 100f })
         if (kind != ToolKind.SMUDGE) {
@@ -206,6 +225,28 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
             body.addView(rr)
         }
         body.addView(a.sliderRow(a.getString(R.string.scatter), 100, (b.scatter * 100).roundToInt(), ::pct, onStop = { save() }) { b.scatter = it / 100f })
+
+        // v8 step 6 — dynamics (paint tool only: blend, velocity, wet paint and
+        // dual tip only affect normal paint strokes, never erase/smudge/mask).
+        if (kind == ToolKind.PAINT) {
+            body.addView(a.sectionTitle(a.getString(R.string.dynamics)))
+            body.addView(a.label(a.getString(R.string.blend_mode), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
+            val blendRow = a.hbox()
+            for (m in LayerBlend.values()) {
+                blendRow.addView(a.chip(m.label, b.blendMode == m) { b.blendMode = m; save(); rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+            }
+            val blendScroll = android.widget.HorizontalScrollView(a)
+            blendScroll.isHorizontalScrollBarEnabled = false
+            blendScroll.addView(blendRow)
+            body.addView(blendScroll, llp(MATCH, WRAP))
+            body.addView(a.switchRow(a.getString(R.string.vel_size), b.velSize) { b.velSize = it; save(); rebuild() })
+            if (b.velSize) body.addView(a.sliderRow(a.getString(R.string.vel_size_amt), 100, (b.velSizeAmt * 100).roundToInt(), ::pct, onStop = { save() }) { b.velSizeAmt = it / 100f })
+            body.addView(a.switchRow(a.getString(R.string.vel_opacity), b.velOpacity) { b.velOpacity = it; save(); rebuild() })
+            if (b.velOpacity) body.addView(a.sliderRow(a.getString(R.string.vel_opacity_amt), 100, (b.velOpacityAmt * 100).roundToInt(), ::pct, onStop = { save() }) { b.velOpacityAmt = it / 100f })
+            body.addView(a.sliderRow(a.getString(R.string.wet_paint), 100, (b.wetMix * 100).roundToInt(), ::pct, onStop = { save() }) { b.wetMix = it / 100f })
+            body.addView(a.switchRow(a.getString(R.string.dual_brush), b.dual) { b.dual = it; save(); rebuild() })
+            if (b.dual) body.addView(a.sliderRow(a.getString(R.string.dual_scale), 200, (b.dualScale * 100).roundToInt(), ::pct, onStop = { save() }) { b.dualScale = it / 100f })
+        }
 
         body.addView(a.sectionTitle(a.getString(R.string.pen_settings)))
         body.addView(a.switchRow(a.getString(R.string.pressure_size), b.pressureSize) { b.pressureSize = it; save() })

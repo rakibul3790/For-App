@@ -76,6 +76,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var refBtn: IconButton
     private lateinit var customBar: LinearLayout
     private lateinit var selBar: View
+    /** v8 step 6 — the Warp toggle in the selection bar (IconButton.isOn state). */
+    private var warpBtn: IconButton? = null
     private var topTab: IconButton? = null
     private var timelapse: Timelapse? = null
     private var busyText: TextView? = null
@@ -619,6 +621,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.liquifySize = prefs.liquifySize
         canvas.liquifyStrength = prefs.liquifyStrength
         canvas.selectMode = try { SelectMode.valueOf(prefs.selectMode) } catch (e: Exception) { SelectMode.LASSO }
+        canvas.selFeather = prefs.selFeather
         canvas.shapeType = try { ShapeType.valueOf(prefs.shapeType) } catch (e: Exception) { ShapeType.RECT }
         canvas.shapeFill = prefs.shapeFill
         canvas.shapeOutline = prefs.shapeOutline
@@ -1033,6 +1036,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         b(Icon.FLIP, R.string.sel_flip_h) { canvas.flipSelection(true) }
         b(Icon.FLIP_V, R.string.sel_flip_v) { canvas.flipSelection(false) }
         b(Icon.ROTATE, R.string.sel_rotate) { canvas.rotateSelection90() }
+        // v8 step 6 — Warp: drag any corner of the selection independently.
+        warpBtn = topIcon(Icon.SHAPE, R.string.sel_warp) { toggleWarp() }
+        bar.addView(warpBtn, llp(dp(42), dp(42)))
         b(Icon.NEW_LAYER, R.string.sel_new_layer) {
             val d = doc
             if (d != null && d.layers.size >= d.maxLayers()) toast(getString(R.string.layer_limit, d.maxLayers()))
@@ -1048,6 +1054,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         sc.isHorizontalScrollBarEnabled = false
         sc.addView(bar)
         return sc
+    }
+
+    /** v8 step 6 — Warp toggle in the selection bar, kept in sync with the canvas. */
+    private fun toggleWarp() {
+        canvas.setWarpMode(!canvas.warpMode)
+        syncWarpButton()
+    }
+
+    private fun syncWarpButton() {
+        warpBtn?.isOn = canvas.warpMode
     }
 
     private fun toolTapped(t: CanvasView.Tool) {
@@ -1518,6 +1534,19 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             SelectMode.TAP -> R.string.sel_tap_hint; SelectMode.MOVER -> R.string.sel_mover_hint
         }
         c.addView(label(getString(hint), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
+        // v8 step 6 — feather: soft edge for the next selection (0 = hard edge).
+        c.addView(sliderRow(getString(R.string.sel_feather), 64, prefs.selFeather, { "${it}px" }) { prefs.selFeather = it; canvas.selFeather = it })
+        if (canvas.floating != null) {
+            // Warp + skew act on the floating selection.
+            c.addView(switchRow(getString(R.string.sel_warp), canvas.warpMode) { canvas.setWarpMode(it); syncWarpButton() })
+            var sx = canvas.skewX; var sy = canvas.skewY
+            c.addView(sliderRow(getString(R.string.sel_skew_h), 200, ((sx + 1f) * 100).roundToInt(), { String.format("%.2f", (it - 100) / 100f) }) { p ->
+                sx = (p - 100) / 100f; canvas.setSelectionSkew(sx, sy)
+            })
+            c.addView(sliderRow(getString(R.string.sel_skew_v), 200, ((sy + 1f) * 100).roundToInt(), { String.format("%.2f", (it - 100) / 100f) }) { p ->
+                sy = (p - 100) / 100f; canvas.setSelectionSkew(sx, sy)
+            })
+        }
         c.addView(label(getString(R.string.sel_actions_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
         return card(R.string.tool_select, c)
     }
@@ -2456,6 +2485,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onSelectionChanged(active: Boolean) {
         selBar.visibility = if (active) View.VISIBLE else View.GONE
+        syncWarpButton()
         if (active) { closePanel(); flash(getString(R.string.sel_move_hint)) }
         layersPanel?.refreshThumbs()
     }
