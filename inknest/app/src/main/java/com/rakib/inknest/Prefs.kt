@@ -185,6 +185,20 @@ class Prefs(ctx: Context) {
     var gapClose: Int
         get() = ii("gap_close", 1, 0, 3)
         set(v) { sp.edit().putInt("gap_close", v).apply() }
+    /** v8 step 4 — text tool defaults: font family ("sans" / "serif" / "mono"),
+     *  size in doc px, bold / italic. */
+    var textFont: String
+        get() = TextData.of(str("text_font", TextData.FONT_SANS))
+        set(v) = put("text_font", TextData.of(v))
+    var textSize: Float
+        get() = fl("text_size", 64f, 8f, 400f)
+        set(v) { sp.edit().putFloat("text_size", v).apply() }
+    var textBold: Boolean
+        get() = sp.getBoolean("text_bold", false)
+        set(v) = putB("text_bold", v)
+    var textItalic: Boolean
+        get() = sp.getBoolean("text_italic", false)
+        set(v) = putB("text_italic", v)
 
     fun toolBrush(k: ToolKind): String = str("tool_${k.name}", BrushLibrary.defaultFor(k))
     fun setToolBrush(k: ToolKind, id: String) = put("tool_${k.name}", id)

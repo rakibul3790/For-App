@@ -115,6 +115,12 @@ object ProjectStore {
             put("visible", l.visible); put("locked", l.locked); put("alphaLock", l.alphaLock)
             put("clipping", l.clipping); put("reference", l.reference)
             if (l.group.isNotEmpty()) put("group", l.group)
+            // v8 step 4 — text layer data: optional, old files simply lack it.
+            l.text?.let { t -> put("text", JSONObject().apply {
+                put("text", t.text); put("font", t.font); put("size", t.size.toDouble()); put("color", t.color)
+                put("bold", t.bold); put("italic", t.italic)
+                put("x", t.x.toDouble()); put("y", t.y.toDouble()); put("rotation", t.rotation.toDouble())
+            }) }
         })
         j.put("layers", arr)
         val used = doc.layers.map { it.group }.toHashSet()
@@ -248,6 +254,16 @@ object ProjectStore {
             l.clipping = o.optBoolean("clipping", false)
             l.reference = o.optBoolean("reference", false)
             l.group = o.optString("group", "")
+            // v8 step 4 — text layer data: absent in old files (plain raster layer).
+            o.optJSONObject("text")?.let { tj ->
+                l.text = TextData(
+                    tj.optString("text", ""), TextData.of(tj.optString("font", TextData.FONT_SANS)),
+                    tj.optDouble("size", 64.0).toFloat().coerceIn(4f, 2000f), tj.optInt("color", Color.BLACK),
+                    tj.optBoolean("bold", false), tj.optBoolean("italic", false),
+                    tj.optDouble("x", 0.0).toFloat(), tj.optDouble("y", 0.0).toFloat(),
+                    tj.optDouble("rotation", 0.0).toFloat()
+                )
+            }
             File(dir, "layers/${l.uid}").listFiles()?.forEach { f ->
                 if (!f.name.endsWith(".png")) return@forEach
                 val idx = f.name.removeSuffix(".png").toIntOrNull() ?: return@forEach

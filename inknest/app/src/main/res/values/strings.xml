@@ -487,4 +487,25 @@
     <string name="zoom_out">Zoom out</string>
     <string name="rotation_angle">Rotation</string>
     <string name="double_tap_hint">Tip: Double-tap a tool to open its settings</string>
+
+    <!-- v8 step 4: text tool -->
+    <string name="tool_text">Text</string>
+    <string name="text_hint">Tap the canvas to place text. Tap existing text to edit it. Drag text to move it.</string>
+    <string name="text_hint_short">Tap the canvas to add text</string>
+    <string name="text_font">Font</string>
+    <string name="text_font_sans">Sans</string>
+    <string name="text_font_serif">Serif</string>
+    <string name="text_font_mono">Mono</string>
+    <string name="text_bold">Bold</string>
+    <string name="text_italic">Italic</string>
+    <string name="text_size">Text size</string>
+    <string name="text_colour">Colour</string>
+    <string name="text_change_colour">Change colour</string>
+    <string name="text_colour_hint">New text uses this colour. Colour of existing text is changed in its edit dialog.</string>
+    <string name="text_new">Add text</string>
+    <string name="text_edit">Edit text</string>
+    <string name="text_hint_input">Type here…</string>
+    <string name="text_added">Text added</string>
+    <string name="text_layer">Text</string>
+    <string name="text_layer_name">Text: %1$s</string>
 </resources>

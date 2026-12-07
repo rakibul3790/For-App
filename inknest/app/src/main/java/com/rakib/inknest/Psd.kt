@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.OutputStream
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** Writes a layered Photoshop file (8-bit RGB, RLE). Opens in Photoshop, Procreate, Krita, Photopea, ibisPaint. */
 object PsdWriter {
@@ -63,6 +65,35 @@ object PsdWriter {
     )
 
     private fun layerPixels(doc: Document, l: Layer): LayerData {
+        // v8 step 4 — a text layer has no tiles: render its text to a bitmap
+        // instead of exporting an empty layer.
+        val t = l.text
+        if (t != null && t.text.isNotEmpty()) {
+            val b = TextRender.bounds(t)
+            val left = floor(b.left).toInt(); val top = floor(b.top).toInt()
+            val right = ceil(b.right).toInt(); val bottom = ceil(b.bottom).toInt()
+            val w = (right - left).coerceAtLeast(1); val h = (bottom - top).coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            c.translate(-left.toFloat(), -top.toFloat())
+            TextRender.draw(c, t)
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            bmp.recycle()
+            for (i in px.indices) {
+                // Android bitmaps are premultiplied; PSD wants straight colour
+                val v = px[i]
+                val a = v ushr 24
+                px[i] = if (a == 0) 0 else if (a == 255) v else {
+                    val rr = minOf(255, ((v shr 16) and 255) * 255 / a)
+                    val gg = minOf(255, ((v shr 8) and 255) * 255 / a)
+                    val bb = minOf(255, (v and 255) * 255 / a)
+                    (a shl 24) or (rr shl 16) or (gg shl 8) or bb
+                }
+            }
+            val ch = listOf(24, 16, 8, 0).map { encodeChannel(px, w, h, it) }
+            return LayerData(l, top, left, bottom, right, ch)
+        }
         var minC = Int.MAX_VALUE; var minR = Int.MAX_VALUE; var maxC = -1; var maxR = -1
         for (r in 0 until doc.rows) for (c in 0 until doc.cols) if (l.tiles[r * doc.cols + c] != null) {
             minC = minOf(minC, c); maxC = maxOf(maxC, c); minR = minOf(minR, r); maxR = maxOf(maxR, r)

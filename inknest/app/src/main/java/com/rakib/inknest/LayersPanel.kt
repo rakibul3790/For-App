@@ -82,6 +82,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             val texts = a.vbox()
             texts.addView(a.label(l.name, 14f, if (active) C.ACCENT else C.TEXT, active).apply { maxLines = 1 })
             val sub = StringBuilder("${l.blend.label} (${(l.opacity * 100).roundToInt()}%)")
+            // v8 step 4 — text layers are marked, so they stand out from raster layers.
+            if (l.text != null) sub.append(" · ").append(a.getString(R.string.text_layer))
             if (doc.isLineArt(l)) sub.append(" · ").append(a.getString(R.string.line_art))
             if (l.alphaLock) sub.append(" · ").append(a.getString(R.string.alpha_lock_short))
             if (l.reference) sub.append(" · ").append(a.getString(R.string.reference_short))
@@ -341,6 +343,15 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val l = doc.active
         // v8 step 3 — the Line Art layer cannot be cleared while Colouring Mode is on.
         if (doc.colouringMode && doc.isLineArt(l)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
+        // v8 step 4 — clearing a text layer removes its text (undoable), not its pixels.
+        if (l.text != null) {
+            val old = l.text?.copy() ?: return
+            l.text = null
+            l.thumbDirty = true
+            doc.undo.push(TextEdit(l, old))
+            changed()
+            return
+        }
         val e = TileEdit(l)
         for (i in l.tiles.indices) {
             val t = l.tiles[i] ?: continue
@@ -368,6 +379,9 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         p.alpha = (top.opacity * 255).roundToInt().coerceIn(0, 255)
         if (top.clipping) p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
         else if (top.blend != LayerBlend.NORMAL) p.blendMode = top.blend.mode
+        // v8 step 4 — a text layer merged down paints its text into the layer
+        // below first, so the merge does not silently lose the words.
+        top.text?.let { TextRender.paintIntoTiles(doc, base, it, edit, top.opacity) }
         if (top.visible) {
             for (k in top.tiles.indices) {
                 val t = top.tiles[k] ?: continue

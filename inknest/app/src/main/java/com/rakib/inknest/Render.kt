@@ -11,6 +11,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -130,6 +131,9 @@ object Renderer {
             val t = layer.tiles[ty * doc.cols + tx] ?: continue
             c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
         }
+        // v8 step 4 — editable text is drawn from its stored data every frame,
+        // never baked into tiles, so it stays re-editable.
+        layer.text?.let { TextRender.draw(c, it, alpha, mode) }
     }
 
     fun renderComposite(doc: Document, withPaper: Boolean, scale: Float = 1f): Bitmap {
@@ -177,6 +181,8 @@ object Renderer {
             val t = layer.tiles[ty * doc.cols + tx] ?: continue
             c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
         }
+        // v8 step 4 — text layers show their text in the thumbnail too.
+        layer.text?.let { TextRender.draw(c, it) }
         return b
     }
 
@@ -195,6 +201,97 @@ object Renderer {
 }
 
 class FillMask(val bits: BooleanArray, val minX: Int, val minY: Int, val maxX: Int, val maxY: Int)
+
+/** v8 step 4 — editable text layers: paint, draw, bounds and hit-test helpers,
+ *  shared by the canvas renderer, the layer thumbnails and the PSD export.
+ *  Text is drawn from its stored data every time, never baked into tiles. */
+object TextRender {
+    fun paint(t: TextData): Paint {
+        val base = when (t.font) {
+            TextData.FONT_SERIF -> Typeface.SERIF
+            TextData.FONT_MONO -> Typeface.MONOSPACE
+            else -> Typeface.SANS_SERIF
+        }
+        val style = when {
+            t.bold && t.italic -> Typeface.BOLD_ITALIC
+            t.bold -> Typeface.BOLD
+            t.italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
+        return Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(base, style)
+            textSize = t.size
+            color = t.color
+        }
+    }
+
+    /** Draws the (possibly multi-line) text with [t]'s top-left corner at (t.x, t.y). */
+    fun draw(c: Canvas, t: TextData, alpha: Float = 1f, mode: BlendMode? = null) {
+        if (t.text.isEmpty()) return
+        val p = paint(t)
+        if (alpha < 0.999f) p.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        if (mode != null && mode != BlendMode.SRC_OVER) p.blendMode = mode
+        val fm = p.fontMetrics
+        val lineH = fm.descent - fm.ascent
+        c.save()
+        if (t.rotation != 0f) c.rotate(t.rotation, t.x, t.y)
+        var y = t.y - fm.ascent
+        for (line in t.text.split('\n')) {
+            c.drawText(line, t.x, y, p)
+            y += lineH
+        }
+        c.restore()
+    }
+
+    /** Unrotated bounds of the text in doc px (rotation is stored but the UI never sets it). */
+    fun bounds(t: TextData): RectF {
+        if (t.text.isEmpty()) return RectF(t.x, t.y, t.x, t.y)
+        val p = paint(t)
+        val fm = p.fontMetrics
+        val lineH = fm.descent - fm.ascent
+        var w = 0f
+        val lines = t.text.split('\n')
+        for (line in lines) w = max(w, p.measureText(line))
+        return RectF(t.x, t.y, t.x + w, t.y + lineH * lines.size)
+    }
+
+    /** Topmost visible text layer whose bounds contain (x, y), with a small grab margin. */
+    fun hit(doc: Document, x: Float, y: Float): Layer? {
+        val pad = 12f
+        for (i in doc.layers.indices.reversed()) {
+            val l = doc.layers[i]
+            val t = l.text ?: continue
+            if (!l.visible || !doc.shownInGroup(l)) continue
+            val b = bounds(t)
+            if (x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad) return l
+        }
+        return null
+    }
+
+    /** Paints the text into [target]'s tiles (used when a text layer is merged
+     *  down, so the merge does not silently lose the text). */
+    fun paintIntoTiles(doc: Document, target: Layer, t: TextData, edit: TileEdit, alpha: Float = 1f) {
+        val b = bounds(t)
+        if (b.isEmpty) return
+        val tx0 = floor(b.left / TILE).toInt().coerceAtLeast(0)
+        val tx1 = floor((b.right - 0.01f) / TILE).toInt().coerceAtMost(doc.cols - 1)
+        val ty0 = floor(b.top / TILE).toInt().coerceAtLeast(0)
+        val ty1 = floor((b.bottom - 0.01f) / TILE).toInt().coerceAtMost(doc.rows - 1)
+        if (tx0 > tx1 || ty0 > ty1) return
+        for (ty in ty0..ty1) for (tx in tx0..tx1) {
+            val idx = ty * doc.cols + tx
+            edit.record(idx)
+            val tile = target.tiles[idx] ?: Tile.blank().also { target.tiles[idx] = it }
+            val c = tile.canvas
+            c.save()
+            c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+            draw(c, t, alpha)
+            c.restore()
+            target.dirty.add(idx)
+        }
+        target.thumbDirty = true
+    }
+}
 
 object FloodFill {
     /** OOM-safe wrapper: a Fill tap on a huge canvas must fail gracefully, not crash. */

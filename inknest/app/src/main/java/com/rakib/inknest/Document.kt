@@ -181,6 +181,21 @@ class LayerGroup(val uid: String, var name: String) {
 
 data class GroupState(val name: String, val visible: Boolean, val opacity: Float, val blend: LayerBlend, val collapsed: Boolean)
 
+/** v8 step 4 — editable text stored on a layer (never rasterized): the string,
+ *  font, size, colour, position and rotation, so the text can be re-edited,
+ *  moved and saved. [x]/[y] are the top-left corner of the text in doc px. */
+data class TextData(
+    var text: String, var font: String, var size: Float, var color: Int,
+    var bold: Boolean, var italic: Boolean, var x: Float, var y: Float, var rotation: Float = 0f
+) {
+    companion object {
+        const val FONT_SANS = "sans"
+        const val FONT_SERIF = "serif"
+        const val FONT_MONO = "mono"
+        fun of(font: String): String = when (font) { FONT_SERIF, FONT_MONO -> font else -> FONT_SANS }
+    }
+}
+
 class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     val tiles: Array<Tile?> = arrayOfNulls(cols * rows)
     var opacity = 1f
@@ -198,6 +213,10 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     var thumbDirty = true
     /** Live preview of an adjustment (not saved until applied). */
     var previewFilter: android.graphics.ColorFilter? = null
+    /** v8 step 4 — editable text on this layer, or null for a plain raster layer. */
+    var text: TextData? = null
+    /** True when this layer holds editable text instead of (only) pixels. */
+    val isText: Boolean get() = text != null
 
     fun markAllDirty() { for (i in tiles.indices) dirty.add(i); thumbDirty = true }
     fun props() = LayerProps(name, opacity, blend, visible, locked, alphaLock, clipping, reference, group)
@@ -212,6 +231,7 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
         val l = Layer(newUid(), newName, cols, rows)
         for (i in tiles.indices) l.tiles[i] = tiles[i]?.copy()
         l.apply(props().copy(name = newName))
+        l.text = text?.copy()
         l.markAllDirty()
         return l
     }
@@ -375,6 +395,18 @@ class PropsEdit(private val layer: Layer, private var props: LayerProps) : UndoE
         val cur = layer.props()
         layer.apply(props)
         props = cur
+    }
+}
+
+/** v8 step 4 — swaps a layer's text data (create / edit / move / clear text).
+ *  Push after the new data is already on the layer, holding the old data:
+ *  undo puts the old text back, redo the new one. */
+class TextEdit(private val layer: Layer, private var data: TextData?) : UndoEntry() {
+    override fun swap(doc: Document) {
+        val cur = layer.text
+        layer.text = data
+        data = cur
+        layer.thumbDirty = true
     }
 }
 

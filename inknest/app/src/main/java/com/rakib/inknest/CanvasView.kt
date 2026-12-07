@@ -31,6 +31,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onTouchBegan()
         fun onColorPicked(color: Int)
         fun onFillAt(x: Int, y: Int)
+        /** v8 step 4 — a tap with the Text tool: empty canvas = new text here,
+         *  existing text = edit it (the activity hit-tests first). */
+        fun onTextTap(x: Float, y: Float)
         fun onViewChanged()
         fun onUndoGesture()
         fun onRedoGesture()
@@ -46,7 +49,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onNothingSelected()
     }
 
-    enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY, SELECT, SHAPE }
+    enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY, SELECT, SHAPE, TEXT }
 
     companion object {
         private const val M_NONE = 0
@@ -59,6 +62,10 @@ class CanvasView(ctx: Context) : View(ctx) {
         private const val M_LASSO = 7
         private const val M_XFORM = 8
         private const val M_SHAPE = 9
+        /** v8 step 4 — Text tool: waiting for the tap to land (new / edit text). */
+        private const val M_TEXT_TAP = 10
+        /** v8 step 4 — Text tool: dragging an existing text layer to move it. */
+        private const val M_TEXT_DRAG = 11
     }
 
     var listener: Listener? = null
@@ -171,6 +178,13 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var panLastY = 0f
     private var downX = 0f
     private var downY = 0f
+
+    /** v8 step 4 — the text layer being dragged, its pre-drag data (for undo /
+     *  cancel), and the last drag point in doc px. */
+    private var textDragLayer: Layer? = null
+    private var textDragStart: TextData? = null
+    private var textDragDX = 0f
+    private var textDragDY = 0f
 
     private var tapIsPick = false
     private var picking = false
@@ -353,6 +367,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         floating?.let { fs -> c.save(); c.concat(fs.m); c.drawBitmap(fs.bmp, 0f, 0f, floatPaint); c.restore() }
         drawGuides(c, d)
         drawSelectionTools(c, s0)
+        // v8 step 4 — with the Text tool active, every text layer gets a dashed
+        // outline so the user can see what is tappable / draggable.
+        if (tool == Tool.TEXT) drawTextOutlines(c, s0)
         c.restore()
         c.restore()
 
@@ -430,6 +447,19 @@ class CanvasView(ctx: Context) : View(ctx) {
         }
     }
 
+    /** v8 step 4 — dashed outlines around every visible text layer, drawn in
+     *  canvas coordinates while the Text tool is active. */
+    private fun drawTextOutlines(c: Canvas, sc: Float) {
+        val d = doc ?: return
+        selPaint.strokeWidth = context.dp(1.6f) / sc
+        selPaint.pathEffect = DashPathEffect(floatArrayOf(context.dp(6) / sc, context.dp(4) / sc), 0f)
+        for (l in d.layers) {
+            val t = l.text ?: continue
+            if (!l.visible || !d.shownInGroup(l)) continue
+            c.drawRect(TextRender.bounds(t), selPaint)
+        }
+    }
+
     private fun floatScreenCorners(): FloatArray? {
         val fs = floating ?: return null
         val pts = floatArrayOf(0f, 0f, fs.w, 0f, fs.w, fs.h, 0f, fs.h)
@@ -491,7 +521,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         hoverEraser -> Icon.ERASER
         else -> when (tool) {
             Tool.BRUSH -> Icon.BRUSH; Tool.SMUDGE -> Icon.SMUDGE; Tool.ERASER -> Icon.ERASER; Tool.FILL -> Icon.FILL
-            Tool.LIQUIFY -> Icon.LIQUIFY; Tool.SELECT -> Icon.SELECT; Tool.SHAPE -> Icon.SHAPE
+            Tool.LIQUIFY -> Icon.LIQUIFY; Tool.SELECT -> Icon.SELECT; Tool.SHAPE -> Icon.SHAPE; Tool.TEXT -> Icon.TEXT
         }
     }
     private val pointerIconCache = HashMap<Icon, IconDrawable>()
@@ -627,6 +657,11 @@ class CanvasView(ctx: Context) : View(ctx) {
                 // the user never finished.
                 if (mode == M_XFORM) floating?.m?.set(xStart)
                 if (mode == M_LASSO) { lasso.reset(); lassoN = 0 }
+                // v8 step 4 — a system cancel mid-drag puts the text back where it was.
+                if (mode == M_TEXT_DRAG) {
+                    textDragLayer?.let { l -> textDragStart?.let { s -> l.text = s; l.thumbDirty = true } }
+                    textDragLayer = null; textDragStart = null
+                }
                 mode = M_NONE; picking = false; invalidate()
             }
         }
@@ -688,6 +723,22 @@ class CanvasView(ctx: Context) : View(ctx) {
                     else if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active))) { mode = M_IGNORE; listener?.onLayerBlocked() }
                     else { mode = M_TAP; tapIsPick = false }
                 }
+                tool == Tool.TEXT && !eraserEnd && !(button && stylusButtonAction == "eraser") -> {
+                    // v8 step 4 — Text tool: a tap on existing text drags it to move
+                    // it; a tap on empty canvas opens the text dialog on release.
+                    val dd = doc
+                    val p = toDoc(e.x, e.y)
+                    val hit = dd?.let { TextRender.hit(it, p[0], p[1]) }
+                    if (dd != null && hit != null && hit.text != null && !hit.locked && hit.visible && dd.shownInGroup(hit)) {
+                        textDragLayer = hit
+                        textDragStart = hit.text!!.copy()
+                        textDragDX = p[0]; textDragDY = p[1]
+                        mode = M_TEXT_DRAG
+                        invalidate()
+                    } else {
+                        mode = M_TEXT_TAP
+                    }
+                }
                 else -> beginStroke(e, pen, eraserEnd || (button && stylusButtonAction == "eraser"))
             }
         } else {
@@ -706,12 +757,17 @@ class CanvasView(ctx: Context) : View(ctx) {
                 mode = M_GESTURE; startGesture(e, -1)
             }
             M_TAP -> { picking = false; mode = M_GESTURE; startGesture(e, -1) }
-            M_GUIDE, M_LASSO, M_SHAPE, M_XFORM -> {
+            M_GUIDE, M_LASSO, M_SHAPE, M_XFORM, M_TEXT_DRAG, M_TEXT_TAP -> {
                 // A second finger must not silently discard the in-progress work: cancel the
                 // lasso/shape cleanly and revert a half-applied transform to where it started.
                 when (mode) {
                     M_LASSO -> { lasso.reset(); lassoN = 0 }
                     M_XFORM -> floating?.m?.set(xStart)
+                    // v8 step 4 — a second finger cancels a text drag: put the text back.
+                    M_TEXT_DRAG -> {
+                        textDragLayer?.let { l -> textDragStart?.let { s -> l.text = s; l.thumbDirty = true } }
+                        textDragLayer = null; textDragStart = null
+                    }
                     else -> {}
                 }
                 mode = M_GESTURE; startGesture(e, -1); invalidate()
@@ -735,6 +791,18 @@ class CanvasView(ctx: Context) : View(ctx) {
                 changed()
             }
             M_TAP -> if (tapIsPick) pickAt(e.x, e.y)
+            M_TEXT_DRAG -> {
+                val l = textDragLayer
+                val t = l?.text
+                if (l != null && t != null) {
+                    val p = toDoc(e.x, e.y)
+                    t.x += p[0] - textDragDX
+                    t.y += p[1] - textDragDY
+                    textDragDX = p[0]; textDragDY = p[1]
+                    l.thumbDirty = true
+                    invalidate()
+                }
+            }
             M_GUIDE -> { val p = toDoc(e.x, e.y); guideEX = p[0]; guideEY = p[1]; invalidate() }
             M_LASSO, M_SHAPE -> {
                 for (h in 0 until e.historySize) {
@@ -778,6 +846,25 @@ class CanvasView(ctx: Context) : View(ctx) {
                     val p = toDoc(e.x, e.y)
                     listener?.onFillAt(p[0].toInt(), p[1].toInt())
                 }
+            }
+            // v8 step 4 — Text tool: a still tap opens the text dialog (new text
+            // on empty canvas, edit on existing text — the activity decides);
+            // a finished drag commits the move as one undo step.
+            M_TEXT_TAP -> {
+                if (hypot(e.x - downX, e.y - downY) < context.dp(14)) {
+                    val p = toDoc(e.x, e.y)
+                    listener?.onTextTap(p[0], p[1])
+                }
+            }
+            M_TEXT_DRAG -> {
+                val l = textDragLayer
+                val start = textDragStart
+                textDragLayer = null; textDragStart = null
+                if (l != null && start != null && l.text != null && (l.text!!.x != start.x || l.text!!.y != start.y)) {
+                    doc?.undo?.push(TextEdit(l, start))
+                    listener?.onStrokeCommitted()
+                }
+                invalidate()
             }
         }
         mode = M_NONE

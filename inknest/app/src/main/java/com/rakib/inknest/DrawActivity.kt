@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -678,10 +679,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return bar
     }
 
-    /** The pen-tools row (8 tools + Reference) in a horizontal scroller. Shared by
+    /** The pen-tools row (9 tools + Reference) in a horizontal scroller. Shared by
      *  the portrait bottom pill and the landscape single-row top bar, so both stay
      *  in sync. The scroller flexes to the space it is given and only scrolls when
-     *  the window is too narrow for all 9 buttons. */
+     *  the window is too narrow for all 10 buttons. */
     private fun buildToolsScroll(): HorizontalScrollView {
         val row = hbox()
         fun tool(t: CanvasView.Tool, icon: Icon, label: Int) {
@@ -699,6 +700,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tool(CanvasView.Tool.SELECT, Icon.SELECT, R.string.tool_select)
         tool(CanvasView.Tool.SHAPE, Icon.SHAPE, R.string.tool_shapes)
         tool(CanvasView.Tool.LIQUIFY, Icon.LIQUIFY, R.string.tool_liquify)
+        // v8 step 4 — Text tool: tap to place text, tap text to edit it, drag to move it.
+        tool(CanvasView.Tool.TEXT, Icon.TEXT, R.string.tool_text)
         refBtn = IconButton(this, Icon.IMAGE, null, 23).onClick { toggleReference() }
         refBtn.contentDescription = getString(R.string.reference); refBtn.tooltipText = getString(R.string.reference)
         row.addView(refBtn, llp(dp(44), dp(44)))
@@ -1002,7 +1005,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             pill.setPadding(dp(7), dp(6), dp(7), dp(6))
         } else pill.setPadding(dp(2), dp(2), dp(2), dp(2))
         val sc = buildToolsScroll()
-        val contentW = dp(44) * 8
+        val contentW = dp(44) * 9
         val avail = if (embedded) resources.displayMetrics.widthPixels - dp(16) - dp(12) - dp(44 + 11) - dp(40)
             else resources.displayMetrics.widthPixels - dp(16) - dp(14) - dp(44 + 11)
         if (embedded) pill.addView(sc, llp(0, dp(44), 1f)) else pill.addView(sc, llp(min(contentW, max(dp(132), avail)), dp(44)))
@@ -1066,6 +1069,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun ownPanel(t: CanvasView.Tool): String = when (t) {
         CanvasView.Tool.FILL -> "fill"; CanvasView.Tool.LIQUIFY -> "liquify"
         CanvasView.Tool.SELECT -> "select"; CanvasView.Tool.SHAPE -> "shapes"
+        CanvasView.Tool.TEXT -> "text"
         else -> "brush"
     }
 
@@ -1192,12 +1196,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (!same && canvas.floating != null) canvas.commitSelection()
         val own = ownPanel(t)
         if (same && openIfSame) togglePanel(own)
-        else if (openPanel in listOf("brush", "fill", "liquify", "select", "shapes")) {
+        else if (openPanel in listOf("brush", "fill", "liquify", "select", "shapes", "text")) {
             if (own == "brush" && openPanel == "brush") showPanel("brush") else closePanel()
         }
         if (!same && t == CanvasView.Tool.SELECT) flash(getString(R.string.select_hint_short))
         if (!same && t == CanvasView.Tool.SHAPE) flash(getString(R.string.shapes_hint_short))
         if (!same && t == CanvasView.Tool.LIQUIFY) flash(getString(R.string.liquify_hint_short))
+        if (!same && t == CanvasView.Tool.TEXT) flash(getString(R.string.text_hint_short))
     }
 
     fun setColor(c: Int) {
@@ -1319,6 +1324,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             "liquify" -> liquifyPanel()
             "select" -> selectPanel()
             "shapes" -> shapesPanel()
+            "text" -> textPanel()
             "grid" -> gridPanel()
             "view" -> viewPanel()
             "export" -> exportPanel()
@@ -1368,6 +1374,38 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         c.addView(label(getString(R.string.fill_reference_tip), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
         return card(R.string.tool_fill, c)
+    }
+
+    /** v8 step 4 — Text tool settings: font family, Bold / Italic, size and the
+     *  colour new text is placed in (the current brush colour). These are the
+     *  defaults for the next text; the edit dialog carries the same controls
+     *  for one specific text. */
+    private fun textPanel(): View {
+        val c = vbox()
+        c.addView(label(getString(R.string.text_hint), 12f, C.TEXT2))
+        c.addView(sectionTitle(getString(R.string.text_font)))
+        val fonts = listOf(
+            TextData.FONT_SANS to R.string.text_font_sans,
+            TextData.FONT_SERIF to R.string.text_font_serif,
+            TextData.FONT_MONO to R.string.text_font_mono
+        )
+        c.addView(buttonGrid(3, fonts.map { (f, res) ->
+            chip(getString(res), prefs.textFont == f) { prefs.textFont = f; showPanel("text") }
+        }))
+        c.addView(buttonGrid(2, listOf(
+            chip(getString(R.string.text_bold), prefs.textBold) { prefs.textBold = !prefs.textBold; showPanel("text") },
+            chip(getString(R.string.text_italic), prefs.textItalic) { prefs.textItalic = !prefs.textItalic; showPanel("text") }
+        )), llp(MATCH, WRAP).apply { topMargin = dp(6) })
+        c.addView(sliderRow(getString(R.string.text_size), 392, (prefs.textSize - 8f).roundToInt().coerceIn(0, 392), { "${it + 8}px" }) {
+            prefs.textSize = (it + 8).toFloat()
+        })
+        c.addView(sectionTitle(getString(R.string.text_colour)))
+        val crow = hbox()
+        crow.addView(View(this).apply { background = rounded(color, dp(10).toFloat(), C.STROKE, 1) }, llp(dp(34), dp(34)))
+        crow.addView(actionButton(getString(R.string.text_change_colour)) { showPanel("color") }, llp(0, WRAP, 1f).apply { leftMargin = dp(8) })
+        c.addView(crow, llp(MATCH, WRAP))
+        c.addView(label(getString(R.string.text_colour_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+        return card(R.string.tool_text, c)
     }
 
     private fun liquifyPanel(): View {
@@ -2167,6 +2205,158 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 canvas.invalidate()
             }
         }
+    }
+
+    // ------------------------------------------------------------ v8 step 4: text tool
+
+    /** A tap with the Text tool: on existing text, select its layer and edit it;
+     *  on empty canvas, place new text here with the panel defaults and the
+     *  current colour. Taps outside the paper do nothing. */
+    override fun onTextTap(x: Float, y: Float) {
+        val d = doc ?: return
+        if (x < 0f || y < 0f || x > d.width || y > d.height) return
+        val hit = TextRender.hit(d, x, y)
+        val existing = hit?.text
+        if (hit != null && existing != null) {
+            if (hit.locked) { onLayerBlocked(); return }
+            d.activeIndex = d.layers.indexOf(hit)
+            layersPanel?.refresh()
+            showTextDialog(hit, existing.copy())
+        } else {
+            showTextDialog(null, TextData("", prefs.textFont, prefs.textSize, color, prefs.textBold, prefs.textItalic, x, y))
+        }
+    }
+
+    /** Layer name for a text layer, from its first line. */
+    private fun textLayerName(text: String): String {
+        val first = text.lineSequence().firstOrNull()?.trim().orEmpty()
+        val short = if (first.length > 24) first.take(24) + "…" else first
+        return getString(R.string.text_layer_name, short)
+    }
+
+    /** Remember the last used font / size / style as the defaults for the next text. */
+    private fun rememberTextDefaults(t: TextData) {
+        prefs.textFont = t.font; prefs.textSize = t.size; prefs.textBold = t.bold; prefs.textItalic = t.italic
+    }
+
+    /** Adds a new text layer above the active layer, with one undo step. */
+    private fun addTextLayer(data: TextData) {
+        val d = doc ?: return
+        if (d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
+        rememberTextDefaults(data)
+        val e = LayerStack(ArrayList(d.layers), d.activeIndex)
+        val l = d.createLayer(textLayerName(data.text))
+        l.text = data
+        d.layers.add(d.activeIndex + 1, l)
+        d.activeIndex += 1
+        d.adoptGroup(d.activeIndex)
+        d.undo.push(e)
+        afterDocChange(); redraw(); layersPanel?.refresh()
+        onStrokeCommitted()
+        flash(getString(R.string.text_added))
+    }
+
+    /** The text editor: the words, font family, Bold / Italic, size and colour.
+     *  [layer] is null for a new text (placed at [initial]'s position); otherwise
+     *  it edits that layer's text in place. An edit that empties the text
+     *  removes the text from the layer instead of leaving a blank one. */
+    private fun showTextDialog(layer: Layer?, initial: TextData) {
+        val d = doc ?: return
+        val box = vbox()
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        val et = EditText(this).apply {
+            setText(initial.text)
+            setSelectAllOnFocus(true)
+            setTextColor(C.TEXT)
+            textSize = 16f
+            hint = getString(R.string.text_hint_input)
+            setHintTextColor(C.TEXT2)
+            minLines = 2
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            background = rounded(C.SURFACE2, dp(10).toFloat())
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(et, llp(MATCH, WRAP))
+        var font = initial.font
+        var bold = initial.bold
+        var italic = initial.italic
+        var size = initial.size
+        var colour = initial.color
+        val fonts = listOf(
+            TextData.FONT_SANS to R.string.text_font_sans,
+            TextData.FONT_SERIF to R.string.text_font_serif,
+            TextData.FONT_MONO to R.string.text_font_mono
+        )
+        val fontRow = hbox()
+        fun rebuildFontRow() {
+            fontRow.removeAllViews()
+            for ((f, res) in fonts) fontRow.addView(chip(getString(res), font == f) { font = f; rebuildFontRow() },
+                llp(WRAP, WRAP).apply { rightMargin = dp(6) })
+        }
+        rebuildFontRow()
+        box.addView(fontRow, llp(MATCH, WRAP).apply { topMargin = dp(12) })
+        val styleRow = hbox()
+        fun rebuildStyleRow() {
+            styleRow.removeAllViews()
+            styleRow.addView(chip(getString(R.string.text_bold), bold) { bold = !bold; rebuildStyleRow() },
+                llp(WRAP, WRAP).apply { rightMargin = dp(6) })
+            styleRow.addView(chip(getString(R.string.text_italic), italic) { italic = !italic; rebuildStyleRow() },
+                llp(WRAP, WRAP))
+        }
+        rebuildStyleRow()
+        box.addView(styleRow, llp(MATCH, WRAP).apply { topMargin = dp(6) })
+        box.addView(sliderRow(getString(R.string.text_size), 392, (size - 8f).roundToInt().coerceIn(0, 392), { "${it + 8}px" }) {
+            size = (it + 8).toFloat()
+        })
+        val presets = intArrayOf(
+            0xFF1F1E1B.toInt(), 0xFFFFFFFF.toInt(), 0xFFD32F2F.toInt(), 0xFFFF9800.toInt(),
+            0xFFFFEB3B.toInt(), 0xFF4CAF50.toInt(), 0xFF3B6FD8.toInt(), 0xFF9C27B0.toInt()
+        )
+        val colourRow = hbox()
+        fun rebuildColourRow() {
+            colourRow.removeAllViews()
+            for (pc in presets) colourRow.addView(View(this).apply {
+                background = rounded(pc, dp(12).toFloat(), if (pc == colour) C.ACCENT else C.STROKE, if (pc == colour) dp(2) else 1)
+                setOnClickListener { colour = pc; rebuildColourRow() }
+            }, llp(dp(30), dp(30)).apply { rightMargin = dp(6) })
+        }
+        rebuildColourRow()
+        box.addView(colourRow, llp(MATCH, WRAP).apply { topMargin = dp(10) })
+        dialogBuilder().setTitle(if (layer == null) R.string.text_new else R.string.text_edit).setView(box)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val txt = et.text.toString()
+                if (layer == null) {
+                    if (txt.isBlank()) return@setPositiveButton
+                    addTextLayer(TextData(txt, font, size, colour, bold, italic, initial.x, initial.y))
+                    return@setPositiveButton
+                }
+                val oldText = layer.text?.copy() ?: return@setPositiveButton
+                if (txt.isBlank()) {
+                    // Emptying the text removes it from the layer (undoable).
+                    val oldProps = layer.props()
+                    layer.text = null
+                    layer.name = d.nextLayerName(getString(R.string.layer))
+                    layer.thumbDirty = true
+                    d.undo.push(GroupEdit(listOf(TextEdit(layer, oldText), PropsEdit(layer, oldProps))))
+                    afterDocChange(); redraw(); layersPanel?.refresh()
+                    return@setPositiveButton
+                }
+                val newData = oldText.copy(text = txt, font = font, size = size, color = colour, bold = bold, italic = italic)
+                if (newData == oldText) return@setPositiveButton
+                rememberTextDefaults(newData)
+                val oldProps = layer.props()
+                layer.text = newData
+                layer.name = textLayerName(txt)
+                layer.thumbDirty = true
+                d.undo.push(GroupEdit(listOf(TextEdit(layer, oldText), PropsEdit(layer, oldProps))))
+                afterDocChange(); redraw(); layersPanel?.refresh()
+                onStrokeCommitted()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+        et.requestFocus()
     }
 
     override fun onViewChanged() {
