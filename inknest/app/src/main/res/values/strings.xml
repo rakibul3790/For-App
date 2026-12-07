@@ -91,6 +91,7 @@
     <string name="delete_forever_msg">This project and all its layers will be removed. This cannot be undone.</string>
     <string name="delete_group">Delete folder and its layers</string>
     <string name="delete_group_q">Delete this folder and every layer in it?</string>
+    <string name="delete_mask">Delete mask</string>
     <string name="delete_saved_grid">Delete this saved grid?</string>
     <string name="delete_shape">Delete shape</string>
     <string name="delete_shape_q">Delete this saved shape?</string>
