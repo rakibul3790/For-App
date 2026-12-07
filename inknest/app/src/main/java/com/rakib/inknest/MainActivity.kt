@@ -83,6 +83,13 @@ class MainActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        // v8 step 2 — the theme may have changed in Settings: rebuild the gallery
+        // with the new palette instead of showing the old one.
+        if (C.dark != prefs.darkMode) {
+            C.applyTheme(prefs.darkMode)
+            recreate()
+            return
+        }
         refresh()
         CrashLog.pending(this)?.let { CrashLog.show(this, it) }
     }

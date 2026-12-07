@@ -27,21 +27,67 @@ import android.widget.Toast
 import kotlin.math.min
 
 object C {
-    // Warm light palette (in the spirit of Claude's light desktop theme)
-    const val BG = 0xFFF6F5F0.toInt()          // app background
-    const val CANVAS_BG = 0xFFE7E4DB.toInt()   // around the paper
-    const val PANEL = 0xFAFFFEFB.toInt()       // floating bars and panels
-    const val SURFACE = 0xFFF4F2EC.toInt()     // rows and cards inside panels
-    const val SURFACE2 = 0xFFEBE8DF.toInt()    // chips, inputs
-    const val STROKE = 0xFFE2DED3.toInt()
-    const val ACCENT = 0xFFC96442.toInt()      // clay orange
-    const val ACCENT_SOFT = 0xFFD97757.toInt()
-    const val ACCENT_DIM = 0x22C96442
-    const val ON_ACCENT = 0xFFFFFFFF.toInt()
-    const val TEXT = 0xFF1F1E1B.toInt()
-    const val TEXT2 = 0xFF77756E.toInt()
-    const val DANGER = 0xFFB3412C.toInt()
-    const val TRACK = 0xFFDCD8CC.toInt()
+    // Warm light palette (in the spirit of Claude's light desktop theme).
+    // v8 step 2 — these are vars, not consts: applyTheme() swaps the whole
+    // chrome palette for dark mode. Every view reads them when it is built,
+    // so a theme change rebuilds the bars/panels. The canvas PAPER is not
+    // part of the palette — it is a document property and stays as-is.
+    var BG = 0xFFF6F5F0.toInt()          // app background
+    var CANVAS_BG = 0xFFE7E4DB.toInt()   // around the paper
+    var PANEL = 0xFAFFFEFB.toInt()       // floating bars and panels
+    var SURFACE = 0xFFF4F2EC.toInt()     // rows and cards inside panels
+    var SURFACE2 = 0xFFEBE8DF.toInt()    // chips, inputs
+    var STROKE = 0xFFE2DED3.toInt()
+    var ACCENT = 0xFFC96442.toInt()      // clay orange
+    var ACCENT_SOFT = 0xFFD97757.toInt()
+    var ACCENT_DIM = 0x22C96442
+    var ON_ACCENT = 0xFFFFFFFF.toInt()
+    var TEXT = 0xFF1F1E1B.toInt()
+    var TEXT2 = 0xFF77756E.toInt()
+    var DANGER = 0xFFB3412C.toInt()
+    var TRACK = 0xFFDCD8CC.toInt()
+    var RIPPLE = 0x1F000000              // pressed-state ripple
+    var dark = false
+
+    /** v8 step 2 — swap the chrome palette between Light (default) and Dark.
+     *  The accent stays the same clay orange in both; the save-status dot
+     *  colours (green / amber / red) are fixed and stay readable on both. */
+    fun applyTheme(isDark: Boolean) {
+        dark = isDark
+        if (isDark) {
+            BG = 0xFF161513.toInt()
+            CANVAS_BG = 0xFF1D1C19.toInt()
+            PANEL = 0xFF232220.toInt()
+            SURFACE = 0xFF2C2A26.toInt()
+            SURFACE2 = 0xFF38352E.toInt()
+            STROKE = 0xFF3E3B34.toInt()
+            ACCENT = 0xFFC96442.toInt()
+            ACCENT_SOFT = 0xFFD97757.toInt()
+            ACCENT_DIM = 0x33C96442
+            ON_ACCENT = 0xFFFFFFFF.toInt()
+            TEXT = 0xFFF5F2EA.toInt()
+            TEXT2 = 0xFFA8A29A.toInt()
+            DANGER = 0xFFE5735F.toInt()
+            TRACK = 0xFF3E3B34.toInt()
+            RIPPLE = 0x33FFFFFF
+        } else {
+            BG = 0xFFF6F5F0.toInt()
+            CANVAS_BG = 0xFFE7E4DB.toInt()
+            PANEL = 0xFAFFFEFB.toInt()
+            SURFACE = 0xFFF4F2EC.toInt()
+            SURFACE2 = 0xFFEBE8DF.toInt()
+            STROKE = 0xFFE2DED3.toInt()
+            ACCENT = 0xFFC96442.toInt()
+            ACCENT_SOFT = 0xFFD97757.toInt()
+            ACCENT_DIM = 0x22C96442
+            ON_ACCENT = 0xFFFFFFFF.toInt()
+            TEXT = 0xFF1F1E1B.toInt()
+            TEXT2 = 0xFF77756E.toInt()
+            DANGER = 0xFFB3412C.toInt()
+            TRACK = 0xFFDCD8CC.toInt()
+            RIPPLE = 0x1F000000
+        }
+    }
 }
 
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -84,7 +130,7 @@ fun Context.sectionTitle(text: String): TextView = label(text, 12f, C.TEXT2, tru
 fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
 fun Context.dialogBuilder(): AlertDialog.Builder =
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+    AlertDialog.Builder(this, if (C.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
 
 fun Context.askText(title: String, initial: String, onOk: (String) -> Unit) {
     val et = EditText(this).apply {
@@ -292,7 +338,7 @@ class IconButton(ctx: Context, icon: Icon, text: String? = null, iconDp: Int = 2
         // round (pill/circle) highlight that matches the rounded bars
         val r = context.dp(100).toFloat()
         background = RippleDrawable(
-            ColorStateList.valueOf(0x1F000000),
+            ColorStateList.valueOf(C.RIPPLE),
             if (isOn) rounded(C.ACCENT_DIM, r) else null,
             rounded(0xFFFFFFFF.toInt(), r)
         )

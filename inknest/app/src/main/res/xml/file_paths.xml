@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v8 step 2 — FileProvider paths for sharing the rendered canvas image:
+     only the app's cache/share/ folder is exposed, nothing else. -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

@@ -267,6 +267,26 @@ class CanvasView(ctx: Context) : View(ctx) {
         changed()
     }
 
+    /** v8 step 2 — current canvas rotation in degrees (-180..180], from atan2. */
+    fun currentRotation(): Float = rotationOf(viewM)
+
+    /** v8 step 2 — set the zoom to an absolute scale, clamped to the same
+     *  range the pinch gesture allows (0.02x–64x). */
+    fun setZoom(scale: Float) {
+        val target = scale.coerceIn(0.02f, 64f)
+        val f = target / currentScale()
+        viewM.postScale(f, f, width / 2f, height / 2f)
+        changed()
+    }
+
+    /** v8 step 2 — set the canvas rotation to an absolute angle in degrees.
+     *  The 90° snap still applies to the two-finger rotate gesture only. */
+    fun setRotation(degrees: Float) {
+        val r = rotationOf(viewM)
+        viewM.postRotate(degrees - r, width / 2f, height / 2f)
+        changed()
+    }
+
     fun flip() {
         viewM.postScale(-1f, 1f, width / 2f, height / 2f)
         flipped = !flipped

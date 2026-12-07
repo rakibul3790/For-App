@@ -30,6 +30,14 @@ class Prefs(ctx: Context) {
     var language: String
         get() = "en"
         set(v) { if (v == "en") sp.edit().putString("lang", v).apply() }
+    /** v8 step 2 — dark theme: default Light, persisted. */
+    var darkMode: Boolean
+        get() = sp.getBoolean("dark_mode", false)
+        set(v) = putB("dark_mode", v)
+    /** v8 step 2 — the double-tap hint toast, shown once on the first drawing-screen open. */
+    var doubleTapHintShown: Boolean
+        get() = sp.getBoolean("double_tap_hint_shown", false)
+        set(v) = putB("double_tap_hint_shown", v)
     var spenSupported: Boolean
         get() = sp.getBoolean("spen_supported", false)
         set(v) = putB("spen_supported", v)
@@ -222,6 +230,9 @@ open class BaseActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        // v8 step 2 — apply the saved theme before any view is built, so every
+        // activity (gallery, drawing screen, settings) starts in the right palette.
+        C.applyTheme(prefs.darkMode)
         AppInit.ensure(this, prefs)
     }
 }

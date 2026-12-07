@@ -456,4 +456,15 @@
     <string name="vertical_on_btn">Turn screen vertical</string>
     <string name="view">View</string>
     <string name="zoom">Zoom</string>
+
+    <!-- v8 step 2: dark mode, top-bar zoom / rotation / share, double-tap hint -->
+    <string name="dark_mode">Dark mode</string>
+    <string name="dark_mode_hint">Dark bars and panels. The paper stays the same.</string>
+    <string name="share">Share</string>
+    <string name="share_empty">Nothing to share yet</string>
+    <string name="share_failed">Could not open the share sheet</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="rotation_angle">Rotation</string>
+    <string name="double_tap_hint">Tip: Double-tap a tool to open its settings</string>
 </resources>

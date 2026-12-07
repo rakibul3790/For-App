@@ -1,5 +1,6 @@
 package com.rakib.inknest
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -97,7 +98,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private var colorSetScrim: View? = null
     /** Throttle (ms) for the top-bar re-layout request in reconcileTopBar(). */
     private var lastTopBarTopFixAt = 0L
-    /** Live zoom % / current layer shown in the View panel (the top bar has no text). */
+    /** v8 step 2 — live zoom % (both top bars) and rotation angle (landscape bar). */
+    private var zoomLabel: TextView? = null
+    private var angleLabel: TextView? = null
+    /** Live zoom % / current layer shown in the View panel (also in Settings). */
     private var viewZoomValue: TextView? = null
     private var viewLayerValue: TextView? = null
     private lateinit var undoBtn: IconButton
@@ -189,6 +193,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // Immersive mode was only set once in onCreate: every time the user swiped the bars
         // back, or the app returned from another screen, they stayed visible forever.
         hideSystemBars()
+        // v8 step 2 — the theme may have changed in Settings while this screen was
+        // underneath: rebuild the chrome with the new palette.
+        if (::root.isInitialized && C.dark != prefs.darkMode) {
+            C.applyTheme(prefs.darkMode)
+            root.setBackgroundColor(C.BG)
+            buildChrome()
+            if (::canvas.isInitialized) canvas.invalidate()
+        }
         applyCanvasSettings()
         // P1: re-check the portrait top bar's position on every return — if
         // anything ever displaced it (rotation, another activity), put it
@@ -260,6 +272,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         ProjectStore.saveDoneListener = { runOnUiThread { if (!isFinishing && !isDestroyed) setSaveStatus(SaveState.SAVED) } }
         buildChrome()
         selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
+        // v8 step 2 — double-tap hint, once: nothing in the app said double-tapping
+        // a tool opens its settings.
+        if (!prefs.doubleTapHintShown) {
+            prefs.doubleTapHintShown = true
+            toast(getString(R.string.double_tap_hint))
+        }
     }
 
     /** Builds (or rebuilds) all the bars. Called again when the layout mode or screen size changes. */
@@ -607,7 +625,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun buildTopBar(compact: Boolean): View {
         val bar = hbox()
-        val bw = dp(if (compact) 38 else 42)
+        val bw = dp(38)
         if (!compact) {
             bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
             bar.elevation = dp(6).toFloat()
@@ -619,23 +637,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(8) })
         bar.addView(buildSaveStatus(), llp(WRAP, WRAP))
+        // v8 step 2 — zoom controls (− / % / +) next to the save status, as in mockup A8.
+        bar.addView(buildZoomControl(), llp(WRAP, WRAP).apply { leftMargin = dp(6) })
 
-        // No project name / zoom text here on purpose: on a narrow screen it
-        // truncated and broke. That info lives in Settings and in the View panel
-        // instead. An empty flexible spacer keeps the right-hand icons aligned.
+        // An empty flexible spacer keeps the right-hand icons aligned.
         bar.addView(View(this), llp(0, WRAP, 1f))
 
-        // Separate button that turns the whole screen upright / back, like a video player's full-screen button
-        val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
-        // P3: stateless — no persistent selected/orange state tied to
-        // verticalMode, so it looks neutral on page open; a tap just rotates
-        // the page. The earlier `rot.isOn = prefs.verticalMode` made it look
-        // clicked on every portrait open, because portrait mode is on.
-        bar.addView(rot, llp(bw, dp(42)))
-        layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
-        bar.addView(layersBtn, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
+        // v8 step 2 — dark-mode toggle and share (mockup A8). The screen-rotate,
+        // Layers, View and Export buttons left this bar: with zoom + share it no
+        // longer fits in one row on a portrait phone. Nothing is lost — rotate is
+        // the Vertical-mode switch in the View panel, and Layers / View / Export
+        // are buttons at the top of the More panel. The landscape bar keeps them all.
+        val darkBtn = topIcon(Icon.DARK, R.string.dark_mode) { toggleDarkMode() }
+        darkBtn.isOn = prefs.darkMode
+        bar.addView(darkBtn, llp(bw, dp(42)))
+        bar.addView(topIcon(Icon.EXPORT, R.string.share) { shareImage() }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
         return bar
     }
@@ -692,6 +708,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // P3: stateless, same as the portrait bar — neutral on page open.
         bar.addView(rot, llp(bw, dp(42)))
         bar.addView(buildToolsScroll(), llp(0, dp(44), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        // v8 step 2 — zoom controls and the rotation angle (mockup B8, "− 100% +" and "15°").
+        // The tools scroller flexes, so on a narrow window it scrolls a little instead
+        // of pushing these off the bar. The dark toggle is not here — Settings and
+        // the portrait bar have it, and this row is already full.
+        bar.addView(buildZoomControl(), llp(WRAP, WRAP).apply { leftMargin = dp(4) })
+        bar.addView(buildAngleControl(), llp(WRAP, WRAP).apply { leftMargin = dp(4) })
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
         gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
         gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
@@ -700,6 +722,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(layersBtn, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
+        bar.addView(topIcon(Icon.EXPORT, R.string.share) { shareImage() }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
         bar.addView(IconButton(this, Icon.ARROW_UP, null, 20).onClick { setTopHidden(true) }
             .apply { tooltipText = getString(R.string.hide_top_bar) }, llp(dp(40), dp(44)))
@@ -1584,10 +1607,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(label(getString(R.string.flip_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.grayscale_check), canvas.grayscale) { canvas.setGray(it) })
         c.addView(label(getString(R.string.grayscale_hint), 11f, C.TEXT2))
+        // v8 step 2 — rotation slider + readout, the same control the top-bar angle
+        // button opens. Dragging sets the canvas rotation directly; Reset returns
+        // it to 0° (and rebuilds the panel so the slider thumb follows).
+        c.addView(sectionTitle(getString(R.string.rotation_angle)))
+        c.addView(sliderRow(getString(R.string.rotation_angle), 360, (canvas.currentRotation().roundToInt() + 180).coerceIn(0, 360), { "${it - 180}°" }) {
+            canvas.setRotation((it - 180).toFloat())
+        })
+        c.addView(actionButton(getString(R.string.reset_rotation)) { canvas.resetRotation(); showPanel("view") }, llp(MATCH, WRAP).apply { topMargin = dp(6) })
         val btns = listOf(
             actionButton(getString(R.string.fit_screen)) { canvas.fitToScreen() },
             actionButton(getString(R.string.actual_pixels)) { canvas.actualPixels() },
-            actionButton(getString(R.string.reset_rotation)) { canvas.resetRotation() },
             actionButton(getString(R.string.hide_interface)) { setUiHidden(true) }
         )
         c.addView(buttonGrid(2, btns), llp(MATCH, WRAP).apply { topMargin = dp(8) })
@@ -1689,6 +1719,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
         c.addView(sectionTitle(getString(R.string.more)))
         c.addView(buttonGrid(2, listOf(
+            // v8 step 2 — Layers / View / Export moved here from the portrait top
+            // bar, which no longer has room for them next to zoom + share.
+            actionButton(getString(R.string.layers)) { showPanel("layers") },
+            actionButton(getString(R.string.view)) { showPanel("view") },
+            actionButton(getString(R.string.export)) { showPanel("export") },
             actionButton(getString(R.string.adjustments)) { showPanel("adjust") },
             actionButton(getString(R.string.import_image_layer)) { requestLayerImage() },
             actionButton(getString(R.string.settings)) {
@@ -1702,6 +1737,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 })
             }
         )))
+        // v8 step 2 — double-tap hint: nothing in the app said double-tapping a
+        // tool opens its settings. (The same tip also toasts once on first open.)
+        c.addView(label(getString(R.string.double_tap_hint), 12f, C.TEXT2).apply { setPadding(0, dp(12), 0, 0) })
         return card(R.string.more, c)
     }
 
@@ -1762,6 +1800,126 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         row.addView(tv, llp(WRAP, WRAP).apply { leftMargin = dp(4) })
         setSaveStatus(saveState)
         return row
+    }
+
+    // ------------------------------------------------------------ v8 step 2: zoom, rotation, share, dark mode
+
+    /** The "− 100% +" zoom cluster (mockup A8): −/+ step the zoom by 1.25×,
+     *  the % shows the live zoom level and updates as the user pinches. */
+    private fun buildZoomControl(): View {
+        val box = hbox()
+        box.background = rounded(C.SURFACE2, dp(14).toFloat())
+        box.setPadding(dp(2), dp(2), dp(2), dp(2))
+        fun step(text: String, tip: Int, f: () -> Unit): TextView =
+            label(text, 16f, C.TEXT, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                contentDescription = getString(tip)
+                setOnClickListener { f() }
+            }
+        box.addView(step("−", R.string.zoom_out) { if (::canvas.isInitialized) canvas.setZoom(canvas.currentScale() / 1.25f) })
+        zoomLabel = label("", 12f, C.TEXT, true).apply {
+            gravity = Gravity.CENTER
+            minWidth = dp(34)
+            contentDescription = getString(R.string.zoom)
+        }
+        box.addView(zoomLabel)
+        box.addView(step("+", R.string.zoom_in) { if (::canvas.isInitialized) canvas.setZoom(canvas.currentScale() * 1.25f) })
+        updateZoomLabel()
+        return box
+    }
+
+    private fun updateZoomLabel() {
+        if (!::canvas.isInitialized) return
+        zoomLabel?.text = "${(canvas.currentScale() * 100).roundToInt()}%"
+    }
+
+    /** The current canvas rotation angle (mockup B8, "15°"): tapping it opens
+     *  the rotation slider. Landscape bar only — the portrait bar has no room;
+     *  the same slider also lives in the View panel. */
+    private fun buildAngleControl(): View {
+        angleLabel = label("", 12f, C.TEXT, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(C.SURFACE2, dp(14).toFloat())
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            contentDescription = getString(R.string.rotation_angle)
+            setOnClickListener { showRotationDialog() }
+        }
+        updateAngleLabel()
+        return angleLabel!!
+    }
+
+    private fun updateAngleLabel() {
+        if (!::canvas.isInitialized) return
+        angleLabel?.text = "${canvas.currentRotation().roundToInt()}°"
+    }
+
+    /** Rotation slider dialog: angle readout in degrees, with a reset button. */
+    private fun showRotationDialog() {
+        val c = vbox()
+        c.setPadding(dp(8), dp(4), dp(8), dp(4))
+        val start = canvas.currentRotation().roundToInt()
+        c.addView(sliderRow(getString(R.string.rotation_angle), 360, (start + 180).coerceIn(0, 360), { "${it - 180}°" }) {
+            canvas.setRotation((it - 180).toFloat())
+        })
+        var dlg: AlertDialog? = null
+        c.addView(actionButton(getString(R.string.reset)) {
+            canvas.setRotation(0f)
+            dlg?.dismiss()
+        }, llp(MATCH, WRAP).apply { topMargin = dp(10) })
+        dlg = dialogBuilder().setTitle(R.string.rotation_angle).setView(c)
+            .setPositiveButton(R.string.done, null)
+            .show()
+    }
+
+    /** Flip the theme and rebuild the chrome with the new palette. */
+    private fun toggleDarkMode() {
+        prefs.darkMode = !prefs.darkMode
+        C.applyTheme(prefs.darkMode)
+        root.setBackgroundColor(C.BG)
+        buildChrome()
+        canvas.invalidate()
+    }
+
+    /** Share the current canvas image through Android's share sheet. Renders
+     *  the composite (with paper, like the PNG export) to a cache file and
+     *  shares it via FileProvider. A blank canvas still renders its paper,
+     *  so there is always an image — but a failed render toasts instead of
+     *  crashing, and a floating selection is committed first. */
+    private fun shareImage() {
+        val d = doc ?: return
+        if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
+        showBusy(true)
+        worker.execute {
+            val bmp = try { Renderer.renderComposite(d, true, 1f) } catch (e: Throwable) { null }
+            if (bmp == null) {
+                runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(R.string.share_empty)) } }
+                return@execute
+            }
+            val file = try {
+                val dir = java.io.File(cacheDir, "share").apply { mkdirs() }
+                val f = java.io.File(dir, "inknest_${System.currentTimeMillis()}.png")
+                f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                f
+            } catch (e: Throwable) { null }
+            bmp.recycle()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                showBusy(false)
+                if (file == null) { toast(getString(R.string.err_save)); return@runOnUiThread }
+                val uri = try {
+                    androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                } catch (e: Throwable) { null }
+                if (uri == null) { toast(getString(R.string.err_save)); return@runOnUiThread }
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try { startActivity(Intent.createChooser(intent, getString(R.string.share))) }
+                catch (e: Throwable) { toast(getString(R.string.share_failed)) }
+            }
+        }
     }
 
     private fun updateUndoButtons() {
@@ -1889,8 +2047,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     override fun onViewChanged() {
-        // Live zoom % / current layer are shown in the View panel (and in Settings);
-        // the top bar carries no text that could truncate.
+        // v8 step 2 — the top-bar zoom % and rotation angle are live: they update
+        // as the user pinches / rotates, not only when a panel opens.
+        updateZoomLabel()
+        updateAngleLabel()
+        // Live zoom % / current layer are shown in the View panel (and in Settings).
         if (openPanel == "view") {
             val d = doc
             viewZoomValue?.text = "${(canvas.currentScale() * 100).roundToInt()}%"

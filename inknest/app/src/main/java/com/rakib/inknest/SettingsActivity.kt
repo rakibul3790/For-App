@@ -124,7 +124,7 @@ class SettingsActivity : BaseActivity() {
         card.elevation = dp(1).toFloat()
         card.setPadding(dp(14), dp(14), dp(14), dp(14))
         val logo = FrameLayout(this)
-        logo.background = rounded(0xFFF6F1E7.toInt(), dp(16).toFloat(), C.STROKE, 1)
+        logo.background = rounded(C.SURFACE2, dp(16).toFloat(), C.STROKE, 1)
         logo.addView(ImageView(this).apply { setImageResource(R.drawable.ic_launcher_fg); scaleType = ImageView.ScaleType.CENTER_CROP },
             FrameLayout.LayoutParams(MATCH, MATCH))
         logo.clipToOutline = true
@@ -223,6 +223,14 @@ class SettingsActivity : BaseActivity() {
 
         // Interface
         val ui = group(getString(R.string.interface_))
+        // v8 step 2 — dark mode: default Light, persisted. The activity recreates
+        // itself so every row rebuilds in the new palette; the drawing screen and
+        // the gallery pick the change up in their onResume().
+        switchRow(ui, Icon.DARK, getString(R.string.dark_mode), getString(R.string.dark_mode_hint), prefs.darkMode) {
+            prefs.darkMode = it
+            C.applyTheme(it)
+            recreate()
+        }
         switchRow(ui, Icon.SWIPE, getString(R.string.left_handed), getString(R.string.left_handed_hint), prefs.leftHanded) { prefs.leftHanded = it }
         switchRow(ui, Icon.TUNE, getString(R.string.show_side_bar), getString(R.string.side_bar_hint), !prefs.sidebarHidden) { prefs.sidebarHidden = !it }
 
