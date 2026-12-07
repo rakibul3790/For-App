@@ -1,6 +1,9 @@
 package com.rakib.inknest
 
 import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.OutputStream
@@ -77,6 +80,18 @@ object PsdWriter {
             val c = android.graphics.Canvas(bmp)
             c.translate(-left.toFloat(), -top.toFloat())
             TextRender.draw(c, t)
+            // v8 step 5 — a mask on the text layer hides the text where painted.
+            if (l.hasMask && l.maskVisible) {
+                val mp = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+                val tx0 = floor(left.toFloat() / TILE).toInt().coerceAtLeast(0)
+                val tx1 = floor((right - 1).toFloat() / TILE).toInt().coerceAtMost(doc.cols - 1)
+                val ty0 = floor(top.toFloat() / TILE).toInt().coerceAtLeast(0)
+                val ty1 = floor((bottom - 1).toFloat() / TILE).toInt().coerceAtMost(doc.rows - 1)
+                for (ty in ty0..ty1) for (tx in tx0..tx1) {
+                    val mt = l.maskTiles[ty * doc.cols + tx] ?: continue
+                    c.drawBitmap(mt.bitmap, tx * TILE - left.toFloat(), ty * TILE - top.toFloat(), mp)
+                }
+            }
             val px = IntArray(w * h)
             bmp.getPixels(px, 0, w, 0, 0, w, h)
             bmp.recycle()
@@ -112,6 +127,19 @@ object PsdWriter {
         for (r in minR..maxR) for (c in minC..maxC) {
             val t = l.tiles[r * doc.cols + c] ?: continue
             t.bitmap.getPixels(tilePx, 0, TILE, 0, 0, TILE, TILE)
+            // v8 step 5 — a mask on the layer hides it where painted: multiply
+            // the alpha by (1 − mask alpha), the same as the canvas does.
+            val mt = if (l.hasMask && l.maskVisible) l.maskTiles[r * doc.cols + c] else null
+            if (mt != null) {
+                val mpx = IntArray(TILE * TILE)
+                mt.bitmap.getPixels(mpx, 0, TILE, 0, 0, TILE, TILE)
+                for (k in tilePx.indices) {
+                    val ma = mpx[k] ushr 24
+                    if (ma == 0) continue
+                    val al = tilePx[k] ushr 24
+                    tilePx[k] = ((al * (255 - ma) / 255) shl 24) or (tilePx[k] and 0x00FFFFFF)
+                }
+            }
             val ox = c * TILE - left; val oy = r * TILE - top
             val cw = minOf(TILE, w - ox); val ch = minOf(TILE, h - oy)
             for (y in 0 until ch) {

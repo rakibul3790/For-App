@@ -233,13 +233,27 @@ class StrokeEngine(
     private val mode: ToolKind,
     color: Int,
     private val gamma: Float,
-    private val symmetry: Boolean
+    private val symmetry: Boolean,
+    /** v8 step 5 — when true, dabs paint the layer's mask instead of its
+     *  pixels: black hides, white ([maskWhite]) reveals. Only the Brush tool
+     *  ever constructs a mask stroke (see CanvasView.beginStroke). */
+    private val maskMode: Boolean = false,
+    private val maskWhite: Boolean = false
 ) {
-    val edit = TileEdit(layer)
+    private val tileEdit = TileEdit(layer)
+    private val maskEdit = MaskTileEdit(layer)
+    /** The undo record for this stroke: mask tiles when painting a mask. */
+    val edit: UndoEntry get() = if (maskMode) maskEdit else tileEdit
+    private fun record(idx: Int) { if (maskMode) maskEdit.record(idx) else tileEdit.record(idx) }
+    private fun tileAt(idx: Int): Tile? = if (maskMode) layer.maskTiles[idx] else layer.tiles[idx]
+    private fun setTile(idx: Int, t: Tile) { if (maskMode) layer.maskTiles[idx] = t else layer.tiles[idx] = t }
+    private fun markTileDirty(idx: Int) { if (maskMode) layer.maskDirty.add(idx) else layer.dirty.add(idx) }
     var touched = false
         private set
 
-    private val solid = color or 0xFF000000.toInt()
+    /** Mask paint is always black: white (reveal) works by erasing mask alpha
+     *  (DST_OUT), so the paint colour itself is irrelevant there. */
+    private val solid = if (maskMode) 0xFF000000.toInt() else color or 0xFF000000.toInt()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val grainShader: BitmapShader? =
         if (brush.grain > 0.01f && mode != ToolKind.SMUDGE) {
@@ -410,7 +424,8 @@ class StrokeEngine(
         paint.alpha = a
         paint.xfermode = when {
             mode == ToolKind.ERASE -> eraseMode
-            layer.alphaLock -> atopMode
+            maskMode && maskWhite -> eraseMode // white reveals: erase mask alpha
+            !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
         val ext = r * 1.45f + 2f
@@ -420,13 +435,14 @@ class StrokeEngine(
         val ty1 = floor((cy + ext) / TILE).toInt().coerceAtMost(doc.rows - 1)
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
             val idx = ty * doc.cols + tx
-            val existing = layer.tiles[idx]
+            val existing = tileAt(idx)
             val tile: Tile
             if (existing == null) {
-                if (mode == ToolKind.ERASE || layer.alphaLock) continue
-                edit.record(idx); tile = Tile.blank(); layer.tiles[idx] = tile
-            } else { edit.record(idx); tile = existing }
-            layer.dirty.add(idx)
+                // Revealing (white) on a blank mask tile has nothing to reveal.
+                if (mode == ToolKind.ERASE || (!maskMode && layer.alphaLock) || (maskMode && maskWhite)) continue
+                record(idx); tile = Tile.blank(); setTile(idx, tile)
+            } else { record(idx); tile = existing }
+            markTileDirty(idx)
             touched = true
             val c = tile.canvas
             c.save()
@@ -453,24 +469,26 @@ class StrokeEngine(
         paint.alpha = a
         paint.xfermode = when {
             mode == ToolKind.ERASE -> eraseMode
-            layer.alphaLock -> atopMode
+            maskMode && maskWhite -> eraseMode // white reveals: erase mask alpha
+            !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
         val ellipse = round < 0.98f
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
             val idx = ty * doc.cols + tx
-            val existing = layer.tiles[idx]
+            val existing = tileAt(idx)
             val tile: Tile
             if (existing == null) {
-                if (mode == ToolKind.ERASE || layer.alphaLock) continue
-                edit.record(idx)
+                // Revealing (white) on a blank mask tile has nothing to reveal.
+                if (mode == ToolKind.ERASE || (!maskMode && layer.alphaLock) || (maskMode && maskWhite)) continue
+                record(idx)
                 tile = Tile.blank()
-                layer.tiles[idx] = tile
+                setTile(idx, tile)
             } else {
-                edit.record(idx)
+                record(idx)
                 tile = existing
             }
-            layer.dirty.add(idx)
+            markTileDirty(idx)
             touched = true
             val c = tile.canvas
             c.save()
@@ -528,11 +546,11 @@ class StrokeEngine(
                 val tile: Tile
                 if (existing == null) {
                     if (layer.alphaLock) continue
-                    edit.record(idx)
+                    record(idx)
                     tile = Tile.blank()
                     layer.tiles[idx] = tile
                 } else {
-                    edit.record(idx)
+                    record(idx)
                     tile = existing
                 }
                 layer.dirty.add(idx)

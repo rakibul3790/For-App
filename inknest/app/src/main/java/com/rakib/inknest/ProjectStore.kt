@@ -36,7 +36,7 @@ object ProjectStore {
 
     class Loaded(val doc: Document, val name: String, val folder: String, val created: Long)
 
-    private class Write(val uid: String, val idx: Int, val bmp: Bitmap?)
+    private class Write(val uid: String, val idx: Int, val bmp: Bitmap?, val mask: Boolean = false)
 
     fun root(ctx: Context): File = File(ctx.filesDir, "projects").also { it.mkdirs() }
     fun dir(ctx: Context, id: String) = File(root(ctx), id)
@@ -121,6 +121,12 @@ object ProjectStore {
                 put("bold", t.bold); put("italic", t.italic)
                 put("x", t.x.toDouble()); put("y", t.y.toDouble()); put("rotation", t.rotation.toDouble())
             }) }
+            // v8 step 5 — layer mask: optional, old files simply lack it.
+            // The mask tiles live in layers/<uid>/mask/<tile>.png.
+            if (l.hasMask) {
+                put("mask", true)
+                put("maskVisible", l.maskVisible)
+            }
         })
         j.put("layers", arr)
         val used = doc.layers.map { it.group }.toHashSet()
@@ -141,6 +147,12 @@ object ProjectStore {
                 out.add(Write(l.uid, i, l.tiles[i]?.bitmap?.copy(Bitmap.Config.ARGB_8888, false)))
             }
             l.dirty.clear()
+            // v8 step 5 — mask tiles are saved beside the layer's tiles.
+            for (i in l.maskDirty) {
+                if (i !in l.maskTiles.indices) continue
+                out.add(Write(l.uid, i, l.maskTiles[i]?.bitmap?.copy(Bitmap.Config.ARGB_8888, false), mask = true))
+            }
+            l.maskDirty.clear()
         }
         return out
     }
@@ -169,8 +181,9 @@ object ProjectStore {
         val json = docJson(doc, name, folder, created).toString()
         val writes = collect(doc)
         val uids = doc.layers.map { it.uid }.toHashSet()
+        val maskUids = doc.layers.filter { it.hasMask }.map { it.uid }.toHashSet()
         val thumb = thumbOf(doc)
-        io.execute { writeFiles(dir, json, writes, uids, thumb) }
+        io.execute { writeFiles(dir, json, writes, uids, thumb, maskUids) }
     }
 
     /** Creates a new project from an in-memory document (any thread). Returns its id. */
@@ -180,15 +193,15 @@ object ProjectStore {
         dir.mkdirs()
         for (l in doc.layers) l.markAllDirty()
         val now = System.currentTimeMillis()
-        writeFiles(dir, docJson(doc, name, folder, now).toString(), collect(doc), doc.layers.map { it.uid }.toHashSet(), thumbOf(doc))
+        writeFiles(dir, docJson(doc, name, folder, now).toString(), collect(doc), doc.layers.map { it.uid }.toHashSet(), thumbOf(doc), doc.layers.filter { it.hasMask }.map { it.uid }.toHashSet())
         return id
     }
 
-    private fun writeFiles(dir: File, json: String, writes: List<Write>, uids: Set<String>, thumb: Bitmap?) {
+    private fun writeFiles(dir: File, json: String, writes: List<Write>, uids: Set<String>, thumb: Bitmap?, maskUids: Set<String> = emptySet()) {
         try {
             dir.mkdirs()
             for (w in writes) {
-                val f = File(dir, "layers/${w.uid}/${w.idx}.png")
+                val f = File(dir, if (w.mask) "layers/${w.uid}/mask/${w.idx}.png" else "layers/${w.uid}/${w.idx}.png")
                 val b = w.bmp
                 if (b == null) f.delete() else {
                     f.parentFile?.mkdirs()
@@ -208,6 +221,13 @@ object ProjectStore {
             jt.writeText(json)
             if (!moveFile(jt, jsonFile)) throw java.io.IOException("Could not save project.json")
             File(dir, "layers").listFiles()?.forEach { if (it.isDirectory && it.name !in uids) it.deleteRecursively() }
+            // v8 step 5 — a layer whose mask was deleted must not keep stale mask
+            // files: the loader only reads mask tiles when project.json says the
+            // layer has a mask, but a later new mask on the same layer would
+            // otherwise resurrect the old paint.
+            File(dir, "layers").listFiles()?.forEach { layerDir ->
+                if (layerDir.isDirectory && layerDir.name !in maskUids) File(layerDir, "mask").deleteRecursively()
+            }
             if (thumb != null) {
                 val tt = File(dir, "thumb.png.tmp")
                 FileOutputStream(tt).use { thumb.compress(Bitmap.CompressFormat.PNG, 90, it) }
@@ -270,6 +290,19 @@ object ProjectStore {
                 if (idx !in l.tiles.indices) return@forEach
                 val b = BitmapFactory.decodeFile(f.path, opts) ?: run { skippedTiles++; return@forEach }
                 if (b.width == TILE && b.height == TILE) l.tiles[idx] = Tile(b) else { b.recycle(); skippedTiles++ }
+            }
+            // v8 step 5 — layer mask: absent in old files (no mask). A missing
+            // mask tile hides nothing.
+            if (o.optBoolean("mask", false)) {
+                l.hasMask = true
+                l.maskVisible = o.optBoolean("maskVisible", true)
+                File(dir, "layers/${l.uid}/mask").listFiles()?.forEach { f ->
+                    if (!f.name.endsWith(".png")) return@forEach
+                    val idx = f.name.removeSuffix(".png").toIntOrNull() ?: return@forEach
+                    if (idx !in l.maskTiles.indices) return@forEach
+                    val b = BitmapFactory.decodeFile(f.path, opts) ?: run { skippedTiles++; return@forEach }
+                    if (b.width == TILE && b.height == TILE) l.maskTiles[idx] = Tile(b) else { b.recycle(); skippedTiles++ }
+                }
             }
             doc.layers.add(l)
         }

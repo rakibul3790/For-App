@@ -1215,13 +1215,22 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     // ------------------------------------------------------------ v6: floating colour-set panel
     /** The floating colour-set panel (landscape strip): a small rounded
-     *  panel with a grid of colours, hidden by default. The palette button
-     *  in the strip toggles it. Tapping a colour sets it as the current
+     *  panel showing the user's colour sets, hidden by default. The palette
+     *  button in the strip toggles it. Tapping a colour sets it as the current
      *  colour, then hides the panel. Tapping outside the panel (the scrim)
-     *  or the × hides it. */
+     *  or the × hides it. v8 step 5: the fixed 12 colours are gone — the panel
+     *  now shows the user's sets from ColorSetStore (same as Color Studio),
+     *  with a set picker, add-current and long-press remove. */
     private fun toggleColorSetPanel() {
         if (colorSetPanel != null) hideColorSetPanel() else showColorSetPanel()
     }
+
+    /** The user's colour sets, shared with the full Color Studio panel. */
+    private fun colorSets() = ColorSetStore(
+        prefs,
+        getString(R.string.palette_basic), getString(R.string.palette_graphite),
+        getString(R.string.palette_skin), getString(R.string.palette_mine)
+    )
 
     private fun showColorSetPanel() {
         if (!::ui.isInitialized || colorSetPanel != null) return
@@ -1232,45 +1241,104 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         ui.addView(scrim, flp(MATCH, MATCH, Gravity.NO_GRAVITY))
         colorSetScrim = scrim
-        // Panel: rounded card with a 4×3 grid of colours + a close button.
+        // Panel: rounded card, fixed width so the set chips and the colour
+        // grid line up. Content is built by refreshColorSetPanel(), which
+        // re-runs after every change (set picked, colour added/removed).
         val panel = vbox().apply {
             background = rounded(C.PANEL, dp(16).toFloat(), C.STROKE, 1)
             elevation = dp(8).toFloat()
             setPadding(dp(10), dp(8), dp(10), dp(10))
         }
-        val head = hbox().apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(label(getString(R.string.color_studio), 12f, C.TEXT, true), llp(0, WRAP, 1f))
-        val closeBtn = IconButton(this, Icon.CLOSE, null, 16).onClick { hideColorSetPanel() }
-        head.addView(closeBtn, llp(dp(28), dp(28)))
-        panel.addView(head, llp(MATCH, WRAP))
-        val set = intArrayOf(
-            0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFF9E9E9E.toInt(), 0xFFD32F2F.toInt(),
-            0xFFFF9800.toInt(), 0xFFFFEB3B.toInt(), 0xFF4CAF50.toInt(), 0xFF009688.toInt(),
-            0xFF3B6FD8.toInt(), 0xFF9C27B0.toInt(), 0xFFE91E63.toInt(), 0xFF795548.toInt()
-        )
-        for (row in 0 until 3) {
-            val rowBox = hbox().apply { gravity = Gravity.CENTER }
-            for (col in 0 until 4) {
-                val c = set[row * 4 + col]
-                val cell = View(this).apply {
-                    background = rounded(c, dp(5).toFloat(), 0x22000000, 1)
-                    contentDescription = getString(R.string.color_studio)
-                    setOnClickListener { pickColorFromSet(c) }
-                }
-                rowBox.addView(cell, llp(dp(30), dp(30)).apply {
-                    if (col > 0) leftMargin = dp(6)
-                    topMargin = dp(6)
-                })
-            }
-            panel.addView(rowBox, llp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        }
         // Sit just right of the strip (strip ends ~132dp from the left edge),
         // vertically centred, so it never covers the strip itself.
         val side = if (prefs.leftHanded) Gravity.END else Gravity.START
-        ui.addView(panel, flp(WRAP, WRAP, Gravity.CENTER_VERTICAL or side).apply {
+        ui.addView(panel, flp(dp(196), WRAP, Gravity.CENTER_VERTICAL or side).apply {
             if (prefs.leftHanded) rightMargin = dp(140) else leftMargin = dp(140)
         })
         colorSetPanel = panel
+        refreshColorSetPanel()
+    }
+
+    /** Rebuilds the floating colour-set panel from the user's sets: the active
+     *  set's name, a scrollable row of sets to pick from, the set's colours
+     *  (tap to use, long-press to remove from your own sets), "+ Add current"
+     *  and a link to the full Colour Studio for rename / delete / new set. */
+    private fun refreshColorSetPanel() {
+        val panel = colorSetPanel as? LinearLayout ?: return
+        panel.removeAllViews()
+        val store = colorSets()
+        val active = store.activeName()
+        val user = store.isUserSet(active)
+        val head = hbox().apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(label(active, 13f, C.TEXT, true), llp(0, WRAP, 1f))
+        head.addView(IconButton(this, Icon.CLOSE, null, 16).onClick { hideColorSetPanel() }, llp(dp(28), dp(28)))
+        panel.addView(head, llp(MATCH, WRAP))
+        val chips = hbox()
+        for (n in store.builtIn().keys + store.userSets().keys) {
+            chips.addView(chip(n, n == active) {
+                prefs.activePalette = n
+                refreshColorSetPanel()
+            }, llp(WRAP, WRAP).apply { rightMargin = dp(6) })
+        }
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        hs.addView(chips)
+        panel.addView(hs, llp(MATCH, WRAP).apply { topMargin = dp(6) })
+        val colors = store.colorsOf(active)
+        val grid = vbox()
+        if (colors.isEmpty()) {
+            grid.addView(label(getString(R.string.palette_empty), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+        } else {
+            var row = 0
+            while (row * 4 < colors.size) {
+                val rowBox = hbox().apply { gravity = Gravity.CENTER }
+                for (col in 0 until 4) {
+                    val idx = row * 4 + col
+                    if (idx >= colors.size) break
+                    val c = colors[idx]
+                    val cell = View(this).apply {
+                        background = rounded(c, dp(5).toFloat(), 0x22000000, 1)
+                        contentDescription = getString(R.string.color_studio)
+                        setOnClickListener { pickColorFromSet(c) }
+                        if (user) setOnLongClickListener {
+                            store.removeColor(active, c)
+                            refreshColorSetPanel()
+                            true
+                        }
+                    }
+                    rowBox.addView(cell, llp(dp(30), dp(30)).apply {
+                        if (col > 0) leftMargin = dp(6)
+                        topMargin = dp(6)
+                    })
+                }
+                grid.addView(rowBox, llp(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
+                row++
+            }
+        }
+        if (colors.size > 16) {
+            val scroll = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+            scroll.addView(grid)
+            panel.addView(scroll, llp(MATCH, dp(150)).apply { topMargin = dp(2) })
+        } else {
+            panel.addView(grid, llp(MATCH, WRAP).apply { topMargin = dp(2) })
+        }
+        panel.addView(actionButton("+ " + getString(R.string.add_current)) {
+            if (user) {
+                store.addColor(active, color)
+            } else {
+                // Built-in sets cannot be edited: the colour goes to My colours.
+                store.addToMine(color)
+                toast(getString(R.string.added_to_my_colours))
+            }
+            refreshColorSetPanel()
+        }, llp(MATCH, WRAP).apply { topMargin = dp(8) })
+        panel.addView(actionButton(getString(R.string.all_color_sets)) {
+            hideColorSetPanel()
+            togglePanel("color")
+        }, llp(MATCH, WRAP).apply { topMargin = dp(6) })
+        panel.addView(label(
+            getString(if (user) R.string.palette_mine_empty else R.string.builtin_set_hint),
+            11f, C.TEXT2
+        ).apply { setPadding(0, dp(6), 0, 0) }, llp(MATCH, WRAP))
     }
 
     private fun hideColorSetPanel() {

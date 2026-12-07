@@ -119,6 +119,9 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var stroke: StrokeEngine? = null
     private var liq: LiquifyEngine? = null
     private var strokeKind = ToolKind.PAINT
+    /** v8 step 5 — true while the current stroke paints the active layer's mask. */
+    private var strokeMask = false
+    private var strokeMaskWhite = false
     private var snapped = false
     private var qx = FloatArray(512)
     private var qy = FloatArray(512)
@@ -1118,7 +1121,13 @@ class CanvasView(ctx: Context) : View(ctx) {
             invalidate()
             return
         }
+        // v8 step 5 — painting on the active layer's mask: the brush paints the
+        // mask (black hides, white reveals) instead of the layer's pixels, with
+        // the brush size/opacity as-is. Only the Brush tool does this; eraser,
+        // smudge, fill and the rest keep working on the layer itself.
+        val maskPainting = layer.hasMask && layer.maskActive && tool == Tool.BRUSH && !eraser
         val kind = when {
+            maskPainting -> ToolKind.PAINT
             eraser || tool == Tool.ERASER -> ToolKind.ERASE
             tool == Tool.SMUDGE -> ToolKind.SMUDGE
             else -> ToolKind.PAINT
@@ -1132,9 +1141,11 @@ class CanvasView(ctx: Context) : View(ctx) {
         // Full brush size as the radius (not size/2): generous on purpose, so
         // scatter/taper can never paint outside the dirty rect.
         strokeRadiusDoc = brush.size
-        val s = StrokeEngine(d, layer, brush, kind, color, gamma, symmetry)
+        val s = StrokeEngine(d, layer, brush, kind, color, gamma, symmetry, maskMode = maskPainting, maskWhite = layer.maskPaintWhite)
         stroke = s
         strokeKind = kind
+        strokeMask = maskPainting
+        strokeMaskWhite = layer.maskPaintWhite
         snapped = false
         mode = M_DRAW
         val p = toDoc(e.x, e.y)
@@ -1236,7 +1247,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         s.end()
         if (s.touched) s.edit.swap(d)
         val pr = (qp / max(1, qn)).coerceIn(0.05f, 1f)
-        val ns = StrokeEngine(d, d.active, b, strokeKind, color, gamma, symmetry)
+        val ns = StrokeEngine(d, d.active, b, strokeKind, color, gamma, symmetry, maskMode = strokeMask, maskWhite = strokeMaskWhite)
         val pts = res.points
         ns.begin(pts[0], pts[1], pr, 0f, 0f)
         var k = 2

@@ -166,7 +166,7 @@ enum class LayerBlend(val label: String, val mode: BlendMode) {
 data class LayerProps(
     val name: String, val opacity: Float, val blend: LayerBlend, val visible: Boolean,
     val locked: Boolean, val alphaLock: Boolean, val clipping: Boolean, val reference: Boolean,
-    val group: String = ""
+    val group: String = "", val maskVisible: Boolean = true
 )
 
 /** A folder of layers. Its members are always next to each other in the layer list. */
@@ -218,13 +218,28 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     var text: TextData? = null
     /** True when this layer holds editable text instead of (only) pixels. */
     val isText: Boolean get() = text != null
+    /** v8 step 5 — layer mask, on the same tile grid as the layer. A mask tile
+     *  pixel's ALPHA is how much of the layer it hides (black paint = hide,
+     *  white paint = reveal, by erasing mask alpha). A missing tile hides
+     *  nothing, so a fresh mask starts fully revealing and costs no memory
+     *  until it is painted on. */
+    val maskTiles: Array<Tile?> = arrayOfNulls(cols * rows)
+    var hasMask = false
+    var maskVisible = true
+    /** Session-only: while true, brush strokes paint this mask instead of the layer. */
+    var maskActive = false
+    /** Session-only: false = paint black (hide), true = paint white (reveal). */
+    var maskPaintWhite = false
+    /** Tile indexes changed since the last save (null tile = file to delete). */
+    val maskDirty = HashSet<Int>()
+    var maskThumb: Bitmap? = null
 
     fun markAllDirty() { for (i in tiles.indices) dirty.add(i); thumbDirty = true }
-    fun props() = LayerProps(name, opacity, blend, visible, locked, alphaLock, clipping, reference, group)
+    fun props() = LayerProps(name, opacity, blend, visible, locked, alphaLock, clipping, reference, group, maskVisible)
     fun apply(p: LayerProps) {
         name = p.name; opacity = p.opacity; blend = p.blend; visible = p.visible
         locked = p.locked; alphaLock = p.alphaLock; clipping = p.clipping; reference = p.reference
-        group = p.group
+        group = p.group; maskVisible = p.maskVisible
         thumbDirty = true
     }
 
@@ -233,6 +248,12 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
         for (i in tiles.indices) l.tiles[i] = tiles[i]?.copy()
         l.apply(props().copy(name = newName))
         l.text = text?.copy()
+        // v8 step 5 — a duplicate keeps the mask (paint and visibility), but
+        // not the session-only "paint on mask" state.
+        for (i in maskTiles.indices) l.maskTiles[i] = maskTiles[i]?.copy()
+        l.hasMask = hasMask
+        l.maskVisible = maskVisible
+        l.maskDirty.addAll(maskDirty)
         l.markAllDirty()
         return l
     }
@@ -408,6 +429,49 @@ class TextEdit(private val layer: Layer, private var data: TextData?) : UndoEntr
         layer.text = data
         data = cur
         layer.thumbDirty = true
+    }
+}
+
+/** v8 step 5 — swaps a layer's mask tiles (paint / delete / apply mask).
+ *  [savedHasMask] is swapped too, so undoing a mask delete brings the mask
+ *  back and redoing an apply does not resurrect it. Create the edit BEFORE
+ *  changing the mask, like TileEdit. */
+class MaskTileEdit(private val layer: Layer) : UndoEntry() {
+    val saved = HashMap<Int, Tile?>()
+    private var savedHasMask = layer.hasMask
+    val isEmpty: Boolean get() = saved.isEmpty() && savedHasMask == layer.hasMask
+
+    fun record(i: Int) {
+        if (!saved.containsKey(i)) saved[i] = layer.maskTiles[i]?.copy()
+    }
+
+    override fun swap(doc: Document) {
+        for (e in saved.entries) {
+            val cur = layer.maskTiles[e.key]
+            layer.maskTiles[e.key] = e.value
+            e.setValue(cur)
+            layer.maskDirty.add(e.key)
+        }
+        val curHas = layer.hasMask
+        layer.hasMask = savedHasMask
+        savedHasMask = curHas
+        layer.thumbDirty = true
+    }
+
+    override val bytes: Long get() = saved.size.toLong() * TILE * TILE * 4
+}
+
+/** v8 step 5 — swaps the colouring-mode state. Flatten turns the mode off
+ *  (the Line Art layer is merged in); undo must turn it back on together
+ *  with the restored layers. Create BEFORE changing the mode, like PaperEdit. */
+class ColouringEdit(private var mode: Boolean, private var uid: String?) : UndoEntry() {
+    override fun swap(doc: Document) {
+        val m = doc.colouringMode
+        val u = doc.lineArtUid
+        doc.colouringMode = mode
+        doc.lineArtUid = uid
+        mode = m
+        uid = u
     }
 }
 

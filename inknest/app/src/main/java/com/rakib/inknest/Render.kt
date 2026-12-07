@@ -9,6 +9,8 @@ import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -122,6 +124,35 @@ object Renderer {
         val ty0 = floor(vis.top / TILE).toInt().coerceAtLeast(0)
         val ty1 = floor((vis.bottom - 0.001f) / TILE).toInt().coerceAtMost(doc.rows - 1)
         if (tx0 > tx1 || ty0 > ty1) return
+        // v8 step 5 — a layer mask hides the layer where the mask is painted:
+        // the layer is drawn into an offscreen buffer, the mask punches holes
+        // in it (DST_OUT removes where the mask is opaque), and the buffer is
+        // then composited with the layer's opacity/blend — the same saveLayer
+        // shape the clipping groups in drawRun use. Text on the layer is
+        // masked the same way. When the mask is hidden, the layer draws as-is.
+        if (layer.hasMask && layer.maskVisible && layer.maskTiles.any { it != null }) {
+            p.reset()
+            p.isFilterBitmap = filter
+            p.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+            if (mode != null && mode != BlendMode.SRC_OVER) p.blendMode = mode
+            p.colorFilter = layer.previewFilter
+            val sc = c.saveLayer(vis, p)
+            val np = Paint(Paint.FILTER_BITMAP_FLAG)
+            np.isFilterBitmap = filter
+            for (ty in ty0..ty1) for (tx in tx0..tx1) {
+                val t = layer.tiles[ty * doc.cols + tx] ?: continue
+                c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), np)
+            }
+            layer.text?.let { TextRender.draw(c, it, 1f, null) }
+            val mp = Paint(Paint.FILTER_BITMAP_FLAG)
+            mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            for (ty in ty0..ty1) for (tx in tx0..tx1) {
+                val t = layer.maskTiles[ty * doc.cols + tx] ?: continue
+                c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), mp)
+            }
+            c.restoreToCount(sc)
+            return
+        }
         p.reset()
         p.isFilterBitmap = filter
         p.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
@@ -183,6 +214,34 @@ object Renderer {
         }
         // v8 step 4 — text layers show their text in the thumbnail too.
         layer.text?.let { TextRender.draw(c, it) }
+        // v8 step 5 — the thumbnail shows the layer as masked (text included:
+        // it is drawn before the punch-out, like in drawTiles).
+        if (layer.hasMask && layer.maskVisible) {
+            val mp = Paint(Paint.FILTER_BITMAP_FLAG)
+            mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
+                val t = layer.maskTiles[ty * doc.cols + tx] ?: continue
+                c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), mp)
+            }
+        }
+        return b
+    }
+
+    /** Small greyscale preview of a layer's mask: white where the layer shows,
+     *  black where the mask hides it. */
+    fun maskThumb(doc: Document, layer: Layer, maxPx: Int): Bitmap {
+        val s = maxPx.toFloat() / max(doc.width, doc.height)
+        val w = max(1, (doc.width * s).roundToInt())
+        val h = max(1, (doc.height * s).roundToInt())
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(0xFFFFFFFF.toInt())
+        c.scale(s, s)
+        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
+            val t = layer.maskTiles[ty * doc.cols + tx] ?: continue
+            c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
+        }
         return b
     }
 

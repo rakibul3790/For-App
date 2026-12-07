@@ -8,11 +8,13 @@ import kotlin.math.abs
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 class LayersPanel(private val a: DrawActivity, private val doc: Document) {
@@ -56,6 +58,16 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         return l.thumb
     }
 
+    /** v8 step 5 — greyscale mask preview, rebuilt together with the layer
+     *  thumbnail (both are invalidated by thumbDirty). Call BEFORE thumbFor(),
+     *  which clears the flag. */
+    private fun maskThumbFor(l: Layer): android.graphics.Bitmap? {
+        if (l.thumbDirty || l.maskThumb == null) {
+            l.maskThumb = try { Renderer.maskThumb(doc, l, a.dp(28)) } catch (e: Throwable) { null }
+        }
+        return l.maskThumb
+    }
+
     private fun buildList() {
         list.removeAllViews()
         rows.clear(); rowLayer.clear()
@@ -74,11 +86,29 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             if (g != null && !g.visible) row.alpha = 0.55f
             row.background = if (active) rounded(C.SURFACE2, a.dp(12).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(12).toFloat())
             if (l.clipping) row.addView(ImageView(a).apply { setImageDrawable(IconDrawable(Icon.CLIP, C.TEXT2)) }, llp(a.dp(14), a.dp(14)).apply { rightMargin = a.dp(4) })
+            // v8 step 5 — the mask thumbnail is read before the layer thumbnail
+            // (thumbFor clears thumbDirty, which the mask preview shares).
+            val mtBmp = if (l.hasMask) maskThumbFor(l) else null
             val th = ImageView(a)
             th.scaleType = ImageView.ScaleType.FIT_CENTER
             th.background = rounded(doc.paperColor or 0xFF000000.toInt(), a.dp(6).toFloat())
             th.setImageBitmap(thumbFor(l))
             row.addView(th, llp(a.dp(46), a.dp(46)))
+            // v8 step 5 — the mask thumbnail. Tapping it toggles "paint on mask":
+            // brush strokes then paint the mask instead of the layer.
+            if (l.hasMask) {
+                val mt = ImageView(a)
+                mt.scaleType = ImageView.ScaleType.FIT_CENTER
+                mt.background = rounded(0xFFFFFFFF.toInt(), a.dp(6).toFloat(), if (l.maskActive) C.ACCENT else C.STROKE, if (l.maskActive) a.dp(2) else 1)
+                mt.setImageBitmap(mtBmp)
+                mt.tooltipText = a.getString(R.string.mask_paint)
+                mt.setOnClickListener {
+                    l.maskActive = !l.maskActive
+                    if (l.maskActive) a.flash(a.getString(R.string.mask_paint_hint))
+                    changed()
+                }
+                row.addView(mt, llp(a.dp(28), a.dp(28)).apply { leftMargin = a.dp(6) })
+            }
             val texts = a.vbox()
             texts.addView(a.label(l.name, 14f, if (active) C.ACCENT else C.TEXT, active).apply { maxLines = 1 })
             val sub = StringBuilder("${l.blend.label} (${(l.opacity * 100).roundToInt()}%)")
@@ -87,6 +117,9 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             if (doc.isLineArt(l)) sub.append(" · ").append(a.getString(R.string.line_art))
             if (l.alphaLock) sub.append(" · ").append(a.getString(R.string.alpha_lock_short))
             if (l.reference) sub.append(" · ").append(a.getString(R.string.reference_short))
+            // v8 step 5 — a mask on the layer, and whether it is being painted on.
+            if (l.hasMask) sub.append(" · ").append(a.getString(R.string.mask))
+            if (l.maskActive) sub.append(" · ").append(a.getString(R.string.mask_paint))
             texts.addView(a.label(sub.toString(), 11f, C.TEXT2).apply { maxLines = 1 })
             row.addView(texts, llp(0, WRAP, 1f).apply { leftMargin = a.dp(10) })
             val eye = IconButton(a, if (l.visible) Icon.EYE else Icon.EYE_OFF).onClick {
@@ -262,6 +295,31 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         props.addView(a.switchRow(a.getString(R.string.reference_layer), l.reference) {
             val e = PropsEdit(l, l.props()); l.reference = it; doc.undo.push(e); changed(false)
         })
+        // v8 step 5 — layer mask (mockup D8): add one, then paint on it with
+        // the brush (black hides, white shows), hide/show it, apply it into
+        // the layer's alpha, or delete it.
+        props.addView(a.sectionTitle(a.getString(R.string.mask)))
+        if (!l.hasMask) {
+            props.addView(a.actionButton(a.getString(R.string.mask_add)) { addMask(l) }, llp(MATCH, WRAP).apply { topMargin = a.dp(4) })
+        } else {
+            props.addView(a.switchRow(a.getString(R.string.mask_paint), l.maskActive) {
+                l.maskActive = it
+                if (it) a.flash(a.getString(R.string.mask_paint_hint))
+                changed()
+            })
+            props.addView(a.switchRow(a.getString(R.string.mask_visible), l.maskVisible) {
+                val e = PropsEdit(l, l.props()); l.maskVisible = it; doc.undo.push(e); changed()
+            })
+            val bw = a.hbox()
+            bw.addView(a.chip(a.getString(R.string.mask_black), !l.maskPaintWhite) { l.maskPaintWhite = false; changed() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+            bw.addView(a.chip(a.getString(R.string.mask_white), l.maskPaintWhite) { l.maskPaintWhite = true; changed() }, llp(WRAP, WRAP))
+            props.addView(bw, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+            val mbtns = listOf(
+                a.actionButton(a.getString(R.string.apply_mask)) { applyMask(l) },
+                a.actionButton(a.getString(R.string.delete_mask)) { deleteMask(l) }
+            )
+            props.addView(a.buttonGrid(2, mbtns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+        }
         // v8 step 3 — pick a different layer as the Line Art. The line art itself
         // shows a hint instead: it is locked and always on top while the mode is on.
         if (doc.colouringMode && !doc.isLineArt(l)) {
@@ -274,7 +332,10 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             a.actionButton(a.getString(R.string.clear_layer)) { clear() },
             if (l.group.isEmpty()) a.actionButton(a.getString(R.string.new_group)) { newGroup() }
             else a.actionButton(a.getString(R.string.leave_group)) { leaveGroup(l) },
-            a.actionButton(a.getString(R.string.group_with_below)) { groupWithBelow() }
+            a.actionButton(a.getString(R.string.group_with_below)) { groupWithBelow() },
+            // v8 step 5 — merge all visible layers, and flatten the whole picture.
+            a.actionButton(a.getString(R.string.merge_visible)) { mergeVisible() },
+            a.actionButton(a.getString(R.string.flatten)) { flatten() }
         )
         props.addView(a.buttonGrid(2, btns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
     }
@@ -400,6 +461,161 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         doc.activeIndex = i - 1
         doc.undo.push(GroupEdit(listOf(edit, stack)))
         changed()
+    }
+
+    // ------------------------------------------------------------ v8 step 5: masks
+
+    private fun addMask(l: Layer) {
+        if (l.hasMask) return
+        val e = MaskTileEdit(l)
+        l.hasMask = true
+        l.maskVisible = true
+        l.thumbDirty = true
+        doc.undo.push(e)
+        a.flash(a.getString(R.string.mask_added))
+        changed()
+    }
+
+    private fun deleteMask(l: Layer) {
+        if (!l.hasMask) return
+        val e = MaskTileEdit(l)
+        for (i in l.maskTiles.indices) if (l.maskTiles[i] != null) e.record(i)
+        for (i in l.maskTiles.indices) l.maskTiles[i] = null
+        l.hasMask = false
+        l.maskActive = false
+        l.thumbDirty = true
+        doc.undo.push(e)
+        a.flash(a.getString(R.string.mask_deleted))
+        changed()
+    }
+
+    /** Bakes the mask into the layer's alpha (layer alpha × (1 − mask alpha))
+     *  and removes the mask. Undoable; a mask with no paint still drops the
+     *  (empty) mask, with nothing to restore. */
+    private fun applyMask(l: Layer) {
+        if (!l.hasMask) return
+        val tileEdit = TileEdit(l)
+        val maskEdit = MaskTileEdit(l)
+        val px = IntArray(TILE * TILE)
+        val mpx = IntArray(TILE * TILE)
+        for (i in l.maskTiles.indices) {
+            val m = l.maskTiles[i] ?: continue
+            val t = l.tiles[i] ?: continue // transparent pixels stay transparent
+            tileEdit.record(i)
+            maskEdit.record(i)
+            t.bitmap.getPixels(px, 0, TILE, 0, 0, TILE, TILE)
+            m.bitmap.getPixels(mpx, 0, TILE, 0, 0, TILE, TILE)
+            for (k in px.indices) {
+                val ma = mpx[k] ushr 24
+                if (ma == 0) continue
+                val al = px[k] ushr 24
+                if (al == 0) continue
+                px[k] = ((al * (255 - ma) / 255) shl 24) or (px[k] and 0x00FFFFFF)
+            }
+            t.bitmap.setPixels(px, 0, TILE, 0, 0, TILE, TILE)
+            l.dirty.add(i)
+        }
+        for (i in l.maskTiles.indices) l.maskTiles[i] = null
+        l.hasMask = false
+        l.maskActive = false
+        l.thumbDirty = true
+        if (!tileEdit.isEmpty || !maskEdit.isEmpty) doc.undo.push(GroupEdit(listOf(tileEdit, maskEdit)))
+        a.flash(a.getString(R.string.mask_applied))
+        changed()
+    }
+
+    // ------------------------------------------------------------ v8 step 5: merge + flatten
+
+    /** True when the text on [t] covers tile (tx, ty). */
+    private fun textCovers(t: TextData, tx: Int, ty: Int): Boolean {
+        val b = TextRender.bounds(t)
+        if (b.isEmpty) return false
+        val x0 = floor(b.left / TILE).toInt()
+        val x1 = floor((b.right - 0.01f) / TILE).toInt()
+        val y0 = floor(b.top / TILE).toInt()
+        val y1 = floor((b.bottom - 0.01f) / TILE).toInt()
+        return tx in x0..x1 && ty in y0..y1
+    }
+
+    /** Renders [layers] (bottom to top) into one new layer: pixels, text and
+     *  masks are all baked in through Renderer.drawLayers, so a text layer
+     *  merged this way keeps its words and a masked layer keeps its holes.
+     *  Null when the render runs out of memory. */
+    private fun renderMerged(layers: List<Layer>, name: String): Layer? {
+        val merged = doc.createLayer(name)
+        return try {
+            val tmpDoc = Document(doc.width, doc.height)
+            tmpDoc.layers.addAll(layers)
+            val full = RectF(0f, 0f, TILE.toFloat(), TILE.toFloat())
+            for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
+                val idx = ty * doc.cols + tx
+                var any = false
+                for (l in layers) {
+                    if (l.tiles[idx] != null) { any = true; break }
+                    if (l.text != null && textCovers(l.text!!, tx, ty)) { any = true; break }
+                }
+                if (!any) continue
+                val t = Tile.blank()
+                val c = t.canvas
+                c.save()
+                c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+                full.offsetTo(tx * TILE.toFloat(), ty * TILE.toFloat())
+                Renderer.drawLayers(c, tmpDoc, full, false)
+                c.restore()
+                merged.tiles[idx] = t
+            }
+            merged.markAllDirty()
+            merged
+        } catch (t: Throwable) { null }
+    }
+
+    /** Merges every visible layer into one layer at the topmost merged
+     *  layer's place. In Colouring Mode the Line Art layer is never merged
+     *  away: it stays on top and everything visible below it merges under it.
+     *  Undoable (the old layers come back). */
+    private fun mergeVisible() {
+        val lineArt = if (doc.colouringMode) doc.lineArtLayer() else null
+        val toMerge = doc.layers.filter { it.visible && doc.shownInGroup(it) && it !== lineArt }
+        if (toMerge.size < 2) { a.toast(a.getString(R.string.nothing_to_merge)); return }
+        val merged = renderMerged(toMerge, a.getString(R.string.merged_layer))
+            ?: run { a.toast(a.getString(R.string.err_memory)); return }
+        // One folder throughout: the merged layer keeps that folder.
+        merged.group = toMerge.map { it.group }.toSet().singleOrNull() ?: ""
+        val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+        val wasActive = doc.active
+        val topIdx = doc.layers.indexOf(toMerge.last())
+        doc.layers.removeAll(toMerge.toSet())
+        val at = topIdx.coerceIn(0, doc.layers.size)
+        doc.layers.add(at, merged)
+        doc.activeIndex = doc.layers.indexOf(wasActive).let { if (it < 0) at else it }
+        doc.fixGroups()
+        doc.ensureLineArtOnTop()
+        doc.undo.push(stack)
+        a.flash(a.getString(R.string.merged_visible))
+        changed()
+    }
+
+    /** Flattens the whole picture into a single layer. Merges EVERY layer —
+     *  visible and hidden — so the Line Art layer is merged in too and
+     *  Colouring Mode turns off; undo restores the layers and the mode
+     *  together (LayerStack + ColouringEdit). */
+    private fun flatten() {
+        if (doc.layers.size <= 1) { a.toast(a.getString(R.string.nothing_to_flatten)); return }
+        val msg = a.getString(if (doc.colouringMode) R.string.flatten_confirm_colouring else R.string.flatten_confirm)
+        a.confirm(a.getString(R.string.flatten), msg, a.getString(R.string.flatten)) {
+            val merged = renderMerged(doc.layers.toList(), a.getString(R.string.flattened_layer))
+                ?: run { a.toast(a.getString(R.string.err_memory)); return@confirm }
+            val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+            val colouring = ColouringEdit(doc.colouringMode, doc.lineArtUid)
+            doc.layers.clear()
+            doc.layers.add(merged)
+            doc.activeIndex = 0
+            doc.colouringMode = false
+            doc.lineArtUid = null
+            doc.undo.push(GroupEdit(listOf(stack, colouring)))
+            a.flash(a.getString(R.string.flattened))
+            changed()
+        }
     }
 
     private fun rename(l: Layer) {
