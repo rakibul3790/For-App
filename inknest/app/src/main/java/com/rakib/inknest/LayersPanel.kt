@@ -433,7 +433,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         var k = doc.groups.size + 1
         var n = a.getString(R.string.group) + " " + k
         while (doc.groups.values.any { it.name == n }) { k++; n = a.getString(R.string.group) + " " + k }
-        n
+        return n
     }
 
     private fun newGroup() {

@@ -130,9 +130,9 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
         m.mapRect(r)
         val vw = image.width.toFloat(); val vh = image.height.toFloat()
         var dx = 0f; var dy = 0f
-        if (r.width >= vw) { if (r.left > 0) dx = -r.left else if (r.right < vw) dx = vw - r.right }
+        if (r.width() >= vw) { if (r.left > 0) dx = -r.left else if (r.right < vw) dx = vw - r.right }
         else { if (r.left < 0) dx = -r.left else if (r.right > vw) dx = vw - r.right }
-        if (r.height >= vh) { if (r.top > 0) dy = -r.top else if (r.bottom < vh) dy = vh - r.bottom }
+        if (r.height() >= vh) { if (r.top > 0) dy = -r.top else if (r.bottom < vh) dy = vh - r.bottom }
         else { if (r.top < 0) dy = -r.top else if (r.bottom > vh) dy = vh - r.bottom }
         if (dx != 0f || dy != 0f) m.postTranslate(dx, dy)
     }
