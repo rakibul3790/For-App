@@ -25,9 +25,11 @@ class Prefs(ctx: Context) {
         sp.getInt(k, d).coerceIn(min, max)
     } catch (_: ClassCastException) { d }
 
+    /** v8 step 1 — English only: the Bengali option was removed, so this always
+     *  returns "en" (an old stored "bn" is ignored, never applied). */
     var language: String
-        get() = str("lang", "en")
-        set(v) { sp.edit().putString("lang", v).apply() }
+        get() = "en"
+        set(v) { if (v == "en") sp.edit().putString("lang", v).apply() }
     var spenSupported: Boolean
         get() = sp.getBoolean("spen_supported", false)
         set(v) = putB("spen_supported", v)
@@ -207,11 +209,9 @@ open class BaseActivity : Activity() {
     lateinit var prefs: Prefs
 
     override fun attachBaseContext(newBase: Context) {
-        // Runs before every activity starts: a corrupt/wrong-type "lang" value must never
-        // crash the app on launch. Only the two shipped languages are accepted.
-        val lang = try { Prefs(newBase).language } catch (_: Throwable) { "en" }
-        val safeLang = if (lang == "bn") "bn" else "en"
-        val locale = Locale.forLanguageTag(safeLang)
+        // v8 step 1 — English only. Runs before every activity starts: a corrupt
+        // "lang" value must never crash the app on launch.
+        val locale = Locale.forLanguageTag("en")
         Locale.setDefault(locale)
         val cfg = Configuration(newBase.resources.configuration)
         cfg.setLocale(locale)

@@ -513,17 +513,49 @@ class CanvasView(ctx: Context) : View(ctx) {
         }
     }
 
+    /** v8 step 1 — dirty-rect invalidation for strokes: redraw only the strip the
+     *  stroke just touched instead of the whole view on every motion event.
+     *  onDraw's canvas is clipped to the dirty rect, so everything outside it
+     *  is skipped. The radius is the brush size in doc px mapped to view px,
+     *  with room for scatter/taper; endStroke() still does a full invalidate,
+     *  so a missed pixel can never linger. Pan/zoom/lasso/shape keep the full
+     *  invalidate — the whole view genuinely changes there. */
+    private var strokeRadiusDoc = 0f
+    private val dirtyRect = RectF()
+
+    private fun invalidateStrokeRegion(x0: Float, y0: Float, x1: Float, y1: Float) {
+        val r = strokeRadiusDoc * currentScale() + context.dp(16).toFloat()
+        dirtyRect.set(min(x0, x1) - r, min(y0, y1) - r, max(x0, x1) + r, max(y0, y1) + r)
+        invalidate(dirtyRect.left.toInt(), dirtyRect.top.toInt(), dirtyRect.right.toInt() + 1, dirtyRect.bottom.toInt() + 1)
+    }
+
+    /** v8 step 1 — same idea for the stylus hover cursor: only the old and new
+     *  cursor circles need redrawing, not the whole view. */
+    private fun invalidateHoverRegion(oldX: Float, oldY: Float) {
+        val sc = currentScale()
+        val b = listener?.brushFor(if (hoverEraser || tool == Tool.ERASER) ToolKind.ERASE else if (tool == Tool.SMUDGE) ToolKind.SMUDGE else ToolKind.PAINT)
+        val r = when (tool) {
+            Tool.LIQUIFY -> liquifySize * sc
+            Tool.BRUSH, Tool.SMUDGE, Tool.ERASER -> (b?.size ?: 4f) / 2f * sc
+            else -> 0f
+        }.coerceAtLeast(2f) + context.dp(32).toFloat()
+        dirtyRect.set(min(oldX, hoverX) - r, min(oldY, hoverY) - r, max(oldX, hoverX) + r, max(oldY, hoverY) + r)
+        invalidate(dirtyRect.left.toInt(), dirtyRect.top.toInt(), dirtyRect.right.toInt() + 1, dirtyRect.bottom.toInt() + 1)
+    }
+
     override fun onHoverEvent(e: MotionEvent): Boolean {
         val tt = e.getToolType(0)
         if (tt == MotionEvent.TOOL_TYPE_STYLUS || tt == MotionEvent.TOOL_TYPE_ERASER) {
             listener?.onStylusSeen()
             when (e.actionMasked) {
                 MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                    val ox = if (hovering) hoverX else e.x
+                    val oy = if (hovering) hoverY else e.y
                     hovering = true; hoverX = e.x; hoverY = e.y
                     hoverEraser = tt == MotionEvent.TOOL_TYPE_ERASER
-                    invalidate()
+                    invalidateHoverRegion(ox, oy)
                 }
-                MotionEvent.ACTION_HOVER_EXIT -> { hovering = false; invalidate() }
+                MotionEvent.ACTION_HOVER_EXIT -> { hovering = false; invalidateHoverRegion(hoverX, hoverY) }
             }
             return true
         }
@@ -964,6 +996,7 @@ class CanvasView(ctx: Context) : View(ctx) {
             strokeStart = e.eventTime; strokeDist = 0f
             drawId = e.getPointerId(0)
             lastSX = e.x; lastSY = e.y
+            strokeRadiusDoc = liquifySize
             val l = LiquifyEngine(d, layer, liquifyMode, liquifySize, liquifyStrength)
             liq = l
             mode = M_DRAW
@@ -983,6 +1016,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         strokeDist = 0f
         drawId = e.getPointerId(0)
         lastSX = e.x; lastSY = e.y
+        // Full brush size as the radius (not size/2): generous on purpose, so
+        // scatter/taper can never paint outside the dirty rect.
+        strokeRadiusDoc = brush.size
         val s = StrokeEngine(d, layer, brush, kind, color, gamma, symmetry)
         stroke = s
         strokeKind = kind
@@ -1007,19 +1043,22 @@ class CanvasView(ctx: Context) : View(ctx) {
         if (lq != null) {
             val i = e.findPointerIndex(drawId)
             if (i < 0) return
+            val px0 = lastSX; val py0 = lastSY
             for (h in 0 until e.historySize) {
                 val p = toDoc(e.getHistoricalX(i, h), e.getHistoricalY(i, h))
                 lq.add(p[0], p[1], pressure(e, i, h))
             }
             val p = toDoc(e.getX(i), e.getY(i))
             lq.add(p[0], p[1], pressure(e, i))
-            invalidate()
+            lastSX = e.getX(i); lastSY = e.getY(i)
+            invalidateStrokeRegion(px0, py0, lastSX, lastSY)
             return
         }
         val s = stroke ?: return
         if (snapped) return
         val i = e.findPointerIndex(drawId)
         if (i < 0) return
+        val px0 = lastSX; val py0 = lastSY
         for (h in 0 until e.historySize) {
             val x = e.getHistoricalX(i, h); val y = e.getHistoricalY(i, h)
             strokeDist += hypot(x - lastSX, y - lastSY); lastSX = x; lastSY = y
@@ -1041,7 +1080,7 @@ class CanvasView(ctx: Context) : View(ctx) {
             listener?.onSoundSpeed((strokeDist - lastSoundDist) * 1000f / dt / resources.displayMetrics.density)
             lastSoundT = e.eventTime; lastSoundDist = strokeDist
         }
-        invalidate()
+        invalidateStrokeRegion(px0, py0, x, y)
     }
 
     /** Drawing assist: once the direction is clear, keeps the point on a straight grid line. Returns false while undecided. */

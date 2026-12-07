@@ -79,6 +79,7 @@
     <string name="custom_sound_none">Built-in sounds</string>
     <string name="custom_sound_set">Your own sound is used</string>
     <string name="default_name">Sketch %d</string>
+    <string name="damaged">Damaged</string>
     <string name="delete">Delete</string>
     <string name="delete_brush_q">Delete the brush \"%s\"?</string>
     <string name="delete_folder">Delete folder (keeps projects)</string>
@@ -106,6 +107,7 @@
     <string name="err_import">That file is not an InkNest project</string>
     <string name="err_memory">Not enough memory for that</string>
     <string name="err_open">Could not open the project</string>
+    <string name="err_restore_backup">Could not restore the backup</string>
     <string name="err_save">Could not save</string>
     <string name="export">Export</string>
     <string name="export_brush">Export brush (.inkbrush)</string>
@@ -124,6 +126,7 @@
     <string name="eyedropper_hint">Tap the canvas or reference to pick a colour</string>
     <string name="files">Files</string>
     <string name="fill_expand">Expand into lines</string>
+    <string name="filling">Filling…</string>
     <string name="fill_hint">Tap inside an area to fill it with the current colour.</string>
     <string name="fill_reference_tip">Tip: mark your line-art layer as a Reference layer, then fill on a layer below or above it.</string>
     <string name="fill_sample_all">Look at all layers</string>
@@ -192,8 +195,6 @@
     <string name="imported_tag">Imported</string>
     <string name="interface_">Interface</string>
     <string name="jpg">JPG</string>
-    <string name="language">Language</string>
-    <string name="language_hint">English is the default. The app restarts when you change it.</string>
     <string name="layer">Layer</string>
     <string name="layer_blocked">This layer is locked or hidden</string>
     <string name="layer_deleted">Layer deleted (Undo brings it back)</string>
@@ -312,14 +313,18 @@
     <string name="reset_brush">Reset this brush</string>
     <string name="reset_rotation">Reset rotation</string>
     <string name="restore">Restore</string>
+    <string name="restore_from_backup">Restore from backup</string>
+    <string name="restored_from_backup">Restored from backup</string>
     <string name="rot_fixed">Fixed</string>
     <string name="rot_follow">Follow stroke</string>
     <string name="rot_random">Random</string>
     <string name="saturation">Saturation</string>
     <string name="save">Save</string>
+    <string name="save_error">Save error</string>
     <string name="save_as_shape">Save as shape</string>
     <string name="save_custom_grid">Save grid</string>
     <string name="saved">Saved</string>
+    <string name="saving">Saving…</string>
     <string name="saved_gallery">Saved to Pictures/InkNest</string>
     <string name="saved_grids">Saved grids</string>
     <string name="saved_grids_hint">Tap to use, long-press to delete.</string>

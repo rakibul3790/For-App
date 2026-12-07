@@ -29,7 +29,9 @@ object ProjectStore {
 
     class Meta(
         val id: String, val dir: File, val name: String, val width: Int, val height: Int,
-        val modified: Long, val folder: String, val trashed: Boolean, val layerCount: Int
+        val modified: Long, val folder: String, val trashed: Boolean, val layerCount: Int,
+        /** True when project.json could not be read (showing the .bak, or nothing at all). */
+        val damaged: Boolean = false
     )
 
     class Loaded(val doc: Document, val name: String, val folder: String, val created: Long)
@@ -43,15 +45,49 @@ object ProjectStore {
     /** Max canvas dimension accepted on load/import (matches the "size_invalid" limit). */
     const val MAX_DIM = 8192
 
-    fun readMeta(dir: File): Meta? = try {
-        val j = JSONObject(File(dir, "project.json").readText())
+    fun readMeta(dir: File): Meta? {
+        val (j, fromBackup) = readProjectJson(dir)
+            ?: return if (File(dir, "project.json").exists()) damagedMeta(dir) else null
         val w = j.optInt("width", -1); val h = j.optInt("height", -1)
-        if (w !in 1..MAX_DIM || h !in 1..MAX_DIM) null else Meta(
+        if (w !in 1..MAX_DIM || h !in 1..MAX_DIM) return damagedMeta(dir, j.optString("name", ""))
+        return Meta(
             dir.name, dir, j.optString("name", "Untitled"), w, h,
             j.optLong("modified", dir.lastModified()), j.optString("folder", ""), j.optBoolean("trashed", false),
-            j.optJSONArray("layers")?.length() ?: 0
+            j.optJSONArray("layers")?.length() ?: 0, fromBackup
         )
-    } catch (e: Exception) { null }
+    }
+
+    /** A placeholder Meta for a project whose project.json cannot be read: the
+     *  gallery shows it as damaged instead of silently dropping it. */
+    private fun damagedMeta(dir: File, name: String = ""): Meta = Meta(
+        dir.name, dir, name.ifEmpty { "Damaged project" }, 0, 0,
+        dir.lastModified(), "", false, 0, true
+    )
+
+    /** Reads project.json, falling back to project.json.bak when the main file is
+     *  missing or corrupt. Returns the JSON + whether it came from the backup,
+     *  or null when neither file can be read. */
+    private fun readProjectJson(dir: File): Pair<JSONObject, Boolean>? {
+        try { return JSONObject(File(dir, "project.json").readText()) to false } catch (e: Exception) {
+            Log.w("InkNest", "project.json unreadable, trying .bak", e)
+        }
+        return try { JSONObject(File(dir, "project.json.bak").readText()) to true } catch (e: Exception) {
+            Log.w("InkNest", "project.json.bak unreadable too", e); null
+        }
+    }
+
+    /** True when a backup JSON exists that a damaged project can be restored from. */
+    fun hasBackup(dir: File): Boolean = File(dir, "project.json.bak").exists()
+
+    /** Restores project.json from project.json.bak (via a .tmp file, like a save). */
+    fun restoreBackup(dir: File): Boolean = try {
+        val bak = File(dir, "project.json.bak")
+        if (!bak.exists()) false else {
+            val tmp = File(dir, "project.json.tmp")
+            tmp.writeText(bak.readText())
+            moveFile(tmp, File(dir, "project.json"))
+        }
+    } catch (e: Exception) { Log.e("InkNest", "restore backup failed", e); false }
 
     fun list(ctx: Context): List<Meta> =
         root(ctx).listFiles()?.filter { it.isDirectory }?.mapNotNull { readMeta(it) }?.sortedByDescending { it.modified }
@@ -103,6 +139,10 @@ object ProjectStore {
 
     /** Called (on the background thread) when a save fails, so the UI can warn the user. */
     var saveErrorListener: ((Throwable) -> Unit)? = null
+
+    /** Called (on the background thread) when a save finishes cleanly, so the UI
+     *  can show the project as saved. */
+    var saveDoneListener: (() -> Unit)? = null
 
     /** Rename with a copy fallback: File.renameTo() can fail silently (e.g. across filesystems). */
     private fun moveFile(tmp: File, dest: File): Boolean {
@@ -162,6 +202,7 @@ object ProjectStore {
                 if (!moveFile(tt, File(dir, "thumb.png"))) throw java.io.IOException("Could not save thumb.png")
                 thumb.recycle()
             }
+            try { saveDoneListener?.invoke() } catch (_: Throwable) { }
         } catch (e: Throwable) {
             Log.e("InkNest", "save failed", e)
             try { saveErrorListener?.invoke(e) } catch (_: Throwable) { }
@@ -169,7 +210,11 @@ object ProjectStore {
     }
 
     fun load(dir: File): Loaded {
-        val j = JSONObject(File(dir, "project.json").readText())
+        // v8 step 1 — fall back to project.json.bak when project.json is corrupt:
+        // a crash mid-save used to make the project unopenable even though the
+        // backup was fine.
+        val j = readProjectJson(dir)?.first
+            ?: throw IllegalStateException("Project file is unreadable (project.json and project.json.bak both failed)")
         // Reject files from a newer, unknown format instead of silently misreading them.
         if (j.has("version") && j.optInt("version", 1) != 1) throw IllegalStateException("Unsupported project version ${j.optInt("version")}")
         val w = j.optInt("width", -1); val h = j.optInt("height", -1)

@@ -148,7 +148,7 @@ class MainActivity : BaseActivity() {
             TRASH -> all.filter { it.trashed }
             else -> all.filter { !it.trashed && it.folder == filter }
         }
-        if (filter == ALL && items.isNotEmpty()) grid.addView(continueCard(items.first()), llp(MATCH, WRAP).apply { bottomMargin = dp(14) })
+        if (filter == ALL) items.firstOrNull { !it.damaged }?.let { grid.addView(continueCard(it), llp(MATCH, WRAP).apply { bottomMargin = dp(14) }) }
         if (filter == TRASH) {
             val row = hbox()
             row.addView(label(getString(R.string.trash_hint), 12f, C.TEXT2), llp(0, WRAP, 1f))
@@ -238,9 +238,9 @@ class MainActivity : BaseActivity() {
         loadThumb(m, iv)
         card.addView(iv, llp(MATCH, thumbH - dp(8)))
         card.addView(label(m.name, 14f, C.TEXT, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(2), dp(8), dp(2), 0) }, llp(MATCH, WRAP))
-        card.addView(label(info(m), 11f, C.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(2), dp(2), dp(2), 0) }, llp(MATCH, WRAP))
-        card.setOnClickListener { if (m.trashed) projectMenu(m) else open(m.id) }
-        card.setOnLongClickListener { projectMenu(m); true }
+        card.addView(label(if (m.damaged) getString(R.string.damaged) else info(m), 11f, if (m.damaged) 0xFFE53935.toInt() else C.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(2), dp(2), dp(2), 0) }, llp(MATCH, WRAP))
+        card.setOnClickListener { if (m.damaged) damagedMenu(m) else if (m.trashed) projectMenu(m) else open(m.id) }
+        card.setOnLongClickListener { if (m.damaged) damagedMenu(m) else projectMenu(m); true }
         return card
     }
 
@@ -253,6 +253,28 @@ class MainActivity : BaseActivity() {
     }
 
     // ------------------------------------------------------------ menus
+
+    /** v8 step 1 — a corrupt project.json used to make the project vanish from the
+     *  gallery entirely. It now stays visible as damaged, with a chance to restore
+     *  it from project.json.bak or delete it. */
+    private fun damagedMenu(m: ProjectStore.Meta) {
+        val hasBak = ProjectStore.hasBackup(m.dir)
+        val items = if (hasBak) arrayOf(getString(R.string.restore_from_backup), getString(R.string.delete_forever))
+        else arrayOf(getString(R.string.delete_forever))
+        dialogBuilder().setTitle(m.name).setItems(items) { _, w ->
+            if (hasBak && w == 0) {
+                worker.execute {
+                    val ok = ProjectStore.restoreBackup(m.dir)
+                    runOnUiThread {
+                        if (ok) { toast(getString(R.string.restored_from_backup)); refresh() }
+                        else toast(getString(R.string.err_restore_backup))
+                    }
+                }
+            } else confirm(getString(R.string.delete_forever), getString(R.string.delete_forever_msg), getString(R.string.delete)) {
+                ProjectStore.deleteForever(m.dir); refresh()
+            }
+        }.show()
+    }
 
     private fun projectMenu(m: ProjectStore.Meta) {
         if (m.trashed) {

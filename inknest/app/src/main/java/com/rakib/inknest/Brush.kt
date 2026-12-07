@@ -11,6 +11,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import java.util.concurrent.Executors
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -562,16 +563,33 @@ object BrushPreview {
     }
 
     fun get(b: Brush, w: Int, h: Int): Bitmap {
-        val key = b.id + b.toJson().toString()
-        cache[key]?.let { return it }
+        val key = keyOf(b)
+        synchronized(cache) { cache[key]?.let { return it } }
         val bmp = render(b, w, h)
-        val it = cache.entries.iterator()
-        while (it.hasNext()) {
-            val e = it.next()
-            if (e.key.startsWith(b.id + "{")) { try { e.value.recycle() } catch (_: Throwable) { }; it.remove() }
+        synchronized(cache) {
+            // Another thread may have rendered the same preview meanwhile.
+            cache[key]?.let { try { bmp.recycle() } catch (_: Throwable) { }; return it }
+            val it = cache.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                if (e.key.startsWith(b.id + "{")) { try { e.value.recycle() } catch (_: Throwable) { }; it.remove() }
+            }
+            cache[key] = bmp
+            return bmp
         }
-        cache[key] = bmp
-        return bmp
+    }
+
+    private fun keyOf(b: Brush) = b.id + b.toJson().toString()
+
+    /** The cached preview, or null on first miss (renders are async now). */
+    fun peek(b: Brush, w: Int, h: Int): Bitmap? = synchronized(cache) { cache[keyOf(b)] }
+
+    /** v8 step 1 — render a first-miss preview off the main thread: rendering a
+     *  row synchronously on first open made the Brush Studio panel stutter.
+     *  The callback runs on the worker thread; callers must post to the UI. */
+    private val worker = Executors.newSingleThreadExecutor()
+    fun getAsync(b: Brush, w: Int, h: Int, cb: (Bitmap) -> Unit) {
+        worker.execute { cb(get(b, w, h)) }
     }
 
     private fun render(brush: Brush, w: Int, h: Int): Bitmap {

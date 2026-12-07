@@ -116,7 +116,15 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
             texts.addView(nameRow, llp(MATCH, WRAP))
             val iv = ImageView(a)
             iv.scaleType = ImageView.ScaleType.FIT_START
-            iv.setImageBitmap(BrushPreview.get(b, pw, ph))
+            // v8 step 1 — previews are lazy: a cache hit shows at once, a first miss
+            // renders on a worker thread and fills in when done, so the panel opens
+            // without jank. The row may be rebuilt meanwhile, so only set the bitmap
+            // if this ImageView is still on screen.
+            val cached = BrushPreview.peek(b, pw, ph)
+            if (cached != null) iv.setImageBitmap(cached)
+            else BrushPreview.getAsync(b, pw, ph) { bmp ->
+                iv.post { if (iv.isAttachedToWindow) iv.setImageBitmap(bmp) }
+            }
             texts.addView(iv, llp(MATCH, ph))
             item.addView(texts, llp(0, WRAP, 1f))
             if (sel) {

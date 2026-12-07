@@ -91,17 +91,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     // True while a side column/strip with size/opacity sliders is showing; guards
     // syncSliders()/updateSizeText().
     private var sideSlidersActive = false
-    /** Quick colour swatches (landscape strip): the dot View + its colour,
-     *  refreshed by refreshSwatches() whenever the current colour changes.
-     *  Empty in portrait — the portrait column has no swatches. */
-    private var swatchViews: MutableList<Pair<View, Int>> = mutableListOf()
     /** v6 — the floating colour-set panel (landscape strip) + its scrim,
      *  if currently shown. Both are added to `ui` and removed on hide. */
     private var colorSetPanel: View? = null
     private var colorSetScrim: View? = null
-    /** Size preset chips S / M / L (landscape strip): the chip TextView + its
-     *  px size, refreshed by refreshPresets(). Empty in portrait. */
-    private var presetChips: MutableList<Pair<TextView, Float>> = mutableListOf()
     /** Throttle (ms) for the top-bar re-layout request in reconcileTopBar(). */
     private var lastTopBarTopFixAt = 0L
     /** Live zoom % / current layer shown in the View panel (the top bar has no text). */
@@ -125,6 +118,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private val saveTask = Runnable { saveNow() }
     private val hideFlash = Runnable { flashText.animate().alpha(0f).setDuration(250).start() }
     private val worker = Executors.newSingleThreadExecutor()
+
+    /** v8 step 1 — save-status indicator (top bar, portrait + landscape):
+     *  a small dot + short text showing whether the project is saved, saving
+     *  or failed to save. The bar is rebuilt by buildChrome(), so the views
+     *  are re-bound there and the stored state is re-applied. */
+    private enum class SaveState { SAVED, SAVING, ERROR }
+    private var saveState = SaveState.SAVED
+    private var saveDot: View? = null
+    private var saveLabel: TextView? = null
 
     var color: Int = 0
         private set
@@ -176,6 +178,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         handler.removeCallbacks(hideFlash)
         worker.shutdownNow()
         ProjectStore.saveErrorListener = null
+        ProjectStore.saveDoneListener = null
         if (::sound.isInitialized) try { sound.release() } catch (_: Throwable) { }
         timelapse?.shutdown()
         super.onDestroy()
@@ -253,7 +256,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         timelapse = Timelapse(dir)
         // Autosave failures used to be swallowed (ProjectStore.save returns false and only
         // logs); now the user actually hears about it instead of losing work silently.
-        ProjectStore.saveErrorListener = { runOnUiThread { if (!isFinishing && !isDestroyed) toast(getString(R.string.err_save)) } }
+        ProjectStore.saveErrorListener = { runOnUiThread { if (!isFinishing && !isDestroyed) { setSaveStatus(SaveState.ERROR); toast(getString(R.string.err_save)) } } }
+        ProjectStore.saveDoneListener = { runOnUiThread { if (!isFinishing && !isDestroyed) setSaveStatus(SaveState.SAVED) } }
         buildChrome()
         selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
     }
@@ -614,6 +618,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(8) })
+        bar.addView(buildSaveStatus(), llp(WRAP, WRAP))
 
         // No project name / zoom text here on purpose: on a narrow screen it
         // truncated and broke. That info lives in Settings and in the View panel
@@ -682,6 +687,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        bar.addView(buildSaveStatus(), llp(WRAP, WRAP).apply { leftMargin = dp(2); rightMargin = dp(2) })
         val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
         // P3: stateless, same as the portrait bar — neutral on page open.
         bar.addView(rot, llp(bw, dp(42)))
@@ -735,11 +741,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     private fun buildSideBar(): View {
-        // Portrait has no swatches or size presets (those live on the
-        // landscape strip): drop any from a previous landscape build so
-        // refreshSwatches()/refreshPresets() cannot touch stale views.
-        swatchViews = mutableListOf()
-        presetChips = mutableListOf()
         val dm = resources.displayMetrics
         val hDp = dm.heightPixels / dm.density
         val sizeH = (hDp * 0.19f).coerceIn(80f, 170f)
@@ -800,8 +801,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  displayMetrics: buildChrome() can run before the window has rotated,
      *  when the metrics still describe the portrait window. */
     private fun buildMiniSideBar(): View {
-        swatchViews = mutableListOf()
-        presetChips = mutableListOf()
         // Container: pill + minimize button on the strip's inner edge. The
         // pill is 112dp; the 28dp button straddles its edge (16dp overlap,
         // 12dp sticking out), so the container is 124dp wide.
@@ -877,7 +876,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
         wireSliders()
         sideSlidersActive = true
-        refreshSwatches()
         return container
     }
 
@@ -1114,7 +1112,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val s = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
         val num = if (s < 10f) String.format(Locale.US, "%.1f", s) else s.roundToInt().toString()
         sizeText.text = "$num px"
-        refreshPresets()
     }
 
     private fun syncSliders() {
@@ -1135,54 +1132,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         opacityCaption?.text = getString(if (smudge) R.string.strength else R.string.opacity)
         if (::opacityText.isInitialized) opacityText.text = "${(op * 100).roundToInt()}%"
         updateSizeText()
-    }
-
-    /** P4 — quick colour swatches (landscape strip): ring the swatch that
-     *  matches the current colour, so the user can see which one is active.
-     *  No-op in portrait (swatchViews is empty there). */
-    private fun refreshSwatches() {
-        for ((dot, c) in swatchViews) {
-            val sel = c == color
-            // v6: small SQUARE swatches (4dp corners), not circles.
-            dot.background = if (sel) rounded(c, dp(4).toFloat(), C.ACCENT, dp(2))
-            else rounded(c, dp(4).toFloat(), 0x22000000, 1)
-        }
-    }
-
-    /** P4 — size preset chips S / M / L (landscape strip): highlight the
-     *  preset closest to the current size. A brush's maxSize can clamp a
-     *  preset, so the closest match wins rather than an exact one. No-op in
-     *  portrait (presetChips is empty there). Called from updateSizeText(),
-     *  so it follows every size change — slider drag, preset tap, brush
-     *  switch. */
-    private fun refreshPresets() {
-        if (presetChips.isEmpty() || !::canvas.isInitialized) return
-        val cur = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
-        val closest = presetChips.minByOrNull { kotlin.math.abs(it.second - cur) }?.second
-        for ((chipView, px) in presetChips) {
-            val sel = px == closest
-            chipView.background = if (sel) rounded(C.ACCENT_DIM, dp(9).toFloat(), C.ACCENT, 1)
-            else rounded(C.SURFACE2, dp(9).toFloat())
-            chipView.setTextColor(if (sel) C.ACCENT else C.TEXT)
-        }
-    }
-
-    /** P4 — size preset S / M / L from the landscape strip: set the brush
-     *  (or liquify) size, then sync the slider + chip so everything agrees. */
-    private fun applySizePreset(px: Float) {
-        if (!::canvas.isInitialized) return
-        if (canvas.tool == CanvasView.Tool.LIQUIFY) {
-            canvas.liquifySize = px.coerceIn(4f, 400f)
-            prefs.liquifySize = canvas.liquifySize
-        } else {
-            val b = currentBrush()
-            b.size = px.coerceIn(1f, b.maxSize)
-            BrushLibrary.save(prefs, b)
-        }
-        canvas.previewSize = 0f
-        syncSliders()
-        canvas.invalidate()
-        brushPanel?.syncFromBrush()
     }
 
     fun onBrushChanged() {
@@ -1212,7 +1161,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (::colorDot.isInitialized) colorDot.color = color
         if (::opacitySlider.isInitialized) opacitySlider.tint = color
         prefs.color = color
-        refreshSwatches()
     }
 
     // ------------------------------------------------------------ v6: floating colour-set panel
@@ -1775,8 +1723,45 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun saveNow() {
         val d = doc ?: return
         handler.removeCallbacks(saveTask)
-        if (::canvas.isInitialized && canvas.floating != null) { scheduleSave(); return }
-        try { ProjectStore.save(dir, d, name, folder, created) } catch (e: Throwable) { Log.e("InkNest", "save", e) }
+        // v8 step 1 — never defer a save while a selection is floating: commit it
+        // first so its pixels are in the tiles, then save right away. The old
+        // code re-scheduled the save instead, so work was at risk if the app
+        // was killed before the selection was placed.
+        if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
+        setSaveStatus(SaveState.SAVING)
+        try { ProjectStore.save(dir, d, name, folder, created) } catch (e: Throwable) {
+            Log.e("InkNest", "save", e)
+            setSaveStatus(SaveState.ERROR)
+        }
+    }
+
+    /** v8 step 1 — update the top-bar save indicator. Safe to call before the
+     *  bars exist (views are null until buildChrome()). */
+    private fun setSaveStatus(state: SaveState) {
+        saveState = state
+        val dot = saveDot ?: return
+        val tv = saveLabel ?: return
+        val (dotColor, text) = when (state) {
+            SaveState.SAVED -> 0xFF4CAF50.toInt() to getString(R.string.saved)
+            SaveState.SAVING -> 0xFFFFA726.toInt() to getString(R.string.saving)
+            SaveState.ERROR -> 0xFFE53935.toInt() to getString(R.string.save_error)
+        }
+        dot.background = rounded(dotColor, dp(4).toFloat())
+        tv.text = text
+    }
+
+    /** v8 step 1 — the save-status chip for the top bar: a small coloured dot
+     *  + short text. Rebuilt with the bar, so it re-reads the stored state. */
+    private fun buildSaveStatus(): View {
+        val row = hbox()
+        val dot = View(this)
+        saveDot = dot
+        val tv = label("", 11f, C.TEXT2).apply { maxLines = 1 }
+        saveLabel = tv
+        row.addView(dot, llp(dp(8), dp(8)))
+        row.addView(tv, llp(WRAP, WRAP).apply { leftMargin = dp(4) })
+        setSaveStatus(saveState)
+        return row
     }
 
     private fun updateUndoButtons() {
@@ -1887,7 +1872,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
         if (x !in 0 until d.width || y !in 0 until d.height) return
         canvas.inputEnabled = false
-        showBusy(true)
+        showBusy(true, getString(R.string.filling))
         val tol = prefs.fillTolerance; val exp = prefs.fillExpand; val all = prefs.fillSampleAll; val c = color
         worker.execute {
             val mask = try { FloodFill.compute(d, layer, x, y, tol, exp, all) } catch (e: Throwable) { null }

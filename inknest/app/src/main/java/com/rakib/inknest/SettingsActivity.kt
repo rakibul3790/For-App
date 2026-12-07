@@ -148,22 +148,6 @@ class SettingsActivity : BaseActivity() {
             if (!projSize.isNullOrEmpty()) row(proj, Icon.CANVAS, getString(R.string.canvas_size), null, valueText(projSize))
         }
 
-        // General
-        val gen = group(getString(R.string.general))
-        val langs = listOf("en" to "English", "bn" to "বাংলা")
-        val current = langs.firstOrNull { it.first == prefs.language }?.second ?: "English"
-        row(gen, Icon.LANGUAGE, getString(R.string.language), getString(R.string.language_hint), valueText(current)) {
-            val names = langs.map { it.second }.toTypedArray()
-            dialogBuilder().setTitle(R.string.language).setItems(names) { _, w ->
-                val code = langs[w].first
-                if (code != prefs.language) {
-                    prefs.language = code
-                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                    finish()
-                }
-            }.show()
-        }
-
         // S Pen and pressure
         val pen = group(getString(R.string.spen_section))
         if (prefs.spenSupported) {
