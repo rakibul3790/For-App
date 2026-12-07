@@ -55,6 +55,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var ui: FrameLayout
     private lateinit var topBar: View
     private lateinit var sideBar: View
+    /** Landscape only: the zone the mini strip is centred in. Anchored below the
+     *  top bar (top = 76dp) down to the window bottom, so the strip is positioned
+     *  at LAYOUT time from the zone's measured height — never from a
+     *  displayMetrics read at build time, which can still be the portrait
+     *  height when buildChrome() runs before the window has rotated. */
+    private lateinit var sideStripZone: FrameLayout
     private lateinit var bottomBar: View
     private lateinit var panelHost: FrameLayout
     private lateinit var sideTab: IconButton
@@ -66,10 +72,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var customBar: LinearLayout
     private lateinit var selBar: View
     private var topTab: IconButton? = null
-    // Top margin (dp) for the landscape mini strip, computed in buildMiniSideBar()
-    // from the strip's own content height so the strip starts below the top bar
-    // and is centred in the space that is left. Read by buildChrome().
-    private var miniStripTop = 76
     private var timelapse: Timelapse? = null
     private var busyText: TextView? = null
     private lateinit var sound: StrokeSound
@@ -280,10 +282,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (vertical) {
             ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
         } else {
-            // Landscape: the strip starts BELOW the top bar (never under it) and
-            // is centred in the space that is left. Its top margin is computed
-            // in buildMiniSideBar() from the strip's own content height.
-            ui.addView(sideBar, flp(dp(58), WRAP, Gravity.TOP or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(miniStripTop) })
+            // Landscape: the strip lives inside a zone anchored BELOW the top
+            // bar (top = 76dp, the same space belowTop() reports) down to the
+            // window bottom, and is centred in that zone at LAYOUT time. WHEN
+            // buildChrome() runs no longer matters: toggleVertical() rebuilds
+            // before the window rotates, so a build-time displayMetrics read
+            // still saw the portrait height and parked the strip ~327dp down,
+            // off the bottom of the ~411dp landscape window. The zone's
+            // measured height is always the real landscape height.
+            sideStripZone = FrameLayout(this)
+            // No clipping: the strip slides ±80dp in updateSidebar(), and the
+            // zone is only 58dp wide — clipping would cut the animation off
+            // at the zone edge instead of letting it slide off-screen.
+            sideStripZone.clipChildren = false
+            ui.addView(sideStripZone, flp(dp(58), MATCH, Gravity.TOP or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(76); bottomMargin = dp(8) })
+            sideStripZone.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER))
+            // Size the sliders from the zone's measured height once laid out;
+            // if the strip is taller than the zone, shrink them so the colour
+            // dot and chevron can never be pushed off the bottom.
+            sideStripZone.post { fitStripToZone() }
         }
         sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
         sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
@@ -338,6 +355,35 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         updateSidebar()
         updateTopBar()
         onViewChanged()
+
+        // P1 self-heal (portrait): the top bar has been seen stuck mid-screen
+        // (~52% height, left part hidden behind the side column) with no
+        // static code path explaining it — buildChrome() creates it fresh
+        // with Gravity.TOP, and updateTopBar() resets its animation state.
+        // After layout, check where it actually landed; if it is not at the
+        // top, re-anchor it and log the values so the real trigger can be
+        // found later. Only portrait: the landscape bar has its own hide
+        // animation and topTab, and must not be fought here.
+        if (vertical) {
+            topBar.post {
+                if (!prefs.verticalMode) return@post
+                if (!::topBar.isInitialized || topBar.parent == null) return@post
+                if (topBar.visibility != View.VISIBLE) return@post
+                val expectedTop = ui.paddingTop + dp(8)
+                val actualTop = topBar.top
+                if (actualTop > expectedTop + dp(8)) {
+                    Log.w("InkNest", "topBar misplaced: top=${actualTop}px expected=${expectedTop}px translationY=${topBar.translationY} height=${topBar.height}px — re-anchoring to top")
+                    topBar.animate().cancel()
+                    val lp = topBar.layoutParams as FrameLayout.LayoutParams
+                    lp.gravity = Gravity.TOP
+                    lp.topMargin = dp(8); lp.leftMargin = dp(10); lp.rightMargin = dp(10)
+                    topBar.layoutParams = lp
+                    topBar.translationY = 0f
+                    topBar.alpha = 1f
+                    topBar.requestLayout()
+                }
+            }
+        }
     }
 
     /** Space taken by the bar(s) at the top, so notices sit just under them. */
@@ -620,11 +666,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Landscape side strip: S Pen, Size, eyedropper, Opacity and colour dot in one
-     *  compact vertical strip that fits the short (~360dp) window. It starts BELOW
-     *  the top bar (never under it) and is centred in the space that is left, so
-     *  the S Pen icon at the top is never cut off. Slider heights adapt to the
-     *  space below the bar, so the colour dot and the hide chevron are never
-     *  clipped off the bottom — everything on the strip stays visible. */
+     *  compact vertical strip that fits the short (~360dp) window. It lives in
+     *  sideStripZone (see buildChrome), centred below the top bar at layout
+     *  time — its top starts just under the undo button at the left edge, the
+     *  colour dot sits at the bottom, and everything on it stays visible.
+     *  The sliders are built at their 60dp maximum here; fitStripToZone()
+     *  shrinks them from the zone's MEASURED height if the strip would
+     *  otherwise be taller than the zone. Nothing here reads displayMetrics:
+     *  buildChrome() can run before the window has rotated, when the metrics
+     *  still describe the portrait window. */
     private fun buildMiniSideBar(): View {
         val v = vbox()
         v.gravity = Gravity.CENTER_HORIZONTAL
@@ -645,23 +695,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
         v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(2); bottomMargin = dp(3) })
 
-        val hDp = resources.displayMetrics.heightPixels / resources.displayMetrics.density
-        // The strip used to be centred in the FULL window height, so its top ran
-        // up underneath the top bar and the S Pen icon was cut off. It must start
-        // BELOW the bar: the bar is 76dp tall when shown (belowTop()), so the
-        // space left is hDp - 76 - 12 (4dp gap under the bar + 8dp bottom margin).
-        // Always anchor below the SHOWN bar (not belowTop(), which is 36dp while
-        // the bar is hidden) so re-showing the bar can never slide it over the
-        // strip again. Fixed chrome in the compact strip ≈ 185dp (padding, S Pen,
-        // divider, eyedropper, colour dot, chevron, two value chips + margins);
-        // the two sliders share what is left, 34–60dp each.
-        val topH = 76f
-        val avail = hDp - topH - 12f
-        val sh = ((avail - 8f - 185f) / 2f).coerceIn(34f, 60f)
-        val contentH = 185f + 2f * sh
-        // Centre the strip in the space below the bar; if it is taller than the
-        // space (a very short window) pin it just under the bar instead.
-        miniStripTop = (topH + ((avail + 4f - contentH) / 2f).coerceAtLeast(0f)).toInt()
+        // Maximum slider height; fitStripToZone() shrinks both sliders equally
+        // (never below 34dp, so they stay draggable) if the strip is taller
+        // than its zone. At 60dp the strip is ~305dp tall and fits the
+        // ~327dp zone of an S24 Ultra landscape window with room to spare.
+        val sh = 60f
         v.addView(sliderGroup(VSlider.Kind.SIZE, sh, compact = true))
         v.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(36), dp(36)).apply { topMargin = dp(2) })
         v.addView(sliderGroup(VSlider.Kind.OPACITY, sh, compact = true), llp(WRAP, WRAP).apply { topMargin = dp(2) })
@@ -676,6 +714,38 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         wireSliders()
         sideSlidersActive = true
         return v
+    }
+
+    /** Layout-time fit for the landscape strip: shrink both sliders equally
+     *  if the strip is taller than its zone, so the strip bottom (colour dot
+     *  + hide chevron) can never pass the window bottom. Sizes come from
+     *  MEASURED heights, never from displayMetrics. Only shrinks, never
+     *  grows; idempotent, so it is safe to call again whenever the sidebar
+     *  is shown. No-op in portrait. */
+    private fun fitStripToZone() {
+        if (prefs.verticalMode) return
+        if (!::sideStripZone.isInitialized || !::sideBar.isInitialized) return
+        if (!::sizeSlider.isInitialized || !::opacitySlider.isInitialized) return
+        val zoneHpx = sideStripZone.height
+        if (zoneHpx <= 0) {
+            // Zone not laid out yet — retry after the next layout. A detached
+            // zone never runs its queue, so this cannot spin forever.
+            sideStripZone.post { fitStripToZone() }
+            return
+        }
+        val stripHpx = sideBar.height
+        if (stripHpx <= 0) return // strip hidden or being rebuilt; the show path calls fit again
+        val density = resources.displayMetrics.density
+        val overflowDp = (stripHpx - zoneHpx) / density
+        if (overflowDp <= 0f) return
+        val curShPx = sizeSlider.layoutParams.height.toFloat()
+        val minShPx = dp(34).toFloat() // below this the slider has no drag travel (14dp pad each end)
+        val newShPx = (curShPx - overflowDp * density / 2f).coerceAtLeast(minShPx)
+        if (newShPx >= curShPx) return
+        sizeSlider.layoutParams.height = newShPx.toInt()
+        opacitySlider.layoutParams.height = newShPx.toInt()
+        sideBar.requestLayout()
+        Log.i("InkNest", "fitStripToZone: zone=${(zoneHpx / density).toInt()}dp strip was ${(stripHpx / density).toInt()}dp, sliders ${curShPx.toInt()}px -> ${newShPx.toInt()}px")
     }
 
     private fun wireSliders() {
@@ -817,6 +887,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 if (!(!uiHidden && openPanel.isEmpty() && !prefs.sidebarHidden)) sideBar.visibility = View.GONE
             }.start()
         }
+        // Landscape: the strip may have been hidden while the zone was laid
+        // out (or built before the rotation), so re-fit on every show.
+        // fitStripToZone() only shrinks when the strip overflows, so this
+        // is a no-op once it fits.
+        if (show && !prefs.verticalMode) sideBar.post { fitStripToZone() }
         sideTab.visibility = if (tab) View.VISIBLE else View.GONE
     }
 
