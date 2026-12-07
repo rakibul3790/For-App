@@ -215,6 +215,12 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
             MotionEvent.ACTION_DOWN -> {
                 startRaw = e.rawY; startT = card.translationY
                 card.animate().cancel()
+                // Grabbing the panel back must make it fully visible again:
+                // cancelling a running dismiss freezes it at whatever partial
+                // alpha it had reached, and the snap-back below never restored
+                // alpha — so a panel grabbed back mid-dismiss stayed ghosted
+                // (nearly invisible) forever. That is the ghosted-panel bug.
+                card.alpha = 1f
                 val loc = IntArray(2); card.getLocationOnScreen(loc)
                 val naturalTop = loc[1] - card.translationY
                 maxUp = -(naturalTop - dp(96)).coerceAtLeast(0f)
@@ -228,7 +234,8 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
                 } else {
                     // A short drag used to leave the panel shifted forever (no snap-back),
                     // so repeated small drags walked it down the screen.
-                    card.animate().translationY(0f).setDuration(120).start()
+                    // Snap back fully opaque as well as back in place (see ACTION_DOWN).
+                    card.animate().translationY(0f).alpha(1f).setDuration(120).start()
                 }
             }
         }

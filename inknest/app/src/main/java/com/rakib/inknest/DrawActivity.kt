@@ -66,6 +66,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var customBar: LinearLayout
     private lateinit var selBar: View
     private var topTab: IconButton? = null
+    // Top margin (dp) for the landscape mini strip, computed in buildMiniSideBar()
+    // from the strip's own content height so the strip starts below the top bar
+    // and is centred in the space that is left. Read by buildChrome().
+    private var miniStripTop = 76
     private var timelapse: Timelapse? = null
     private var busyText: TextView? = null
     private lateinit var sound: StrokeSound
@@ -273,7 +277,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // vertical strip (S Pen, Size, eyedropper, Opacity, colour dot) that fits
         // the short window.
         sideBar = if (vertical) buildSideBar() else buildMiniSideBar()
-        ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        if (vertical) {
+            ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        } else {
+            // Landscape: the strip starts BELOW the top bar (never under it) and
+            // is centred in the space that is left. Its top margin is computed
+            // in buildMiniSideBar() from the strip's own content height.
+            ui.addView(sideBar, flp(dp(58), WRAP, Gravity.TOP or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(miniStripTop) })
+        }
         sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
         sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
         sideTab.elevation = dp(5).toFloat()
@@ -348,6 +359,20 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     private fun updateTopBar() {
+        if (!::topBar.isInitialized) return
+        if (prefs.verticalMode) {
+            // Portrait has no topTab and no slide animation, so reconcile the bar
+            // to a clean state here. Before this, nothing ever touched the
+            // portrait bar's animation state: updateTopBar() returned at the
+            // `topTab ?: return` line and setUiHidden() only set visibility —
+            // so a bar left mid-animation (alpha 0 / shifted) stayed wrong
+            // forever, and nothing could ever re-anchor it to the top.
+            topBar.animate().cancel()
+            topBar.translationY = 0f
+            topBar.alpha = 1f
+            topBar.visibility = if (uiHidden) View.GONE else View.VISIBLE
+            return
+        }
         val tab = topTab ?: return
         val show = !uiHidden && !prefs.topBarHidden
         if (show && topBar.visibility != View.VISIBLE) {
@@ -535,10 +560,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             9f, C.TEXT2, true
         ).apply { letterSpacing = 0.12f; gravity = Gravity.CENTER }
         if (caption != null) g.addView(caption, llp(MATCH, WRAP))
-        val chip = label("", 11f, C.TEXT, true).apply {
+        // Compact (landscape strip) chips are smaller to save height; the
+        // portrait side column keeps the regular size.
+        val chip = label("", if (compact) 10f else 11f, C.TEXT, true).apply {
             gravity = Gravity.CENTER
             background = rounded(C.SURFACE2, dp(9).toFloat())
-            setPadding(dp(6), dp(2), dp(6), dp(2))
+            setPadding(dp(6), dp(if (compact) 1 else 2), dp(6), dp(if (compact) 1 else 2))
         }
         g.addView(chip, llp(WRAP, WRAP).apply { topMargin = if (compact) 0 else dp(3) })
         val s = VSlider(this)
@@ -593,15 +620,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Landscape side strip: S Pen, Size, eyedropper, Opacity and colour dot in one
-     *  compact vertical strip that fits the short (~360dp) window. Slider heights
-     *  adapt to the window height, so the colour dot and the hide chevron are never
+     *  compact vertical strip that fits the short (~360dp) window. It starts BELOW
+     *  the top bar (never under it) and is centred in the space that is left, so
+     *  the S Pen icon at the top is never cut off. Slider heights adapt to the
+     *  space below the bar, so the colour dot and the hide chevron are never
      *  clipped off the bottom — everything on the strip stays visible. */
     private fun buildMiniSideBar(): View {
         val v = vbox()
         v.gravity = Gravity.CENTER_HORIZONTAL
         v.background = rounded(C.PANEL, dp(29).toFloat(), C.STROKE, 1)
         v.elevation = dp(6).toFloat()
-        v.setPadding(dp(4), dp(8), dp(4), dp(6))
+        v.setPadding(dp(4), dp(4), dp(4), dp(2))
 
         // S Pen Only, icon-only here to save height (only on phones with a pen)
         spenBtn = IconButton(this, Icon.PEN, null, 20).onClick {
@@ -612,24 +641,37 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         spenBtn.tooltipText = getString(R.string.spen_only)
         spenBtn.isOn = prefs.spenOnly
         spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.GONE
-        v.addView(spenBtn, llp(dp(44), dp(44)))
+        v.addView(spenBtn, llp(dp(36), dp(36)))
         spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
-        v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(3); bottomMargin = dp(5) })
+        v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(2); bottomMargin = dp(3) })
 
         val hDp = resources.displayMetrics.heightPixels / resources.displayMetrics.density
-        // Fixed chrome ≈ 215dp (S Pen, eyedropper, colour dot, chevron, padding);
-        // the two sliders share what is left, 38–60dp each.
-        val sh = ((hDp - 215f) / 2f).coerceIn(38f, 60f)
+        // The strip used to be centred in the FULL window height, so its top ran
+        // up underneath the top bar and the S Pen icon was cut off. It must start
+        // BELOW the bar: the bar is 76dp tall when shown (belowTop()), so the
+        // space left is hDp - 76 - 12 (4dp gap under the bar + 8dp bottom margin).
+        // Always anchor below the SHOWN bar (not belowTop(), which is 36dp while
+        // the bar is hidden) so re-showing the bar can never slide it over the
+        // strip again. Fixed chrome in the compact strip ≈ 185dp (padding, S Pen,
+        // divider, eyedropper, colour dot, chevron, two value chips + margins);
+        // the two sliders share what is left, 34–60dp each.
+        val topH = 76f
+        val avail = hDp - topH - 12f
+        val sh = ((avail - 8f - 185f) / 2f).coerceIn(34f, 60f)
+        val contentH = 185f + 2f * sh
+        // Centre the strip in the space below the bar; if it is taller than the
+        // space (a very short window) pin it just under the bar instead.
+        miniStripTop = (topH + ((avail + 4f - contentH) / 2f).coerceAtLeast(0f)).toInt()
         v.addView(sliderGroup(VSlider.Kind.SIZE, sh, compact = true))
-        v.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(42), dp(42)).apply { topMargin = dp(4) })
-        v.addView(sliderGroup(VSlider.Kind.OPACITY, sh, compact = true), llp(WRAP, WRAP).apply { topMargin = dp(4) })
+        v.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(36), dp(36)).apply { topMargin = dp(2) })
+        v.addView(sliderGroup(VSlider.Kind.OPACITY, sh, compact = true), llp(WRAP, WRAP).apply { topMargin = dp(2) })
         colorDot = ColorDot(this)
         colorDot.color = color
         colorDot.contentDescription = getString(R.string.color_studio)
         colorDot.setOnClickListener { togglePanel("color") }
-        v.addView(colorDot, llp(dp(40), dp(40)).apply { topMargin = dp(6) })
+        v.addView(colorDot, llp(dp(34), dp(34)).apply { topMargin = dp(3) })
         v.addView(IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_RIGHT else Icon.CHEVRON_LEFT, null, 18).onClick { setSidebarHidden(true) }
-            .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(30)).apply { topMargin = dp(4) })
+            .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(24)).apply { topMargin = dp(2) })
 
         wireSliders()
         sideSlidersActive = true
@@ -787,7 +829,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         uiHidden = h
         val vis = if (h) View.GONE else View.VISIBLE
         if (!prefs.verticalMode) { topBar.visibility = if (h || prefs.topBarHidden) View.GONE else View.VISIBLE; updateTopBar() }
-        else { topBar.visibility = vis; bottomBar.visibility = vis }
+        else { bottomBar.visibility = vis; updateTopBar() } // updateTopBar() now reconciles the portrait bar too (visibility + translation + alpha)
         if (h) closePanel()
         reference?.card?.visibility = vis
         restoreBtn.visibility = if (h) View.VISIBLE else View.GONE
@@ -924,6 +966,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             else -> return
         }
         panelHost.addView(v, FrameLayout.LayoutParams(MATCH, WRAP))
+        // A freshly opened panel is always fully opaque and in place, whatever
+        // animation state a previous panel was left in.
+        v.alpha = 1f; v.translationY = 0f
         panelHost.visibility = View.VISIBLE
         openPanel = n
         updateSidebar(); updateGridButton()
