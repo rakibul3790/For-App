@@ -27,6 +27,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            isV1SigningEnabled = true
+            isV2SigningEnabled = true
             signingConfig = signingConfigs.getByName("release")
         }
         debug {
