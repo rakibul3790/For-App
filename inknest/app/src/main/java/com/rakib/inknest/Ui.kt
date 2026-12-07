@@ -338,7 +338,7 @@ class VSlider(ctx: Context) : View(ctx) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = C.STROKE; strokeWidth = 2f }
     private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(6f, 0f, 2f, 0x40000000) }
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
     private val p = android.graphics.Path()
@@ -380,7 +380,9 @@ class VSlider(ctx: Context) : View(ctx) {
             c.restore()
             fill.shader = null
         } else {
-            val tw = context.dp(14).toFloat()
+            // Slimmer, softer opacity track: checkerboard (transparency) under a
+            // tint gradient that runs clear at the bottom to solid at the top.
+            val tw = context.dp(12).toFloat()
             r.set(cx - tw / 2, top, cx + tw / 2, bottom)
             fill.shader = checkerShader()
             c.drawRoundRect(r, tw / 2, tw / 2, fill)
@@ -389,7 +391,7 @@ class VSlider(ctx: Context) : View(ctx) {
             fill.shader = null
             c.drawRoundRect(r, tw / 2, tw / 2, border)
         }
-        val tr = context.dp(11).toFloat()
+        val tr = context.dp(10).toFloat()
         c.drawCircle(cx, y, tr, thumb)
         ring.color = if (kind == Kind.SIZE) C.ACCENT else (tint or 0xFF000000.toInt())
         c.drawCircle(cx, y, tr - 2f, ring)

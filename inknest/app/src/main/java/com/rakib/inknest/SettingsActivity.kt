@@ -136,6 +136,18 @@ class SettingsActivity : BaseActivity() {
         card.addView(ct, llp(0, WRAP, 1f).apply { leftMargin = dp(14) })
         body.addView(card, llp(MATCH, WRAP).apply { topMargin = dp(8) })
 
+        // Current project — sent by the drawing screen (the top bar carries no
+        // project name / zoom text any more). Only shown when opened from a canvas.
+        val projName = intent.getStringExtra("proj_name")
+        if (projName != null) {
+            val proj = group(getString(R.string.project_name))
+            row(proj, Icon.FILE, getString(R.string.project_name), null, valueText(projName))
+            row(proj, Icon.FULLSCREEN, getString(R.string.zoom), null, valueText(intent.getStringExtra("proj_zoom") ?: ""))
+            row(proj, Icon.LAYERS, getString(R.string.layer), null, valueText(intent.getStringExtra("proj_layer") ?: ""))
+            val projSize = intent.getStringExtra("proj_size")
+            if (!projSize.isNullOrEmpty()) row(proj, Icon.CANVAS, getString(R.string.canvas_size), null, valueText(projSize))
+        }
+
         // General
         val gen = group(getString(R.string.general))
         val langs = listOf("en" to "English", "bn" to "বাংলা")
