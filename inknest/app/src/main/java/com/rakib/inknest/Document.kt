@@ -183,7 +183,8 @@ data class GroupState(val name: String, val visible: Boolean, val opacity: Float
 
 /** v8 step 4 — editable text stored on a layer (never rasterized): the string,
  *  font, size, colour, position and rotation, so the text can be re-edited,
- *  moved and saved. [x]/[y] are the top-left corner of the text in doc px. */
+ *  moved and saved. [x]/[y] are the top-left corner of the text in doc px.
+ *  [rotation] is stored (default 0) but no UI rotates text yet. */
 data class TextData(
     var text: String, var font: String, var size: Float, var color: Int,
     var bold: Boolean, var italic: Boolean, var x: Float, var y: Float, var rotation: Float = 0f
