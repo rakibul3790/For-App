@@ -280,8 +280,11 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     /** v8 step 2 — set the canvas rotation to an absolute angle in degrees.
-     *  The 90° snap still applies to the two-finger rotate gesture only. */
-    fun setRotation(degrees: Float) {
+     *  The 90° snap still applies to the two-finger rotate gesture only.
+     *  Named setCanvasRotation (not setRotation): View already has a
+     *  setRotation() for the view itself, and hiding it would need an
+     *  override with different semantics. */
+    fun setCanvasRotation(degrees: Float) {
         val r = rotationOf(viewM)
         viewM.postRotate(degrees - r, width / 2f, height / 2f)
         changed()

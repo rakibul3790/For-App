@@ -1612,7 +1612,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // it to 0° (and rebuilds the panel so the slider thumb follows).
         c.addView(sectionTitle(getString(R.string.rotation_angle)))
         c.addView(sliderRow(getString(R.string.rotation_angle), 360, (canvas.currentRotation().roundToInt() + 180).coerceIn(0, 360), { "${it - 180}°" }) {
-            canvas.setRotation((it - 180).toFloat())
+            canvas.setCanvasRotation((it - 180).toFloat())
         })
         c.addView(actionButton(getString(R.string.reset_rotation)) { canvas.resetRotation(); showPanel("view") }, llp(MATCH, WRAP).apply { topMargin = dp(6) })
         val btns = listOf(
@@ -1860,11 +1860,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.setPadding(dp(8), dp(4), dp(8), dp(4))
         val start = canvas.currentRotation().roundToInt()
         c.addView(sliderRow(getString(R.string.rotation_angle), 360, (start + 180).coerceIn(0, 360), { "${it - 180}°" }) {
-            canvas.setRotation((it - 180).toFloat())
+            canvas.setCanvasRotation((it - 180).toFloat())
         })
         var dlg: AlertDialog? = null
         c.addView(actionButton(getString(R.string.reset)) {
-            canvas.setRotation(0f)
+            canvas.setCanvasRotation(0f)
             dlg?.dismiss()
         }, llp(MATCH, WRAP).apply { topMargin = dp(10) })
         dlg = dialogBuilder().setTitle(R.string.rotation_angle).setView(c)
