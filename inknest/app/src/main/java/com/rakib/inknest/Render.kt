@@ -204,7 +204,8 @@ class FillMask(val bits: BooleanArray, val minX: Int, val minY: Int, val maxX: I
 
 /** v8 step 4 — editable text layers: paint, draw, bounds and hit-test helpers,
  *  shared by the canvas renderer, the layer thumbnails and the PSD export.
- *  Text is drawn from its stored data every time, never baked into tiles. */
+ *  Text is drawn from its stored data every time, never baked into tiles, and
+ *  it is drawn after the layer's tiles inside the same opacity/blend handling. */
 object TextRender {
     fun paint(t: TextData): Paint {
         val base = when (t.font) {
