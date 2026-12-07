@@ -28,6 +28,7 @@ class MainActivity : BaseActivity() {
         const val REQ_IMPORT_IMAGE = 1
         const val REQ_IMPORT_PROJECT = 2
         const val REQ_EXPORT = 3
+        const val REQ_IMPORT_COLOURING = 4
         const val ALL = "\u0000all"
         const val TRASH = "\u0000trash"
     }
@@ -349,10 +350,15 @@ class MainActivity : BaseActivity() {
     }
 
     private fun importMenu() {
-        val items = arrayOf(getString(R.string.import_image_canvas), getString(R.string.import_project))
+        // v8 step 3 — "Import Colouring Page" starts a new project from a picture
+        // with the picture as a locked Line Art layer and a blank Colour layer under it.
+        val items = arrayOf(getString(R.string.import_image_canvas), getString(R.string.import_colouring_page), getString(R.string.import_project))
         dialogBuilder().setTitle(R.string.import_).setItems(items) { _, w ->
-            if (w == 0) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_IMPORT_IMAGE)
-            else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT_PROJECT)
+            when (w) {
+                0 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_IMPORT_IMAGE)
+                1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_IMPORT_COLOURING)
+                else -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT_PROJECT)
+            }
         }.show()
     }
 
@@ -490,7 +496,7 @@ class MainActivity : BaseActivity() {
         }
     )
 
-    private fun createCanvas(name: String, w: Int, h: Int, paper: PaperType, paperColor: Int, folder: String, image: Uri?) {
+    private fun createCanvas(name: String, w: Int, h: Int, paper: PaperType, paperColor: Int, folder: String, image: Uri?, asColouringPage: Boolean = false) {
         val busy = FrameLayout(this).apply { setBackgroundColor(0x33000000); isClickable = true; addView(android.widget.ProgressBar(this@MainActivity), flp(WRAP, WRAP, Gravity.CENTER)) }
         (window.decorView as FrameLayout).addView(busy, FrameLayout.LayoutParams(MATCH, MATCH))
         worker.execute {
@@ -506,11 +512,29 @@ class MainActivity : BaseActivity() {
                         } else b
                         val d = Document(max(64, bw), max(64, bh))
                         d.paperType = paper; d.paperColor = paperColor
-                        val img = d.createLayer(getString(R.string.image_layer))
-                        ImageUtil.placeFit(d, img, bmp)
-                        d.layers.add(img)
-                        d.layers.add(d.createLayer(getString(R.string.layer) + " 1"))
-                        d.activeIndex = 1
+                        if (asColouringPage) {
+                            // v8 step 3 — the picture becomes a locked Line Art layer
+                            // on top (white background made transparent) with a blank
+                            // Colour layer under it, and Colouring Mode turns on.
+                            val art = ImageUtil.toLineArt(bmp)
+                            val lineArt = d.createLayer(getString(R.string.line_art))
+                            ImageUtil.placeFit(d, lineArt, art)
+                            art.recycle()
+                            bmp.recycle()
+                            val colour = d.createLayer(getString(R.string.colour_layer))
+                            d.layers.add(colour)
+                            d.layers.add(lineArt)
+                            d.lineArtUid = lineArt.uid
+                            lineArt.locked = true
+                            d.colouringMode = true
+                            d.activeIndex = 0
+                        } else {
+                            val img = d.createLayer(getString(R.string.image_layer))
+                            ImageUtil.placeFit(d, img, bmp)
+                            d.layers.add(img)
+                            d.layers.add(d.createLayer(getString(R.string.layer) + " 1"))
+                            d.activeIndex = 1
+                        }
                         ProjectStore.create(this, name, d, folder)
                     }
                 } else {
@@ -566,6 +590,7 @@ class MainActivity : BaseActivity() {
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
             REQ_IMPORT_IMAGE -> createCanvas(getString(R.string.untitled), 0, 0, PaperType.NONE, Color.WHITE, currentFolderForNew(), uri)
+            REQ_IMPORT_COLOURING -> createCanvas(getString(R.string.untitled), 0, 0, PaperType.NONE, Color.WHITE, currentFolderForNew(), uri, asColouringPage = true)
             REQ_IMPORT_PROJECT -> importProject(uri)
             REQ_EXPORT -> {
                 val m = pendingExport ?: return

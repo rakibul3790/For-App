@@ -201,7 +201,45 @@ object FloodFill {
     fun compute(doc: Document, active: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, sampleAll: Boolean): FillMask? =
         try { computeInner(doc, active, sx, sy, tolerance, expand, sampleAll) } catch (e: OutOfMemoryError) { null }
 
-    private fun computeInner(doc: Document, active: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, sampleAll: Boolean): FillMask? {
+    class ColouringResult(val mask: FillMask?, val tappedLine: Boolean)
+
+    /** v8 step 3 — tap-to-fill inside line art. The line-art layer's opaque pixels
+     *  (alpha > 40) are barriers: the fill spreads only through non-barrier pixels
+     *  on [target], matching the seed colour within [tolerance] like the normal
+     *  fill. [gapClose] (0..3) dilates the barrier so small gaps in the line art
+     *  do not leak. Returns tappedLine when the tap landed on a line itself. */
+    fun computeColouring(doc: Document, lineArt: Layer, target: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, gapClose: Int): ColouringResult? =
+        try { computeColouringInner(doc, lineArt, target, sx, sy, tolerance, expand, gapClose) } catch (e: OutOfMemoryError) { null }
+
+    private fun computeColouringInner(doc: Document, lineArt: Layer, target: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, gapClose: Int): ColouringResult? {
+        val w = doc.width; val h = doc.height
+        if (sx !in 0 until w || sy !in 0 until h) return ColouringResult(null, false)
+        val full = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        // 1. Barrier from the line art's alpha. The bitmap is recycled before the
+        // colour layer is rendered, so peak memory stays at one full bitmap.
+        val lbmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Renderer.drawSingle(Canvas(lbmp), doc, lineArt, full)
+        val lpx = IntArray(w * h)
+        lbmp.getPixels(lpx, 0, w, 0, 0, w, h)
+        lbmp.recycle()
+        val barrier = BooleanArray(w * h) { (lpx[it] ushr 24) > 40 }
+        // 2. Gap closing: dilate the barrier by gapClose pixels (4-neighbour).
+        repeat(gapClose.coerceIn(0, 3)) {
+            val copy = barrier.copyOf()
+            for (y in 0 until h) {
+                val row = y * w
+                for (x in 0 until w) {
+                    val i = row + x
+                    if (copy[i]) continue
+                    if ((x > 0 && copy[i - 1]) || (x < w - 1 && copy[i + 1]) || (y > 0 && copy[i - w]) || (y < h - 1 && copy[i + w])) barrier[i] = true
+                }
+            }
+        }
+        if (barrier[sy * w + sx]) return ColouringResult(null, true)
+        return ColouringResult(computeInner(doc, target, sx, sy, tolerance, expand, false, barrier), false)
+    }
+
+    private fun computeInner(doc: Document, active: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, sampleAll: Boolean, barrier: BooleanArray? = null): FillMask? {
         val w = doc.width; val h = doc.height
         if (sx !in 0 until w || sy !in 0 until h) return null
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -229,16 +267,18 @@ object FloodFill {
             if (sp + 2 > stack.size) stack = stack.copyOf(stack.size * 2)
             stack[sp++] = x; stack[sp++] = y
         }
+        // A barrier pixel is never fillable, so the flood can never cross a line.
+        fun fillable(i: Int) = (barrier == null || !barrier[i]) && match(px[i])
         var minX = sx; var maxX = sx; var minY = sy; var maxY = sy
         push(sx, sy)
         while (sp > 0) {
             val y = stack[--sp]; val x = stack[--sp]
             val row = y * w
-            if (bits[row + x] || !match(px[row + x])) continue
+            if (bits[row + x] || !fillable(row + x)) continue
             var lx = x
-            while (lx > 0 && !bits[row + lx - 1] && match(px[row + lx - 1])) lx--
+            while (lx > 0 && !bits[row + lx - 1] && fillable(row + lx - 1)) lx--
             var rx = x
-            while (rx < w - 1 && !bits[row + rx + 1] && match(px[row + rx + 1])) rx++
+            while (rx < w - 1 && !bits[row + rx + 1] && fillable(row + rx + 1)) rx++
             for (i in lx..rx) bits[row + i] = true
             if (lx < minX) minX = lx
             if (rx > maxX) maxX = rx
@@ -249,9 +289,9 @@ object FloodFill {
                 val nrow = ny * w
                 var i = lx
                 while (i <= rx) {
-                    if (!bits[nrow + i] && match(px[nrow + i])) {
+                    if (!bits[nrow + i] && fillable(nrow + i)) {
                         push(i, ny)
-                        while (i <= rx && !bits[nrow + i] && match(px[nrow + i])) i++
+                        while (i <= rx && !bits[nrow + i] && fillable(nrow + i)) i++
                     } else i++
                 }
             }
@@ -267,7 +307,18 @@ object FloodFill {
                     for (x in minX..maxX) {
                         val i = row + x
                         if (copy[i]) continue
-                        if ((x > 0 && copy[i - 1]) || (x < w - 1 && copy[i + 1]) || (y > 0 && copy[i - w]) || (y < h - 1 && copy[i + w])) bits[i] = true
+                        // With a barrier, expansion may spread under a line (invisible,
+                        // the opaque line art covers it) but never through it into the
+                        // next region: open pixels only grow from open neighbours.
+                        val grow = if (barrier == null) {
+                            (x > 0 && copy[i - 1]) || (x < w - 1 && copy[i + 1]) || (y > 0 && copy[i - w]) || (y < h - 1 && copy[i + w])
+                        } else if (barrier[i]) {
+                            (x > 0 && copy[i - 1]) || (x < w - 1 && copy[i + 1]) || (y > 0 && copy[i - w]) || (y < h - 1 && copy[i + w])
+                        } else {
+                            (x > 0 && copy[i - 1] && !barrier[i - 1]) || (x < w - 1 && copy[i + 1] && !barrier[i + 1]) ||
+                                (y > 0 && copy[i - w] && !barrier[i - w]) || (y < h - 1 && copy[i + w] && !barrier[i + w])
+                        }
+                        if (grow) bits[i] = true
                     }
                 }
             }
@@ -326,6 +377,28 @@ object ImageUtil {
         }
         if (b.config != Bitmap.Config.ARGB_8888) { val c = b.copy(Bitmap.Config.ARGB_8888, true); b.recycle(); c } else b
     } catch (e: Throwable) { null }
+
+    /** v8 step 3 — turns a colouring-page picture into line art: near-white pixels
+     *  become transparent and dark pixels become opaque, keeping their colour.
+     *  A JPEG colouring page has an opaque white background, which would otherwise
+     *  be one solid barrier and block every tap-to-fill. Always returns a new
+     *  bitmap; the caller recycles [src]. */
+    fun toLineArt(src: Bitmap): Bitmap {
+        val w = src.width; val h = src.height
+        val px = IntArray(w * h)
+        src.getPixels(px, 0, w, 0, 0, w, h)
+        for (i in px.indices) {
+            val p = px[i]
+            val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
+            // Darkness = the darkest channel: a black line is opaque, a saturated
+            // coloured line is opaque too, white paper turns transparent.
+            val a = (255 - min(r, min(g, b))).coerceIn(0, 255)
+            px[i] = if (a < 24) 0 else (a shl 24) or (p and 0x00FFFFFF)
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        return out
+    }
 
     /** Paints [bmp] into [layer], scaled to fit the canvas and centred.
      *  Returns the undo record for the touched tiles (null when nothing was painted). */

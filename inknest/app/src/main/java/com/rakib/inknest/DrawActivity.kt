@@ -43,6 +43,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         const val REQ_BRUSH_EXPORT = 17
         const val REQ_PSD = 18
         const val REQ_PALETTE = 19
+        const val REQ_COLOURING_PAGE = 20
     }
 
     private var doc: Document? = null
@@ -101,6 +102,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** v8 step 2 — live zoom % (both top bars) and rotation angle (landscape bar). */
     private var zoomLabel: TextView? = null
     private var angleLabel: TextView? = null
+    /** v8 step 3 — the "Colouring Mode: On" chip under the top bar, or null before buildChrome(). */
+    private var colourChip: TextView? = null
     /** Live zoom % / current layer shown in the View panel (also in Settings). */
     private var viewZoomValue: TextView? = null
     private var viewLayerValue: TextView? = null
@@ -392,6 +395,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         selBar.visibility = if (canvas.floating != null) View.VISIBLE else View.GONE
         ui.addView(selBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = below; leftMargin = dp(10); rightMargin = dp(10) })
 
+        // v8 step 3 — Colouring Mode status chip under the top bar (mockup A8).
+        // Tapping it turns the mode off again. Portrait: top-left. Landscape:
+        // the side strip owns one edge, so the chip goes on the opposite edge.
+        colourChip = label(getString(R.string.colouring_mode_on), 12f, 0xFF1E8E3E.toInt(), true).apply {
+            background = rounded(0xFFE9F7EE.toInt(), dp(9).toFloat(), 0xFF9ED6AE.toInt(), 1)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setOnClickListener { setColouringMode(false) }
+            visibility = View.GONE
+        }
+        val chipSide = if (!vertical && !prefs.leftHanded) Gravity.END else Gravity.START
+        ui.addView(colourChip, flp(WRAP, WRAP, Gravity.TOP or chipSide).apply { topMargin = below + dp(4); leftMargin = dp(10); rightMargin = dp(10) })
+
         restoreBtn = IconButton(this, Icon.FULLSCREEN).onClick { setUiHidden(false) }
         restoreBtn.background = rounded(C.PANEL, dp(22).toFloat(), C.STROKE, 1)
         restoreBtn.elevation = dp(6).toFloat()
@@ -530,10 +545,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             lp.topMargin = if (v === flashText) below + dp(4) else below
             v.layoutParams = lp
         }
+        // v8 step 3 — the Colouring Mode chip sits just under the top bar too.
+        colourChip?.let {
+            val lp = it.layoutParams as FrameLayout.LayoutParams
+            lp.topMargin = below + dp(4)
+            it.layoutParams = lp
+        }
     }
 
     private fun updateTopBar() {
         if (!::topBar.isInitialized) return
+        updateColourChip()
         if (prefs.verticalMode) {
             // Portrait has no topTab and no slide animation, so reconcile the bar
             // to a clean state here. Before this, nothing ever touched the
@@ -1333,6 +1355,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(sliderRow(getString(R.string.fill_tolerance), 100, (prefs.fillTolerance * 100).roundToInt(), { "$it%" }) { prefs.fillTolerance = it / 100f })
         c.addView(sliderRow(getString(R.string.fill_expand), 6, prefs.fillExpand, { "${it}px" }) { prefs.fillExpand = it })
         c.addView(switchRow(getString(R.string.fill_sample_all), prefs.fillSampleAll) { prefs.fillSampleAll = it })
+        // v8 step 3 — Gap Detection only applies to the colouring-mode fill,
+        // where the line art is the barrier: it closes small gaps in the lines
+        // so colour cannot leak out.
+        if (doc?.colouringMode == true) {
+            c.addView(label(getString(R.string.gap_detection), 13f).apply { setPadding(0, dp(8), 0, dp(4)) })
+            val gaps = listOf(0 to R.string.gap_off, 1 to R.string.gap_small, 2 to R.string.gap_medium, 3 to R.string.gap_large)
+            c.addView(buttonGrid(4, gaps.map { (v, res) ->
+                chip(getString(res), prefs.gapClose == v) { prefs.gapClose = v; showPanel("fill") }
+            }))
+            c.addView(label(getString(R.string.gap_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
+        }
         c.addView(label(getString(R.string.fill_reference_tip), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
         return card(R.string.tool_fill, c)
     }
@@ -1687,6 +1720,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(row, llp(MATCH, WRAP))
         c.addView(label(getString(R.string.canvas_info, d.width, d.height, d.layers.size, d.maxLayers()), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
 
+        // v8 step 3 — Colouring Book: mode switch + page import.
+        c.addView(sectionTitle(getString(R.string.colouring_book)))
+        c.addView(switchRow(getString(R.string.colouring_mode), d.colouringMode) { setColouringMode(it) })
+        c.addView(label(getString(R.string.colouring_hint), 12f, C.TEXT2))
+        c.addView(actionButton(getString(R.string.import_colouring_page)) { requestColouringPage() }, llp(MATCH, WRAP).apply { topMargin = dp(6) })
+
         c.addView(sectionTitle(getString(R.string.paper)))
         c.addView(switchRow(getString(R.string.show_paper), d.paperVisible) {
             val e = PaperEdit(d.paperColor, d.paperType, d.paperVisible); d.paperVisible = it; d.undo.push(e); afterDocChange(); redraw()
@@ -1748,6 +1787,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     fun redraw() { if (::canvas.isInitialized) canvas.invalidate() }
 
     fun afterDocChange() {
+        // v8 step 3 — a layer-stack change must never leave the Line Art below
+        // another layer; the invariant is re-enforced here (undo entries hold
+        // their own list copies, so this never corrupts undo).
+        doc?.ensureLineArtOnTop()
         scheduleSave()
         updateUndoButtons()
         onViewChanged()
@@ -2024,8 +2067,88 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         colorPanel?.refresh()
     }
 
+    /** v8 step 3 — the Colouring Mode chip shows only while the mode is on and
+     *  the UI is visible. Safe to call before buildChrome() (chip is null). */
+    private fun updateColourChip() {
+        val chip = colourChip ?: return
+        chip.visibility = if (doc?.colouringMode == true && !uiHidden) View.VISIBLE else View.GONE
+    }
+
+    /** v8 step 3 — turns Colouring Mode on or off for this project (persisted in
+     *  the project file). Turning it on locks the top layer as the Line Art and
+     *  makes sure a Colour layer sits under it; turning it off unlocks the line
+     *  art again and the app behaves exactly as before. */
+    fun setColouringMode(on: Boolean) {
+        val d = doc ?: return
+        if (on == d.colouringMode) { updateColourChip(); return }
+        if (on) {
+            if (d.colourLayer() == null && d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
+            val top = d.layers.last()
+            d.lineArtUid = top.uid
+            top.locked = true
+            d.colouringMode = true
+            val colour = ensureColourLayer() ?: return
+            d.activeIndex = d.layers.indexOf(colour)
+            selectTool(CanvasView.Tool.FILL, openIfSame = false)
+            flash(getString(R.string.colouring_on))
+        } else {
+            d.colouringMode = false
+            d.lineArtLayer()?.let { it.locked = false }
+            flash(getString(R.string.colouring_off))
+        }
+        d.ensureLineArtOnTop()
+        afterDocChange(); redraw(); layersPanel?.refresh()
+        updateColourChip()
+        if (openPanel == "more") showPanel("more")
+    }
+
+    /** The colour layer for colouring mode: the layer directly below the line art,
+     *  creating a blank one when there is none. Null only when the document has
+     *  no line art at all, or the layer limit is reached. */
+    private fun ensureColourLayer(): Layer? {
+        val d = doc ?: return null
+        d.colourLayer()?.let { return it }
+        if (d.lineArtLayer() == null || d.layers.size >= d.maxLayers()) return null
+        val e = LayerStack(ArrayList(d.layers), d.activeIndex)
+        val colour = d.createLayer(getString(R.string.colour_layer))
+        d.layers.add(d.layers.size - 1, colour)
+        d.undo.push(e)
+        return colour
+    }
+
     override fun onFillAt(x: Int, y: Int) {
         val d = doc ?: return
+        // v8 step 3 — colouring mode: the tap fills on the colour layer, bounded
+        // by the line art. No line art (stale state) falls through to the normal fill.
+        if (d.colouringMode) {
+            val lineArt = d.lineArtLayer()
+            if (lineArt != null) {
+                val target = ensureColourLayer()
+                if (target != null) {
+                    if (!target.visible || !d.shownInGroup(target)) { onLayerBlocked(); return }
+                    if (x !in 0 until d.width || y !in 0 until d.height) return
+                    d.activeIndex = d.layers.indexOf(target)
+                    layersPanel?.refresh()
+                    canvas.inputEnabled = false
+                    showBusy(true, getString(R.string.filling))
+                    val tol = prefs.fillTolerance; val exp = prefs.fillExpand; val gap = prefs.gapClose; val c = color
+                    worker.execute {
+                        val res = try { FloodFill.computeColouring(d, lineArt, target, x, y, tol, exp, gap) } catch (e: Throwable) { null }
+                        runOnUiThread {
+                            if (res?.mask != null) {
+                                val e = FloodFill.apply(d, target, res.mask, c)
+                                if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); recordFrame(); scheduleSave() }
+                            } else if (res?.tappedLine == true) flash(getString(R.string.colouring_tap_inside))
+                            else toast(getString(R.string.err_memory))
+                            canvas.inputEnabled = true
+                            showBusy(false)
+                            canvas.invalidate()
+                        }
+                    }
+                    return
+                }
+            }
+        }
         val layer = d.active
         if (layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
         if (x !in 0 until d.width || y !in 0 until d.height) return
@@ -2425,11 +2548,54 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 }
             }
             REQ_LAYER_IMG -> importImageLayer(uri)
+            REQ_COLOURING_PAGE -> importColouringPage(uri)
             REQ_EXPORT_PROJECT -> ProjectStore.io.execute {
                 val ok = try {
                     contentResolver.openOutputStream(uri)?.use { ProjectStore.exportZip(dir, it) } != null
                 } catch (e: Exception) { false }
                 runOnUiThread { if (!isFinishing && !isDestroyed) toast(getString(if (ok) R.string.saved_project else R.string.err_save)) }
+            }
+        }
+    }
+
+    fun requestColouringPage() {
+        val d = doc ?: return
+        // The import adds two layers (Line Art + Colour).
+        if (d.layers.size + 2 > d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_COLOURING_PAGE)
+    }
+
+    /** v8 step 3 — "Import Colouring Page": the image becomes a locked Line Art
+     *  layer on top (white background made transparent) with a blank Colour layer
+     *  under it, and Colouring Mode turns on. */
+    private fun importColouringPage(uri: Uri) {
+        val d = doc ?: return
+        showBusy(true)
+        worker.execute {
+            val raw = ImageUtil.decode(this, uri, max(d.width, d.height))
+            val art = raw?.let { try { ImageUtil.toLineArt(it) } catch (t: Throwable) { null } }
+            raw?.recycle()
+            runOnUiThread {
+                showBusy(false)
+                if (isFinishing || isDestroyed) { art?.recycle(); return@runOnUiThread }
+                if (art == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
+                val e = LayerStack(ArrayList(d.layers), d.activeIndex)
+                d.lineArtLayer()?.let { it.locked = false }
+                val lineArt = d.createLayer(getString(R.string.line_art))
+                try { ImageUtil.placeFit(d, lineArt, art) } catch (t: Throwable) { art.recycle(); toast(getString(R.string.err_memory)); return@runOnUiThread }
+                art.recycle()
+                d.layers.add(lineArt)
+                val colour = d.createLayer(getString(R.string.colour_layer))
+                d.layers.add(d.layers.size - 1, colour)
+                d.lineArtUid = lineArt.uid
+                lineArt.locked = true
+                d.colouringMode = true
+                d.activeIndex = d.layers.indexOf(colour)
+                d.undo.push(e)
+                selectTool(CanvasView.Tool.FILL, openIfSame = false)
+                afterDocChange(); canvas.invalidate(); layersPanel?.refresh()
+                updateColourChip()
+                flash(getString(R.string.colouring_page_imported))
             }
         }
     }

@@ -682,7 +682,10 @@ class CanvasView(ctx: Context) : View(ctx) {
                 }
                 tool == Tool.FILL && !eraserEnd && !(button && stylusButtonAction == "eraser") -> {
                     val dd = doc
-                    if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active))) { mode = M_IGNORE; listener?.onLayerBlocked() }
+                    // v8 step 3 — colouring mode: tapping the locked Line Art layer
+                    // still fills — onFillAt redirects the fill to the colour layer.
+                    if (dd != null && dd.colouringMode && dd.isLineArt(dd.active)) { mode = M_TAP; tapIsPick = false }
+                    else if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active))) { mode = M_IGNORE; listener?.onLayerBlocked() }
                     else { mode = M_TAP; tapIsPick = false }
                 }
                 else -> beginStroke(e, pen, eraserEnd || (button && stylusButtonAction == "eraser"))

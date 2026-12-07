@@ -82,6 +82,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             val texts = a.vbox()
             texts.addView(a.label(l.name, 14f, if (active) C.ACCENT else C.TEXT, active).apply { maxLines = 1 })
             val sub = StringBuilder("${l.blend.label} (${(l.opacity * 100).roundToInt()}%)")
+            if (doc.isLineArt(l)) sub.append(" · ").append(a.getString(R.string.line_art))
             if (l.alphaLock) sub.append(" · ").append(a.getString(R.string.alpha_lock_short))
             if (l.reference) sub.append(" · ").append(a.getString(R.string.reference_short))
             texts.addView(a.label(sub.toString(), 11f, C.TEXT2).apply { maxLines = 1 })
@@ -91,6 +92,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             }
             row.addView(eye, llp(a.dp(38), a.dp(38)))
             val lock = IconButton(a, if (l.locked) Icon.LOCK else Icon.UNLOCK).onClick {
+                // v8 step 3 — the Line Art layer stays locked while Colouring Mode is on.
+                if (doc.colouringMode && doc.isLineArt(l) && l.locked) { a.flash(a.getString(R.string.line_art_locked_hint)); return@onClick }
                 val e = PropsEdit(l, l.props()); l.locked = !l.locked; doc.undo.push(e); changed()
             }
             lock.isOn = l.locked
@@ -151,7 +154,10 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
                     v.removeCallbacks(start)
                     if (dragging) finishDrag()
                     else if (!moved) {
-                        if (active) rename(doc.layers[layerIdx]) else { doc.activeIndex = layerIdx; refresh() }
+                        // v8 step 3 — the Line Art layer cannot be selected (or renamed)
+                        // while Colouring Mode is on: paint goes on the Colour layer.
+                        if (doc.colouringMode && doc.isLineArt(doc.layers[layerIdx])) a.flash(a.getString(R.string.line_art_locked_hint))
+                        else if (active) rename(doc.layers[layerIdx]) else { doc.activeIndex = layerIdx; refresh() }
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -254,6 +260,13 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         props.addView(a.switchRow(a.getString(R.string.reference_layer), l.reference) {
             val e = PropsEdit(l, l.props()); l.reference = it; doc.undo.push(e); changed(false)
         })
+        // v8 step 3 — pick a different layer as the Line Art. The line art itself
+        // shows a hint instead: it is locked and always on top while the mode is on.
+        if (doc.colouringMode && !doc.isLineArt(l)) {
+            props.addView(a.actionButton(a.getString(R.string.set_as_line_art)) { setAsLineArt(l) }, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+        } else if (doc.colouringMode && doc.isLineArt(l)) {
+            props.addView(a.label(a.getString(R.string.line_art_locked_hint), 11f, C.TEXT2).apply { setPadding(0, a.dp(8), 0, 0) })
+        }
         val btns = listOf(
             a.actionButton(a.getString(R.string.merge_down)) { mergeDown() },
             a.actionButton(a.getString(R.string.clear_layer)) { clear() },
@@ -262,6 +275,25 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             a.actionButton(a.getString(R.string.group_with_below)) { groupWithBelow() }
         )
         props.addView(a.buttonGrid(2, btns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+    }
+
+    /** v8 step 3 — make [l] the Line Art layer: the old line art unlocks, this
+     *  layer locks and moves to the top, and the Colour layer under it becomes active. */
+    private fun setAsLineArt(l: Layer) {
+        doc.lineArtLayer()?.let { it.locked = false }
+        doc.lineArtUid = l.uid
+        l.locked = true
+        doc.ensureLineArtOnTop()
+        var colour = doc.colourLayer()
+        if (colour == null) {
+            val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+            colour = doc.createLayer(a.getString(R.string.colour_layer))
+            doc.layers.add(doc.layers.size - 1, colour)
+            doc.undo.push(e)
+        }
+        doc.activeIndex = doc.layers.indexOf(colour)
+        a.flash(a.getString(R.string.line_art_set, l.name))
+        changed()
     }
 
     private fun changed(rebuild: Boolean = true) {
@@ -294,6 +326,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     }
 
     private fun deleteLayer() {
+        // v8 step 3 — the Line Art layer cannot be deleted while Colouring Mode is on.
+        if (doc.colouringMode && doc.isLineArt(doc.active)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
         if (doc.layers.size <= 1) { clear(); return }
         val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
         doc.layers.removeAt(doc.activeIndex)
@@ -305,6 +339,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
 
     private fun clear() {
         val l = doc.active
+        // v8 step 3 — the Line Art layer cannot be cleared while Colouring Mode is on.
+        if (doc.colouringMode && doc.isLineArt(l)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
         val e = TileEdit(l)
         for (i in l.tiles.indices) {
             val t = l.tiles[i] ?: continue
@@ -321,6 +357,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val i = doc.activeIndex
         if (i <= 0) { a.toast(a.getString(R.string.nothing_below)); return }
         val top = doc.layers[i]
+        // v8 step 3 — the Line Art layer cannot be merged away while Colouring Mode is on.
+        if (doc.colouringMode && doc.isLineArt(top)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
         // Merging a hidden layer used to delete it without merging anything: the pixel
         // merge is skipped for invisible layers but the layer was removed regardless.
         if (!top.visible) { a.toast(a.getString(R.string.merge_hidden)); return }

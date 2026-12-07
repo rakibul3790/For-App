@@ -103,6 +103,12 @@ object ProjectStore {
             put("color", doc.paperColor); put("type", doc.paperType.name); put("visible", doc.paperVisible)
         })
         j.put("active", doc.activeIndex)
+        // v8 step 3 — colouring-book mode: optional fields, defaulting to off for
+        // old projects that were saved before this step existed.
+        if (doc.colouringMode) {
+            j.put("colouring", true)
+            doc.lineArtUid?.let { j.put("lineArt", it) }
+        }
         val arr = JSONArray()
         for (l in doc.layers) arr.put(JSONObject().apply {
             put("uid", l.uid); put("name", l.name); put("opacity", l.opacity.toDouble()); put("blend", l.blend.name)
@@ -268,6 +274,21 @@ object ProjectStore {
         doc.fixGroups()
         if (doc.layers.isEmpty()) doc.layers.add(doc.createLayer("Layer 1"))
         doc.activeIndex = j.optInt("active", doc.layers.size - 1).coerceIn(0, doc.layers.size - 1)
+        // v8 step 3 — colouring-book mode: absent fields mean off (old projects).
+        // A stale line-art uid (layer gone) is dropped, the line art is re-locked
+        // and kept on top, and the active layer can never be the line art itself.
+        doc.colouringMode = j.optBoolean("colouring", false)
+        doc.lineArtUid = j.optString("lineArt", "").takeIf { it.isNotEmpty() }
+        val lineArt = doc.lineArtLayer()
+        if (lineArt == null) doc.lineArtUid = null
+        if (doc.colouringMode && lineArt != null) {
+            lineArt.locked = true
+            doc.ensureLineArtOnTop()
+            if (doc.active === lineArt) {
+                val colour = doc.colourLayer()
+                if (colour != null) doc.activeIndex = doc.layers.indexOf(colour)
+            }
+        }
         return Loaded(doc, j.optString("name", "Untitled"), j.optString("folder", ""), j.optLong("created", System.currentTimeMillis()))
     }
 

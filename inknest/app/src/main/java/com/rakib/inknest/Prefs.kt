@@ -180,6 +180,11 @@ class Prefs(ctx: Context) {
     var fillSampleAll: Boolean
         get() = sp.getBoolean("fill_all", true)
         set(v) = putB("fill_all", v)
+    /** v8 step 3 — colouring-book gap closing: 0 = off, 1 = small, 2 = medium, 3 = large.
+     *  The line-art barrier is dilated by this many pixels so small gaps do not leak. */
+    var gapClose: Int
+        get() = ii("gap_close", 1, 0, 3)
+        set(v) { sp.edit().putInt("gap_close", v).apply() }
 
     fun toolBrush(k: ToolKind): String = str("tool_${k.name}", BrushLibrary.defaultFor(k))
     fun setToolBrush(k: ToolKind, id: String) = put("tool_${k.name}", id)

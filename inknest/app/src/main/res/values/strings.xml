@@ -98,6 +98,15 @@
     <string name="drawing_helpers">Drawing helpers</string>
     <string name="drawing_sounds">Drawing sounds</string>
     <string name="drawing_sounds_hint">Pencil, pen, brush and eraser each sound different</string>
+    <string name="colour_layer">Colour</string>
+    <string name="colouring_book">Colouring Book</string>
+    <string name="colouring_hint">The top layer is the Line Art: it stays locked on top, and paint goes on the Colour layer below it. Tap with the Fill tool to colour inside the lines.</string>
+    <string name="colouring_mode">Colouring Mode</string>
+    <string name="colouring_mode_on">Colouring Mode: On</string>
+    <string name="colouring_off">Colouring Mode off</string>
+    <string name="colouring_on">Colouring Mode on — tap with Fill to colour inside the lines</string>
+    <string name="colouring_page_imported">Colouring page imported</string>
+    <string name="colouring_tap_inside">Tap inside a shape, not on a line</string>
     <string name="duplicate">Duplicate</string>
     <string name="empty_trash">Empty trash</string>
     <string name="empty_trash_msg">All projects in the trash will be deleted forever.</string>
@@ -131,6 +140,12 @@
     <string name="fill_reference_tip">Tip: mark your line-art layer as a Reference layer, then fill on a layer below or above it.</string>
     <string name="fill_sample_all">Look at all layers</string>
     <string name="fill_tolerance">Tolerance</string>
+    <string name="gap_detection">Gap Detection</string>
+    <string name="gap_hint">Closes small gaps in the lines so colour cannot leak out. Off fills faster on very large pages.</string>
+    <string name="gap_large">Large</string>
+    <string name="gap_medium">Medium</string>
+    <string name="gap_off">Off</string>
+    <string name="gap_small">Small</string>
     <string name="fit_screen">Fit to screen</string>
     <string name="flip_canvas">Flip canvas (mirror)</string>
     <string name="flip_hint">Only changes the view. Great for checking face symmetry.</string>
@@ -186,6 +201,7 @@
     <string name="import_brush_file">Brush file (.brush, .brushset, .abr, .inkbrush, zip)</string>
     <string name="import_brush_image">Brush from a picture (tip)</string>
     <string name="import_brushes">Import brushes</string>
+    <string name="import_colouring_page">Import Colouring Page</string>
     <string name="import_image_canvas">Image as a new canvas</string>
     <string name="import_image_layer">Import image as layer</string>
     <string name="import_palette">Import colour set (.ase, .aco, .gpl)</string>
@@ -222,6 +238,9 @@
     <string name="min_opacity">Min opacity at light pressure</string>
     <string name="min_size">Min size at light pressure</string>
     <string name="mirror_section">Mirror</string>
+    <string name="line_art">Line Art</string>
+    <string name="line_art_locked_hint">Line Art is locked in Colouring Mode</string>
+    <string name="line_art_set">%1$s is now the Line Art</string>
     <string name="more">More</string>
     <string name="move_down">Move down</string>
     <string name="move_to_folder">Move to folder</string>
@@ -349,6 +368,7 @@
     <string name="sel_rotate">Rotate 90°</string>
     <string name="sel_tap">Tap object</string>
     <string name="sel_tap_hint">Tap a drawn line or shape; everything connected to it is selected.</string>
+    <string name="set_as_line_art">Set as Line Art</string>
     <string name="select_hint">Choose how to select on the active layer. A short tap on a drawing always selects the whole drawn object.</string>
     <string name="select_hint_short">Select: draw around something, or tap it</string>
     <string name="settings">Settings</string>

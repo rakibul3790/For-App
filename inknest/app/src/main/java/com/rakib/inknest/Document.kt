@@ -229,6 +229,33 @@ class Document(val width: Int, val height: Int) {
     var paperColor = Color.WHITE
     var paperType = PaperType.NONE
     var paperVisible = true
+    /** v8 step 3 — colouring-book mode, persisted per project (see ProjectStore). */
+    var colouringMode = false
+    /** uid of the layer that holds the line art while colouring mode is on, or null. */
+    var lineArtUid: String? = null
+
+    /** The line-art layer, or null when none is designated (old projects: null). */
+    fun lineArtLayer(): Layer? = lineArtUid?.let { uid -> layers.find { it.uid == uid } }
+    fun isLineArt(l: Layer): Boolean = colouringMode && lineArtUid != null && l.uid == lineArtUid
+    /** The layer colour goes on: the topmost layer directly below the line art, or null. */
+    fun colourLayer(): Layer? {
+        val la = lineArtLayer() ?: return null
+        val idx = layers.indexOf(la)
+        for (i in idx - 1 downTo 0) return layers[i]
+        return null
+    }
+    /** Colouring mode invariant: the line art always stays the topmost layer, so
+     *  brush strokes and fills on the colour layer can never cover the lines.
+     *  Called after any layer-stack change; a no-op when the mode is off. */
+    fun ensureLineArtOnTop() {
+        if (!colouringMode) return
+        val la = lineArtLayer() ?: return
+        if (layers.lastOrNull() === la) return
+        val active = layers.getOrNull(activeIndex)
+        layers.remove(la)
+        layers.add(la)
+        if (active != null) activeIndex = layers.indexOf(active)
+    }
     val undo = UndoManager(this)
 
     /** A document always has at least one layer: undoing a delete back to an empty list used to
