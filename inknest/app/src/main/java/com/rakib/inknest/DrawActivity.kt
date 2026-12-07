@@ -1243,7 +1243,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             isClickable = true
             setOnClickListener { hideColorSetPanel() }
         }
-        ui.addView(scrim, flp(MATCH, MATCH))
+        ui.addView(scrim, flp(MATCH, MATCH, Gravity.NO_GRAVITY))
         colorSetScrim = scrim
         // Panel: rounded card with a 4×3 grid of colours + a close button.
         val panel = vbox().apply {
