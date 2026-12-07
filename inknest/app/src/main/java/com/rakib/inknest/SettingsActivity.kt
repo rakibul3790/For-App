@@ -256,8 +256,13 @@ class SettingsActivity : BaseActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode == REQ_SOUND && resultCode == RESULT_OK && uri != null) {
-            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            prefs.customSound = uri.toString()
+            // The old code saved the URI even when takePersistableUriPermission failed, so
+            // the setting claimed "your own sound is used" while the file was unreadable
+            // after a restart and strokes stayed silent.
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                prefs.customSound = uri.toString()
+            } catch (e: Exception) { toast(getString(R.string.err_save)) }
             build()
             return
         }

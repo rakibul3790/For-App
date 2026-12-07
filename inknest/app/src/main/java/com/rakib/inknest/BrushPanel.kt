@@ -17,7 +17,17 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
     private var category: String
     private val body: LinearLayout = a.vbox()
 
-    companion object { var settingsOpen = false }
+    companion object {
+        /** Which tool's settings page is open (null = brush list). Per-tool: the old single
+         *  shared flag made the Eraser Studio open straight into its settings page after
+         *  the Paint panel's settings had been opened. */
+        var settingsOpenKind: ToolKind? = null
+    }
+
+    /** This panel's settings page is open (reads/writes the per-tool companion state). */
+    private var settingsOpen: Boolean
+        get() = settingsOpenKind == kind
+        set(v) { settingsOpenKind = if (v) kind else if (settingsOpenKind == kind) null else settingsOpenKind }
 
     init {
         category = a.brushFor(kind).category
@@ -127,7 +137,13 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         body.addView(row, llp(MATCH, WRAP))
     }
 
-    fun showCategory(c: String) { category = c; settingsOpen = false; rebuild() }
+    fun showCategory(c: String) {
+        // Ignore categories this tool does not have (e.g. "erase" on the Paint panel):
+        // without the guard the list would show another tool's brushes and tapping one
+        // would assign an eraser brush to the paint tool.
+        if (c !in categories()) return
+        category = c; settingsOpen = false; rebuild()
+    }
 
     // ------------------------------------------------------------ settings page
 

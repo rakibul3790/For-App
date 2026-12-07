@@ -114,12 +114,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         root.setBackgroundColor(C.BG)
         setContentView(root)
         // Only after setContentView: on new Android versions the window has no decor view before it.
-        try {
-            window.insetsController?.let {
-                it.hide(WindowInsets.Type.systemBars())
-                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        } catch (e: Throwable) { Log.w("InkNest", "insets", e) }
+        hideSystemBars()
         val pb = ProgressBar(this)
         root.addView(pb, flp(WRAP, WRAP, Gravity.CENTER))
         ProjectStore.io.execute {
@@ -143,6 +138,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(saveTask)
+        handler.removeCallbacks(hideFlash)
+        worker.shutdownNow()
+        ProjectStore.saveErrorListener = null
         if (::sound.isInitialized) try { sound.release() } catch (_: Throwable) { }
         timelapse?.shutdown()
         super.onDestroy()
@@ -150,13 +149,31 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onResume() {
         super.onResume()
+        // Immersive mode was only set once in onCreate: every time the user swiped the bars
+        // back, or the app returned from another screen, they stayed visible forever.
+        hideSystemBars()
         applyCanvasSettings()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    /** Immersive full-screen, with the gesture area usable. */
+    private fun hideSystemBars() {
+        try {
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } catch (e: Throwable) { Log.w("InkNest", "insets", e) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (doc != null && ::ui.isInitialized) {
-            try { ui.post { buildChrome() } } catch (e: Throwable) { reportError("Rotating the screen", e) }
+            try { ui.post { buildChrome(); pendingFlash?.let { if (System.currentTimeMillis() - pendingFlashAt < 5000) flash(it); pendingFlash = null } } } catch (e: Throwable) { reportError("Rotating the screen", e) }
         }
     }
 
@@ -169,6 +186,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             else -> { saveNow(); finish() }
         }
     }
+
+    // Flash message that must survive the buildChrome() rebuild after a rotation:
+    // toggleVertical() flashes, then onConfigurationChanged rebuilds the bars and the
+    // flash view is recreated, so the message vanished.
+    private var pendingFlash: String? = null
+    private var pendingFlashAt = 0L
 
     private fun setup(l: ProjectStore.Loaded) {
         val d = l.doc
@@ -190,6 +213,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         sound = StrokeSound(this)
         timelapse = Timelapse(dir)
+        // Autosave failures used to be swallowed (ProjectStore.save returns false and only
+        // logs); now the user actually hears about it instead of losing work silently.
+        ProjectStore.saveErrorListener = { runOnUiThread { if (!isFinishing && !isDestroyed) toast(getString(R.string.err_save)) } }
         buildChrome()
         selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
     }
@@ -315,6 +341,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             topBar.visibility = View.VISIBLE
             topBar.translationY = -dp(60).toFloat(); topBar.alpha = 0f
             topBar.animate().translationY(0f).alpha(1f).setDuration(180).start()
+        } else if (show) {
+            // Already visible but mid-hide-animation: cancel it, otherwise the bar stays
+            // invisible forever (alpha 0 with visibility VISIBLE).
+            topBar.animate().cancel(); topBar.translationY = 0f; topBar.alpha = 1f
         } else if (!show && topBar.visibility == View.VISIBLE) {
             topBar.animate().translationY(-dp(60).toFloat()).alpha(0f).setDuration(160).withEndAction {
                 if (uiHidden || prefs.topBarHidden) topBar.visibility = View.GONE
@@ -328,7 +358,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         prefs.topBarHidden = false
         closePanel()
         buildChrome()
-        flash(getString(if (prefs.verticalMode) R.string.vertical_on else R.string.vertical_off))
+        val msg = getString(if (prefs.verticalMode) R.string.vertical_on else R.string.vertical_off)
+        pendingFlash = msg; pendingFlashAt = System.currentTimeMillis()
+        flash(msg)
     }
 
     private fun panelWidth(): Int {
@@ -620,6 +652,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             sideBar.visibility = View.VISIBLE
             sideBar.translationX = offX; sideBar.translationY = offY; sideBar.alpha = 0f
             sideBar.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(180).start()
+        } else if (show) {
+            // Same mid-hide-animation trap as the top bar: cancel and reset, don't leave it invisible.
+            sideBar.animate().cancel(); sideBar.translationX = 0f; sideBar.translationY = 0f; sideBar.alpha = 1f
         } else if (!show && sideBar.visibility == View.VISIBLE) {
             sideBar.animate().translationX(offX).translationY(offY).alpha(0f).setDuration(160).withEndAction {
                 if (!(!uiHidden && openPanel.isEmpty() && !prefs.sidebarHidden)) sideBar.visibility = View.GONE
@@ -659,8 +694,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         else -> ToolKind.PAINT
     }
 
-    override fun brushFor(tool: ToolKind): Brush =
-        BrushLibrary.byId(prefs.toolBrush(tool)) ?: BrushLibrary.byId(BrushLibrary.defaultFor(tool))!!
+    // A stale stored brush id (brush deleted after a reset/import) used to crash here with
+    // "!!" — both the stored id and the built-in default can be missing, so fall back to a
+    // constructed default brush instead of ever crashing.
+    override fun brushFor(tool: ToolKind): Brush {
+        BrushLibrary.byId(prefs.toolBrush(tool))?.let { return it }
+        val def = BrushLibrary.byId(BrushLibrary.defaultFor(tool))
+        if (def != null) { prefs.setToolBrush(tool, def.id); return def }
+        return Brush(BrushLibrary.defaultFor(tool), "Brush", "sketch", 5f)
+    }
 
     private fun currentBrush(): Brush = brushFor(activeKind())
 
@@ -741,7 +783,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (n != "adjust") clearAdjustPreview()
         panelHost.removeAllViews()
         colorPanel = null; layersPanel = null; brushPanel = null
-        if (n == "brush") BrushPanel.settingsOpen = brushSettings || (openPanel == "brush" && BrushPanel.settingsOpen)
+        if (n == "brush") {
+            val keep = openPanel == "brush" && BrushPanel.settingsOpenKind == activeKind()
+            BrushPanel.settingsOpenKind = if (brushSettings || keep) activeKind() else null
+        }
         val v: View = when (n) {
             "brush" -> BrushPanel(this, activeKind()).also { brushPanel = it }.view
             "layers" -> LayersPanel(this, d).also { layersPanel = it }.view
@@ -867,18 +912,27 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 worker.execute {
                     val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
                     val bm = try { android.graphics.BitmapFactory.decodeFile(f.path, o) } catch (_: Throwable) { null }
-                    runOnUiThread { if (bm != null) iv.setImageBitmap(bm) }
+                    runOnUiThread { if (!isFinishing && !isDestroyed && bm != null) iv.setImageBitmap(bm) }
                 }
                 v.addView(iv, FrameLayout.LayoutParams(MATCH, MATCH))
                 v.setOnClickListener {
-                    val bm = android.graphics.BitmapFactory.decodeFile(f.path)
-                    if (bm == null) { toast(getString(R.string.err_image)); return@setOnClickListener }
-                    canvas.customShape?.let { old -> if (old !== bm) old.recycle() }
-                    canvas.customShape = bm
-                    canvas.shapeType = ShapeType.CUSTOM
-                    prefs.shapeType = ShapeType.CUSTOM.name
-                    prefs.customShapePath = f.path
-                    showPanel("shapes")
+                    // The full-size shape used to decode on the UI thread: a big saved shape
+                    // froze the panel for a second or more.
+                    showBusy(true)
+                    worker.execute {
+                        val bm = try { android.graphics.BitmapFactory.decodeFile(f.path) } catch (_: Throwable) { null }
+                        runOnUiThread {
+                            showBusy(false)
+                            if (isFinishing || isDestroyed) { bm?.recycle(); return@runOnUiThread }
+                            if (bm == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
+                            canvas.customShape?.let { old -> if (old !== bm) old.recycle() }
+                            canvas.customShape = bm
+                            canvas.shapeType = ShapeType.CUSTOM
+                            prefs.shapeType = ShapeType.CUSTOM.name
+                            prefs.customShapePath = f.path
+                            showPanel("shapes")
+                        }
+                    }
                 }
                 v.setOnLongClickListener {
                     confirm(getString(R.string.delete_shape), getString(R.string.delete_shape_q), getString(R.string.delete)) {
@@ -1240,10 +1294,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         try { CrashLog.save(this, where, e) } catch (_: Throwable) { }
         if (errorShown || isFinishing || isDestroyed) return
         errorShown = true
-        val text = CrashLog.describe(where, e)
+        val text = CrashLog.describe(this, where, e)
         try {
-            CrashLog.show(this, text)
+            // errorShown used to be set once and never reset, so after the first error dialog
+            // every later error was silently swallowed. Reset it when the dialog goes away.
+            CrashLog.show(this, text) { errorShown = false }
         } catch (_: Throwable) {
+            errorShown = false
             toast(where + ": " + e)
         }
         if (fatal) doc = null
@@ -1272,7 +1329,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onFillAt(x: Int, y: Int) {
         val d = doc ?: return
         val layer = d.active
-        if (layer.locked || !layer.visible) { onLayerBlocked(); return }
+        if (layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
         if (x !in 0 until d.width || y !in 0 until d.height) return
         canvas.inputEnabled = false
         showBusy(true)
@@ -1440,8 +1497,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (layer.locked) { onLayerBlocked(); return }
         val filter = android.graphics.ColorMatrixColorFilter(adjustMatrix())
         showBusy(true)
+        // The worker rewrites tile bitmaps while the UI thread draws them — suspend canvas
+        // drawing until it finishes, or the two threads race on the same Bitmaps.
+        canvas.drawSuspended = true
         worker.execute {
             val edit = TileEdit(layer)
+            var failed = false
             try {
                 val p = android.graphics.Paint().apply { colorFilter = filter; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC) }
                 for (i in layer.tiles.indices) {
@@ -1454,9 +1515,19 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                     layer.dirty.add(i)
                 }
                 layer.thumbDirty = true
-            } catch (e: Throwable) { runOnUiThread { reportError("Applying the adjustment", e) } }
+            } catch (e: Throwable) { failed = true; runOnUiThread { reportError("Applying the adjustment", e) } }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                canvas.drawSuspended = false
                 showBusy(false)
+                if (failed) {
+                    // The old code pushed the half-applied edit and flashed "applied" anyway.
+                    // Restore the pre-adjustment tiles and say so.
+                    if (!edit.isEmpty) edit.swap(d)
+                    canvas.invalidate()
+                    toast(getString(R.string.adjust_failed))
+                    return@runOnUiThread
+                }
                 if (!edit.isEmpty) d.undo.push(edit)
                 clearAdjustPreview()
                 closePanel()
@@ -1477,7 +1548,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val ok = try {
                 tl.export(this, d, name, seconds) { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } }
             } catch (e: Throwable) { Log.e("InkNest", "timelapse", e); false }
-            runOnUiThread { showBusy(false); toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
         }
     }
 
@@ -1491,7 +1562,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val ok = try {
                 contentResolver.openOutputStream(uri)?.use { out -> PsdWriter.write(d, java.io.BufferedOutputStream(out, 1 shl 16)) } != null
             } catch (e: Throwable) { Log.e("InkNest", "psd", e); false }
-            runOnUiThread { showBusy(false); toast(getString(if (ok) R.string.psd_saved else R.string.err_save)) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(if (ok) R.string.psd_saved else R.string.err_save)) } }
         }
     }
 
@@ -1634,7 +1705,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             REQ_BRUSH_EXPORT -> exportingBrush?.let { b ->
                 worker.execute {
                     val ok = try { contentResolver.openOutputStream(uri)?.use { BrushImport.export(b, it) } != null } catch (e: Throwable) { false }
-                    runOnUiThread { toast(getString(if (ok) R.string.brush_exported else R.string.err_save)) }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) toast(getString(if (ok) R.string.brush_exported else R.string.err_save)) }
                 }
             }
             REQ_PSD -> exportPsd(uri)
@@ -1642,6 +1713,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             REQ_REF -> worker.execute {
                 val b = ImageUtil.decode(this, uri, 2048)
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) { b?.recycle(); return@runOnUiThread }
                     if (b == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
                     val r = reference ?: ReferenceWindow(this, ui).also { reference = it }
                     r.setBitmap(b)
@@ -1653,7 +1725,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 val ok = try {
                     contentResolver.openOutputStream(uri)?.use { ProjectStore.exportZip(dir, it) } != null
                 } catch (e: Exception) { false }
-                runOnUiThread { toast(getString(if (ok) R.string.saved_project else R.string.err_save)) }
+                runOnUiThread { if (!isFinishing && !isDestroyed) toast(getString(if (ok) R.string.saved_project else R.string.err_save)) }
             }
         }
     }
@@ -1665,10 +1737,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val b = ImageUtil.decode(this, uri, max(d.width, d.height))
             runOnUiThread {
                 showBusy(false)
+                if (isFinishing || isDestroyed) { b?.recycle(); return@runOnUiThread }
                 if (b == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
                 val e = LayerStack(ArrayList(d.layers), d.activeIndex)
                 val l = d.createLayer(getString(R.string.image_layer))
-                try { ImageUtil.placeFit(d, l, b) } catch (t: Throwable) { toast(getString(R.string.err_memory)); return@runOnUiThread }
+                try { ImageUtil.placeFit(d, l, b) } catch (t: Throwable) { b.recycle(); toast(getString(R.string.err_memory)); return@runOnUiThread }
                 d.layers.add(d.activeIndex + 1, l)
                 d.activeIndex += 1
                 d.adoptGroup(d.activeIndex)
@@ -1684,19 +1757,23 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun exportImage(jpg: Boolean, paper: Boolean) {
         val d = doc ?: return
         showBusy(true)
-        handler.post {
+        val base = ImageUtil.safeName(name) + "_" + stamp()
+        // renderComposite on the main thread froze the UI for seconds on a big canvas
+        // (and could trip an ANR). Rendering on the worker matches how timelapse capture
+        // already works; the busy overlay blocks input while it runs.
+        worker.execute {
             val bmp = try { Renderer.renderComposite(d, paper, 1f) } catch (e: Throwable) { null }
-            if (bmp == null) { showBusy(false); toast(getString(R.string.err_memory)); return@post }
-            val base = ImageUtil.safeName(name) + "_" + stamp()
-            worker.execute {
-                val ok = ImageUtil.saveToGallery(this, bmp, base, jpg)
-                bmp.recycle()
-                runOnUiThread { showBusy(false); toast(getString(if (ok) R.string.saved_gallery else R.string.err_save)) }
-            }
+            if (bmp == null) { runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(R.string.err_memory)) } }; return@execute }
+            val ok = ImageUtil.saveToGallery(this, bmp, base, jpg)
+            bmp.recycle()
+            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(if (ok) R.string.saved_gallery else R.string.err_save)) } }
         }
     }
 
     private fun exportProject() {
+        // exportPsd() commits a floating selection first; exportProject() didn't, so the
+        // exported .inknest was missing the selection's pixels (and saveNow() deferred).
+        if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
         saveNow()
         val fname = ImageUtil.safeName(name) + ".inknest"
         val tree = prefs.exportTree

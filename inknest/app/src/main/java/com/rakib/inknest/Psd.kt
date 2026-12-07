@@ -67,7 +67,12 @@ object PsdWriter {
         for (r in 0 until doc.rows) for (c in 0 until doc.cols) if (l.tiles[r * doc.cols + c] != null) {
             minC = minOf(minC, c); maxC = maxOf(maxC, c); minR = minOf(minR, r); maxR = maxOf(maxR, r)
         }
-        if (maxC < 0) return LayerData(l, 0, 0, 0, 0, emptyList())
+        if (maxC < 0) {
+            // Empty layer: emit a 1x1 transparent layer instead of a 0x0 one, which strict
+            // readers reject. The layer stays present (and undoable) in Photoshop/Procreate.
+            val ch = listOf(24, 16, 8, 0).map { encodeChannel(IntArray(1), 1, 1, it) }
+            return LayerData(l, 0, 0, 1, 1, ch)
+        }
         val left = minC * TILE; val top = minR * TILE
         val right = minOf(doc.width, (maxC + 1) * TILE); val bottom = minOf(doc.height, (maxR + 1) * TILE)
         val w = right - left; val h = bottom - top
@@ -122,17 +127,20 @@ object PsdWriter {
     fun write(doc: Document, os: OutputStream) {
         val out = DataOutputStream(os)
         val w = doc.width; val h = doc.height
+        require(w in 1..8192 && h in 1..8192) { "Invalid canvas size ${w}x$h" }
         // header
         out.writeBytes("8BPS"); out.writeShort(1); out.write(ByteArray(6))
         out.writeShort(3); out.writeInt(h); out.writeInt(w); out.writeShort(8); out.writeShort(3)
         out.writeInt(0) // colour mode data
         out.writeInt(0) // image resources
 
-        // layers (bottom first); folders become Photoshop groups
+        // Layers (bottom first); folders become Photoshop groups.
+        // PSD stores layers topmost-first, so walk the stack from the top down and emit the
+        // group-open divider before its members and the close divider after them.
         class Rec(val ld: LayerData?, val name: String, val blend: String, val opacity: Float, val clip: Boolean,
                   val alphaLock: Boolean, val hidden: Boolean, val section: Int)
         val recs = ArrayList<Rec>()
-        val all = doc.layers
+        val all = doc.layers.asReversed()
         var i = 0
         while (i < all.size) {
             val g = doc.groupOf(all[i])
@@ -141,14 +149,14 @@ object PsdWriter {
                 recs += Rec(layerPixels(doc, l), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
                 i++; continue
             }
-            recs += Rec(null, "</Layer group>", "norm", 1f, false, false, false, 3)
+            recs += Rec(null, g.name, if (g.blend == LayerBlend.NORMAL) "pass" else blendKey(g.blend), g.opacity, false, false,
+                !g.visible, if (g.collapsed) 2 else 1)
             while (i < all.size && all[i].group == g.uid) {
                 val l = all[i]
                 recs += Rec(layerPixels(doc, l), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
                 i++
             }
-            recs += Rec(null, g.name, if (g.blend == LayerBlend.NORMAL) "pass" else blendKey(g.blend), g.opacity, false, false,
-                !g.visible, if (g.collapsed) 2 else 1)
+            recs += Rec(null, "</Layer group>", "norm", 1f, false, false, false, 3)
         }
         val info = ByteArrayOutputStream()
         val d = DataOutputStream(info)

@@ -29,6 +29,10 @@ class LiquifyEngine(
     private val r = radius.coerceIn(4f, 400f)
     private var lx = 0f
     private var ly = 0f
+    // Pooled dab buffers, grown to the largest region seen: dab() used to allocate two fresh
+    // full-region IntArrays (up to ~2.5 MB each at radius 400) on every move event.
+    private var readBuf = IntArray(0)
+    private var writeBuf = IntArray(0)
 
     fun begin(x: Float, y: Float, p: Float) {
         lx = x; ly = y
@@ -64,8 +68,13 @@ class LiquifyEngine(
         if (x0 > x1 || y0 > y1) return
         val w = x1 - x0 + 1
         val h = y1 - y0 + 1
-        val src = read(x0, y0, w, h)
-        val out = src.copyOf()
+        val need = w * h
+        if (readBuf.size < need) readBuf = IntArray(need)
+        if (writeBuf.size < need) writeBuf = IntArray(need)
+        val src = readBuf
+        val out = writeBuf
+        read(src, x0, y0, w, h)
+        src.copyInto(out, 0, 0, need)
         val r2 = r * r
         val ix0 = max(x0, floor(cx - r).toInt()); val ix1 = min(x1, ceil(cx + r).toInt())
         val iy0 = max(y0, floor(cy - r).toInt()); val iy1 = min(y1, ceil(cy + r).toInt())
@@ -119,8 +128,8 @@ class LiquifyEngine(
         return ((aa * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
-    private fun read(x0: Int, y0: Int, w: Int, h: Int): IntArray {
-        val out = IntArray(w * h)
+    private fun read(out: IntArray, x0: Int, y0: Int, w: Int, h: Int) {
+        java.util.Arrays.fill(out, 0, w * h, 0)
         val tx0 = x0 / TILE; val tx1 = (x0 + w - 1) / TILE
         val ty0 = y0 / TILE; val ty1 = (y0 + h - 1) / TILE
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
@@ -130,7 +139,6 @@ class LiquifyEngine(
             if (sx >= ex || sy >= ey) continue
             t.bitmap.getPixels(out, (sy - y0) * w + (sx - x0), w, sx - tx * TILE, sy - ty * TILE, ex - sx, ey - sy)
         }
-        return out
     }
 
     private fun write(buf: IntArray, x0: Int, y0: Int, w: Int, h: Int, ix0: Int, iy0: Int, ix1: Int, iy1: Int) {

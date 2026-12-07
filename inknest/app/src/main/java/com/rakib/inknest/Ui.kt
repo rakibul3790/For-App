@@ -225,6 +225,10 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (card.translationY > card.height * 0.3f) {
                     card.animate().translationY(card.height.toFloat()).alpha(0f).setDuration(160).withEndAction { onClose() }.start()
+                } else {
+                    // A short drag used to leave the panel shifted forever (no snap-back),
+                    // so repeated small drags walked it down the screen.
+                    card.animate().translationY(0f).setDuration(120).start()
                 }
             }
         }
@@ -238,8 +242,6 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
     card.addView(sv, llp(MATCH, WRAP, 1f).apply { topMargin = dp(4) })
     return card
 }
-
-object PanelDrag { var offsetY = 0f }
 
 class MaxHeightLinearLayout(ctx: Context) : LinearLayout(ctx) {
     var maxHeight = Int.MAX_VALUE

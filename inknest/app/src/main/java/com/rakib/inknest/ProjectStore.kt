@@ -38,12 +38,16 @@ object ProjectStore {
 
     fun root(ctx: Context): File = File(ctx.filesDir, "projects").also { it.mkdirs() }
     fun dir(ctx: Context, id: String) = File(root(ctx), id)
-    fun newId(): String = "p" + System.currentTimeMillis().toString(36) + (1000..9999).random()
+    fun newId(): String = "p" + java.util.UUID.randomUUID().toString().replace("-", "").take(20)
+
+    /** Max canvas dimension accepted on load/import (matches the "size_invalid" limit). */
+    const val MAX_DIM = 8192
 
     fun readMeta(dir: File): Meta? = try {
         val j = JSONObject(File(dir, "project.json").readText())
-        Meta(
-            dir.name, dir, j.optString("name", "Untitled"), j.getInt("width"), j.getInt("height"),
+        val w = j.optInt("width", -1); val h = j.optInt("height", -1)
+        if (w !in 1..MAX_DIM || h !in 1..MAX_DIM) null else Meta(
+            dir.name, dir, j.optString("name", "Untitled"), w, h,
             j.optLong("modified", dir.lastModified()), j.optString("folder", ""), j.optBoolean("trashed", false),
             j.optJSONArray("layers")?.length() ?: 0
         )
@@ -97,6 +101,17 @@ object ProjectStore {
         Renderer.renderComposite(doc, true, min(1f, 480f / max(doc.width, doc.height)))
     } catch (e: Throwable) { null }
 
+    /** Called (on the background thread) when a save fails, so the UI can warn the user. */
+    var saveErrorListener: ((Throwable) -> Unit)? = null
+
+    /** Rename with a copy fallback: File.renameTo() can fail silently (e.g. across filesystems). */
+    private fun moveFile(tmp: File, dest: File): Boolean {
+        if (tmp.renameTo(dest)) return true
+        return try {
+            tmp.copyTo(dest, overwrite = true); tmp.delete(); true
+        } catch (e: Exception) { false }
+    }
+
     /** Call on the main thread: snapshots changes, then writes them in the background. */
     fun save(dir: File, doc: Document, name: String, folder: String, created: Long) {
         val json = docJson(doc, name, folder, created).toString()
@@ -127,28 +142,39 @@ object ProjectStore {
                     f.parentFile?.mkdirs()
                     val tmp = File(f.path + ".tmp")
                     FileOutputStream(tmp).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    tmp.renameTo(f)
+                    if (!moveFile(tmp, f)) throw java.io.IOException("Could not save tile ${w.uid}/${w.idx}")
                     b.recycle()
                 }
             }
-            File(dir, "layers").listFiles()?.forEach { if (it.isDirectory && it.name !in uids) it.deleteRecursively() }
+            // Write project.json BEFORE deleting stale layer folders, and keep a .bak of the
+            // previous JSON: a crash mid-save must never leave a new JSON pointing at deleted layers.
+            val jsonFile = File(dir, "project.json")
+            if (jsonFile.exists()) {
+                try { jsonFile.copyTo(File(dir, "project.json.bak"), overwrite = true) } catch (_: Exception) { }
+            }
             val jt = File(dir, "project.json.tmp")
             jt.writeText(json)
-            jt.renameTo(File(dir, "project.json"))
+            if (!moveFile(jt, jsonFile)) throw java.io.IOException("Could not save project.json")
+            File(dir, "layers").listFiles()?.forEach { if (it.isDirectory && it.name !in uids) it.deleteRecursively() }
             if (thumb != null) {
                 val tt = File(dir, "thumb.png.tmp")
                 FileOutputStream(tt).use { thumb.compress(Bitmap.CompressFormat.PNG, 90, it) }
-                tt.renameTo(File(dir, "thumb.png"))
+                if (!moveFile(tt, File(dir, "thumb.png"))) throw java.io.IOException("Could not save thumb.png")
                 thumb.recycle()
             }
         } catch (e: Throwable) {
             Log.e("InkNest", "save failed", e)
+            try { saveErrorListener?.invoke(e) } catch (_: Throwable) { }
         }
     }
 
     fun load(dir: File): Loaded {
         val j = JSONObject(File(dir, "project.json").readText())
-        val doc = Document(j.getInt("width"), j.getInt("height"))
+        // Reject files from a newer, unknown format instead of silently misreading them.
+        if (j.has("version") && j.optInt("version", 1) != 1) throw IllegalStateException("Unsupported project version ${j.optInt("version")}")
+        val w = j.optInt("width", -1); val h = j.optInt("height", -1)
+        if (w !in 1..MAX_DIM || h !in 1..MAX_DIM) throw IllegalStateException("Invalid canvas size ${w}x$h")
+        val doc = Document(w, h)
         j.optJSONObject("paper")?.let { p ->
             doc.paperColor = p.optInt("color", Color.WHITE)
             doc.paperType = try { PaperType.valueOf(p.optString("type", "FINE")) } catch (e: Exception) { PaperType.FINE }
@@ -156,9 +182,13 @@ object ProjectStore {
         }
         val arr = j.optJSONArray("layers") ?: JSONArray()
         val opts = BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        var skippedTiles = 0
         for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val l = Layer(o.getString("uid"), o.optString("name", "Layer"), doc.cols, doc.rows)
+            // One bad layer entry must not lose the whole project: skip it and keep the rest.
+            val o = try { arr.getJSONObject(i) } catch (e: Exception) { Log.w("InkNest", "bad layer entry $i", e); continue }
+            val uid = o.optString("uid", "")
+            if (uid.isEmpty()) { Log.w("InkNest", "layer $i has no uid, skipped"); continue }
+            val l = Layer(uid, o.optString("name", "Layer"), doc.cols, doc.rows)
             l.opacity = o.optDouble("opacity", 1.0).toFloat()
             l.blend = LayerBlend.of(o.optString("blend"))
             l.visible = o.optBoolean("visible", true)
@@ -171,15 +201,18 @@ object ProjectStore {
                 if (!f.name.endsWith(".png")) return@forEach
                 val idx = f.name.removeSuffix(".png").toIntOrNull() ?: return@forEach
                 if (idx !in l.tiles.indices) return@forEach
-                val b = BitmapFactory.decodeFile(f.path, opts) ?: return@forEach
-                if (b.width == TILE && b.height == TILE) l.tiles[idx] = Tile(b) else b.recycle()
+                val b = BitmapFactory.decodeFile(f.path, opts) ?: run { skippedTiles++; return@forEach }
+                if (b.width == TILE && b.height == TILE) l.tiles[idx] = Tile(b) else { b.recycle(); skippedTiles++ }
             }
             doc.layers.add(l)
         }
+        if (skippedTiles > 0) Log.w("InkNest", "load: $skippedTiles tile(s) skipped (corrupt or wrong size)")
         j.optJSONArray("groups")?.let { ga ->
             for (k in 0 until ga.length()) {
-                val o = ga.getJSONObject(k)
-                val g = LayerGroup(o.getString("uid"), o.optString("name", "Group"))
+                val o = try { ga.getJSONObject(k) } catch (e: Exception) { Log.w("InkNest", "bad group entry $k", e); continue }
+                val uid = o.optString("uid", "")
+                if (uid.isEmpty()) continue
+                val g = LayerGroup(uid, o.optString("name", "Group"))
                 g.visible = o.optBoolean("visible", true)
                 g.opacity = o.optDouble("opacity", 1.0).toFloat()
                 g.blend = LayerBlend.of(o.optString("blend"))
@@ -193,28 +226,36 @@ object ProjectStore {
         return Loaded(doc, j.optString("name", "Untitled"), j.optString("folder", ""), j.optLong("created", System.currentTimeMillis()))
     }
 
-    private fun updateJson(dir: File, f: (JSONObject) -> Unit) {
-        try {
+    private fun updateJson(dir: File, f: (JSONObject) -> Unit): Boolean {
+        return try {
             val file = File(dir, "project.json")
             val j = JSONObject(file.readText())
             f(j)
             val tmp = File(dir, "project.json.tmp")
             tmp.writeText(j.toString())
-            tmp.renameTo(file)
-        } catch (e: Exception) { Log.e("InkNest", "meta update failed", e) }
+            moveFile(tmp, file)
+        } catch (e: Exception) { Log.e("InkNest", "meta update failed", e); false }
     }
 
-    fun rename(dir: File, name: String) = updateJson(dir) { it.put("name", name) }
-    fun setFolder(dir: File, folder: String) = updateJson(dir) { it.put("folder", folder) }
-    fun setTrashed(dir: File, trashed: Boolean) = updateJson(dir) { it.put("trashed", trashed); it.put("modified", System.currentTimeMillis()) }
+    fun rename(dir: File, name: String): Boolean = updateJson(dir) { it.put("name", name) }
+    fun setFolder(dir: File, folder: String): Boolean = updateJson(dir) { it.put("folder", folder) }
+    fun setTrashed(dir: File, trashed: Boolean): Boolean = updateJson(dir) { it.put("trashed", trashed); it.put("modified", System.currentTimeMillis()) }
     fun deleteForever(dir: File) { dir.deleteRecursively() }
 
     fun duplicate(ctx: Context, src: File, newName: String): String? = try {
         val id = newId()
         val d = dir(ctx, id)
-        src.copyRecursively(d, overwrite = true)
-        updateJson(d) { it.put("name", newName); it.put("modified", System.currentTimeMillis()); it.put("trashed", false) }
-        id
+        // Copy by hand, not copyRecursively: the duplicate must not inherit the original's
+        // timelapse frames or leftover .tmp files.
+        src.walkTopDown().forEach { f ->
+            if (f == src) return@forEach
+            val rel = f.relativeTo(src).invariantSeparatorsPath
+            if (rel.startsWith("timelapse/") || rel == "timelapse" || f.name.endsWith(".tmp")) return@forEach
+            val dest = File(d, rel)
+            if (f.isDirectory) dest.mkdirs() else { dest.parentFile?.mkdirs(); f.copyTo(dest, overwrite = true) }
+        }
+        val ok = updateJson(d) { it.put("name", newName); it.put("modified", System.currentTimeMillis()); it.put("trashed", false) }
+        if (!ok) { d.deleteRecursively(); null } else id
     } catch (e: Exception) { null }
 
     fun exportZip(dir: File, out: OutputStream) {
@@ -236,17 +277,33 @@ object ProjectStore {
         val d = dir(ctx, id)
         d.mkdirs()
         val base = d.canonicalPath + File.separator
+        // Zip-bomb guard: a small .inknest must not expand without limit.
+        var totalBytes = 0L
+        var entries = 0
         try {
             ZipInputStream(input).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
+                    if (++entries > 5000) throw java.io.IOException("Too many zip entries")
                     val name = e.name
                     if (name.contains("..") || name.startsWith("/")) continue
                     val target = File(d, name)
                     if (!target.canonicalPath.startsWith(base)) continue
                     if (e.isDirectory) { target.mkdirs(); continue }
                     target.parentFile?.mkdirs()
-                    FileOutputStream(target).use { zip.copyTo(it) }
+                    FileOutputStream(target).use { out ->
+                        val buf = ByteArray(8192)
+                        var entryBytes = 0L
+                        while (true) {
+                            val n = zip.read(buf)
+                            if (n < 0) break
+                            entryBytes += n
+                            if (entryBytes > 16L * 1024 * 1024) throw java.io.IOException("Zip entry too large")
+                            totalBytes += n
+                            if (totalBytes > 500L * 1024 * 1024) throw java.io.IOException("Zip too large")
+                            out.write(buf, 0, n)
+                        }
+                    }
                 }
             }
             val meta = readMeta(d)

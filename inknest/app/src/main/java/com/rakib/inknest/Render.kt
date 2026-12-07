@@ -133,15 +133,36 @@ object Renderer {
     }
 
     fun renderComposite(doc: Document, withPaper: Boolean, scale: Float = 1f): Bitmap {
-        val w = max(1, (doc.width * scale).roundToInt())
-        val h = max(1, (doc.height * scale).roundToInt())
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.scale(scale, scale)
-        c.clipRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())
-        if (withPaper) drawPaper(c, doc, false)
-        drawLayers(c, doc, RectF(0f, 0f, doc.width.toFloat(), doc.height.toFloat()), scale < 1f)
-        return bmp
+        // Never allocate an unbounded bitmap: cap the output at ~33 MP and, on OOM, retry at
+        // half scale instead of crashing (A4 300 dpi is ~8.7 MP at scale 1, ~35 MP at scale 2).
+        var s = scale.coerceIn(0.01f, 4f)
+        var w = max(1, (doc.width * s).roundToInt())
+        var h = max(1, (doc.height * s).roundToInt())
+        while (w.toLong() * h > 33_000_000L) {
+            s *= 0.5f
+            w = max(1, (doc.width * s).roundToInt()); h = max(1, (doc.height * s).roundToInt())
+        }
+        var lastOom: OutOfMemoryError? = null
+        repeat(3) {
+            var bmp: Bitmap? = null
+            try {
+                bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = Canvas(bmp)
+                c.scale(s, s)
+                c.clipRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())
+                if (withPaper) drawPaper(c, doc, false)
+                drawLayers(c, doc, RectF(0f, 0f, doc.width.toFloat(), doc.height.toFloat()), s < 1f)
+                return bmp
+            } catch (e: OutOfMemoryError) {
+                // Recycle the half-rendered bitmap before retrying smaller, or the retry
+                // starts with the same memory pressure that just failed.
+                bmp?.recycle()
+                lastOom = e
+                s *= 0.5f
+                w = max(1, (doc.width * s).roundToInt()); h = max(1, (doc.height * s).roundToInt())
+            }
+        }
+        throw lastOom ?: OutOfMemoryError("renderComposite failed")
     }
 
     fun layerThumb(doc: Document, layer: Layer, maxPx: Int): Bitmap {
@@ -176,7 +197,11 @@ object Renderer {
 class FillMask(val bits: BooleanArray, val minX: Int, val minY: Int, val maxX: Int, val maxY: Int)
 
 object FloodFill {
-    fun compute(doc: Document, active: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, sampleAll: Boolean): FillMask? {
+    /** OOM-safe wrapper: a Fill tap on a huge canvas must fail gracefully, not crash. */
+    fun compute(doc: Document, active: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, sampleAll: Boolean): FillMask? =
+        try { computeInner(doc, active, sx, sy, tolerance, expand, sampleAll) } catch (e: OutOfMemoryError) { null }
+
+    private fun computeInner(doc: Document, active: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, sampleAll: Boolean): FillMask? {
         val w = doc.width; val h = doc.height
         if (sx !in 0 until w || sy !in 0 until h) return null
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -299,11 +324,12 @@ object ImageUtil {
             val s = min(1f, maxSide.toFloat() / max(w, h))
             if (s < 1f) dec.setTargetSize(max(1, (w * s).toInt()), max(1, (h * s).toInt()))
         }
-        if (b.config != Bitmap.Config.ARGB_8888) b.copy(Bitmap.Config.ARGB_8888, true) else b
+        if (b.config != Bitmap.Config.ARGB_8888) { val c = b.copy(Bitmap.Config.ARGB_8888, true); b.recycle(); c } else b
     } catch (e: Throwable) { null }
 
-    /** Paints [bmp] into [layer], scaled to fit the canvas and centred. */
-    fun placeFit(doc: Document, layer: Layer, bmp: Bitmap) {
+    /** Paints [bmp] into [layer], scaled to fit the canvas and centred.
+     *  Returns the undo record for the touched tiles (null when nothing was painted). */
+    fun placeFit(doc: Document, layer: Layer, bmp: Bitmap): TileEdit? {
         val s = min(doc.width.toFloat() / bmp.width, doc.height.toFloat() / bmp.height)
         val dw = bmp.width * s; val dh = bmp.height * s
         val dx = (doc.width - dw) / 2f; val dy = (doc.height - dh) / 2f
@@ -314,8 +340,10 @@ object ImageUtil {
         val tx1 = floor((dx + dw - 0.01f) / TILE).toInt().coerceAtMost(doc.cols - 1)
         val ty0 = floor(dy / TILE).toInt().coerceAtLeast(0)
         val ty1 = floor((dy + dh - 0.01f) / TILE).toInt().coerceAtMost(doc.rows - 1)
+        val edit = TileEdit(layer)
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
             val idx = ty * doc.cols + tx
+            edit.record(idx)
             val t = layer.tiles[idx] ?: Tile.blank().also { layer.tiles[idx] = it }
             val c = t.canvas
             c.save()
@@ -324,6 +352,7 @@ object ImageUtil {
             c.restore()
         }
         layer.markAllDirty()
+        return if (edit.isEmpty) null else edit
     }
 
     fun saveToGallery(ctx: Context, bmp: Bitmap, baseName: String, jpg: Boolean): Boolean = try {

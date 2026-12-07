@@ -198,6 +198,7 @@ class CanvasView(ctx: Context) : View(ctx) {
     fun setDocument(d: Document) {
         doc = d
         fitted = false
+        drawFailures = 0
         if (width > 0) { fitToScreen(); fitted = true }
         invalidate()
     }
@@ -209,19 +210,27 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ view matrix
 
+    /** While a worker thread rewrites layer tiles (adjustments), the UI must not draw them:
+     *  concurrent read + write of the same Bitmap is not thread-safe. */
+    @Volatile var drawSuspended = false
+
+    /** Shared scratch for matrix reads: currentScale()/scaleOf()/rotationOf() used to allocate
+     *  a fresh FloatArray(9) on every call, several times per frame. UI thread only. */
+    private val mVals = FloatArray(9)
+
     fun currentScale(): Float {
-        val v = FloatArray(9); viewM.getValues(v)
-        return hypot(v[Matrix.MSCALE_X], v[Matrix.MSKEW_Y])
+        viewM.getValues(mVals)
+        return hypot(mVals[Matrix.MSCALE_X], mVals[Matrix.MSKEW_Y])
     }
 
     private fun scaleOf(m: Matrix): Float {
-        val v = FloatArray(9); m.getValues(v)
-        return hypot(v[Matrix.MSCALE_X], v[Matrix.MSKEW_Y])
+        m.getValues(mVals)
+        return hypot(mVals[Matrix.MSCALE_X], mVals[Matrix.MSKEW_Y])
     }
 
     private fun rotationOf(m: Matrix): Float {
-        val v = FloatArray(9); m.getValues(v)
-        return Math.toDegrees(atan2(v[Matrix.MSKEW_Y].toDouble(), v[Matrix.MSCALE_X].toDouble())).toFloat()
+        m.getValues(mVals)
+        return Math.toDegrees(atan2(mVals[Matrix.MSKEW_Y].toDouble(), mVals[Matrix.MSCALE_X].toDouble())).toFloat()
     }
 
     private fun changed() {
@@ -276,14 +285,22 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ drawing
 
-    private var drawFailed = false
+    /** Consecutive draw failures. One transient failure used to blank the canvas forever
+     *  (drawFailed was never reset); now it retries once a second after 3 in a row. */
+    private var drawFailures = 0
+    private val retryDraw = Runnable { drawFailures = 0; invalidate() }
 
     override fun onDraw(c: Canvas) {
-        if (drawFailed) { c.drawColor(C.CANVAS_BG); return }
+        if (drawFailures >= 3) {
+            c.drawColor(C.CANVAS_BG)
+            removeCallbacks(retryDraw); postDelayed(retryDraw, 1000)
+            return
+        }
         try {
             drawContent(c)
+            drawFailures = 0
         } catch (e: Throwable) {
-            drawFailed = true
+            drawFailures++
             listener?.onError("Drawing the canvas", e)
         }
     }
@@ -303,7 +320,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         vis.set(0f, 0f, width.toFloat(), height.toFloat())
         inv.mapRect(vis)
         if (!vis.intersect(0f, 0f, dw, dh)) vis.setEmpty()
-        if (!vis.isEmpty) Renderer.drawLayers(c, d, vis, currentScale() < 1.5f)
+        if (!vis.isEmpty && !drawSuspended) Renderer.drawLayers(c, d, vis, currentScale() < 1.5f)
         floating?.let { fs -> c.save(); c.concat(fs.m); c.drawBitmap(fs.bmp, 0f, 0f, floatPaint); c.restore() }
         drawGuides(c, d)
         drawSelectionTools(c, s0)
@@ -412,13 +429,17 @@ class CanvasView(ctx: Context) : View(ctx) {
         handlePaint.style = Paint.Style.STROKE; handlePaint.color = C.ACCENT; handlePaint.alpha = 255; handlePaint.strokeWidth = context.dp(1.5f).toFloat()
         c.drawLine(rh[2], rh[3], rh[0], rh[1], handlePaint)
         val hr = context.dp(9).toFloat()
-        for ((x, y) in listOf(rh[0] to rh[1], p[4] to p[5], p[0] to p[1], p[2] to p[3], p[6] to p[7])) {
+        // Big handles are the rotate handle (index 0) and the scale corner (index 1). The old
+        // test compared only the x-coordinate against the rotate handle's x, so any handle
+        // sharing that x was drawn big.
+        for ((idx, xy) in listOf(rh[0] to rh[1], p[4] to p[5], p[0] to p[1], p[2] to p[3], p[6] to p[7]).withIndex()) {
+            val (x, y) = xy
             handlePaint.style = Paint.Style.FILL; handlePaint.color = 0xFFFFFFFF.toInt()
             handlePaint.setShadowLayer(4f, 0f, 1f, 0x40000000)
-            c.drawCircle(x, y, if (x == p[4] && y == p[5] || x == rh[0]) hr else hr * 0.6f, handlePaint)
+            c.drawCircle(x, y, if (idx < 2) hr else hr * 0.6f, handlePaint)
             handlePaint.clearShadowLayer()
             handlePaint.style = Paint.Style.STROKE; handlePaint.color = C.ACCENT
-            c.drawCircle(x, y, if (x == p[4] && y == p[5] || x == rh[0]) hr else hr * 0.6f, handlePaint)
+            c.drawCircle(x, y, if (idx < 2) hr else hr * 0.6f, handlePaint)
         }
     }
 
@@ -514,8 +535,19 @@ class CanvasView(ctx: Context) : View(ctx) {
         try {
             handleTouch(e)
         } catch (t: Throwable) {
-            stroke = null; liq = null; mode = M_NONE
+            // Roll the partial stroke back, exactly like cancelStroke(): the old code dropped
+            // the engine but left its already-mutated tiles in place with no undo entry.
+            val s = stroke; val lq = liq
+            stroke = null; liq = null; mode = M_NONE; snapped = false
+            removeCallbacks(holdCheck)
+            listener?.onSoundStop()
+            val d0 = doc
+            if (d0 != null) {
+                if (lq != null && lq.touched) lq.edit.swap(d0)
+                else if (s != null && s.touched) s.edit.swap(d0)
+            }
             listener?.onError("Touch / drawing", t)
+            invalidate()
         }
         return true
     }
@@ -529,6 +561,11 @@ class CanvasView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_UP -> onUp(e)
             MotionEvent.ACTION_CANCEL -> {
                 if (mode == M_DRAW) cancelStroke()
+                // A system cancel mid-transform must revert it: moveXform() mutates the
+                // floating matrix in place, and Done would otherwise commit a transform
+                // the user never finished.
+                if (mode == M_XFORM) floating?.m?.set(xStart)
+                if (mode == M_LASSO) { lasso.reset(); lassoN = 0 }
                 mode = M_NONE; picking = false; invalidate()
             }
         }
@@ -583,7 +620,9 @@ class CanvasView(ctx: Context) : View(ctx) {
                     mode = M_TAP; tapIsPick = true; pickAt(e.x, e.y)
                 }
                 tool == Tool.FILL && !eraserEnd && !(button && stylusButtonAction == "eraser") -> {
-                    mode = M_TAP; tapIsPick = false
+                    val dd = doc
+                    if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active))) { mode = M_IGNORE; listener?.onLayerBlocked() }
+                    else { mode = M_TAP; tapIsPick = false }
                 }
                 else -> beginStroke(e, pen, eraserEnd || (button && stylusButtonAction == "eraser"))
             }
@@ -603,7 +642,16 @@ class CanvasView(ctx: Context) : View(ctx) {
                 mode = M_GESTURE; startGesture(e, -1)
             }
             M_TAP -> { picking = false; mode = M_GESTURE; startGesture(e, -1) }
-            M_GUIDE, M_LASSO, M_SHAPE, M_XFORM -> { mode = M_GESTURE; startGesture(e, -1) }
+            M_GUIDE, M_LASSO, M_SHAPE, M_XFORM -> {
+                // A second finger must not silently discard the in-progress work: cancel the
+                // lasso/shape cleanly and revert a half-applied transform to where it started.
+                when (mode) {
+                    M_LASSO -> { lasso.reset(); lassoN = 0 }
+                    M_XFORM -> floating?.m?.set(xStart)
+                    else -> {}
+                }
+                mode = M_GESTURE; startGesture(e, -1); invalidate()
+            }
             M_IGNORE -> {}
             else -> { mode = M_GESTURE; startGesture(e, -1) }
         }
@@ -653,7 +701,9 @@ class CanvasView(ctx: Context) : View(ctx) {
             M_DRAW -> { moveStroke(e); endStroke() }
             M_GESTURE -> {
                 val dt = e.eventTime - gestureStart
-                if (!gestureMoved && dt < 400) {
+                // Never undo/redo while pixels are lifted into a floating selection: the
+                // undo would restore tiles underneath the cut and duplicate content on commit.
+                if (floating == null && !gestureMoved && dt < 400) {
                     if (maxPointers == 2 && twoFingerUndo) listener?.onUndoGesture()
                     else if (maxPointers >= 3 && threeFingerRedo) listener?.onRedoGesture()
                 }
@@ -803,16 +853,20 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     private fun rotationOfMatrix(m: Matrix): Float {
-        val v = FloatArray(9); m.getValues(v)
-        return Math.toDegrees(atan2(v[Matrix.MSKEW_Y].toDouble(), v[Matrix.MSCALE_X].toDouble())).toFloat()
+        m.getValues(mVals)
+        return Math.toDegrees(atan2(mVals[Matrix.MSKEW_Y].toDouble(), mVals[Matrix.MSCALE_X].toDouble())).toFloat()
     }
 
     fun commitSelection() {
         val fs = floating ?: return
         val d = doc ?: return
         floating = null
-        try { SelectionOps.stamp(d, fs, fs.layer, fs.edit) } catch (t: Throwable) { listener?.onError("Placing selection", t) }
-        if (!fs.edit.isEmpty) d.undo.push(fs.edit)
+        // Dragging a selection fully off-canvas and pressing Done used to delete those
+        // pixels: the cut had already happened, but stamp() painted nothing. Treat it as
+        // a cancel instead and put the pixels back.
+        val stamped = try { SelectionOps.stamp(d, fs, fs.layer, fs.edit) } catch (t: Throwable) { listener?.onError("Placing selection", t); false }
+        if (!stamped) fs.edit.swap(d)
+        else if (!fs.edit.isEmpty) d.undo.push(fs.edit)
         fs.bmp.recycle()
         listener?.onSelectionChanged(false)
         listener?.onStrokeCommitted()
@@ -898,7 +952,7 @@ class CanvasView(ctx: Context) : View(ctx) {
     private fun beginStroke(e: MotionEvent, pen: Boolean, eraser: Boolean) {
         val d = doc ?: return
         val layer = d.active
-        if (layer.locked || !layer.visible) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
+        if (layer.locked || !layer.visible || !d.shownInGroup(layer)) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
         if (tool == Tool.LIQUIFY && !eraser) {
             strokeIsFinger = !pen
             strokeStart = e.eventTime; strokeDist = 0f
@@ -1100,7 +1154,11 @@ class CanvasView(ctx: Context) : View(ctx) {
         if (!gTwo) {
             val i = e.findPointerIndex(panId)
             if (i < 0) return
-            viewM.postTranslate(e.getX(i) - panLastX, e.getY(i) - panLastY)
+            val dx = e.getX(i) - panLastX; val dy = e.getY(i) - panLastY
+            // The old code never set gestureMoved here, so panning with the remaining finger
+            // after a two-finger gesture falsely fired two/three-finger undo/redo on lift.
+            if (hypot(dx, dy) > context.dp(6)) gestureMoved = true
+            viewM.postTranslate(dx, dy)
             panLastX = e.getX(i); panLastY = e.getY(i)
             changed()
             return

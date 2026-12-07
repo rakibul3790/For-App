@@ -12,6 +12,7 @@
     <string name="adj_saturation">স্যাচুরেশন</string>
     <string name="adj_warmth">উষ্ণতা</string>
     <string name="adjust_applied">অ্যাডজাস্টমেন্ট প্রয়োগ হয়েছে</string>
+    <string name="adjust_failed">অ্যাডজাস্টমেন্ট প্রয়োগ করা যায়নি</string>
     <string name="adjust_hint">\"%s\" লেয়ার অ্যাডজাস্ট হচ্ছে। লাইভ দেখা যাবে; রাখতে Apply চাপুন।</string>
     <string name="adjustments">অ্যাডজাস্টমেন্ট</string>
     <string name="all_projects">সব</string>
@@ -215,6 +216,7 @@
     <string name="liquify_mode">মোড</string>
     <string name="liquify_tip">সাইজ আর শক্তি পাশের বারেও আছে। আনডু আগের মতোই কাজ করে।</string>
     <string name="merge_down">নিচের সাথে মার্জ</string>
+    <string name="merge_hidden">ওই লেয়ারটি লুকানো আছে — মার্জ করতে হলে আগে সেটি দেখান</string>
     <string name="merge_group">এক লেয়ারে মার্জ</string>
     <string name="min_opacity">হালকা চাপে সর্বনিম্ন অপাসিটি</string>
     <string name="min_size">হালকা চাপে সর্বনিম্ন সাইজ</string>
@@ -248,6 +250,8 @@
     <string name="palette_graphite">গ্রাফাইট টোন</string>
     <string name="palette_import_failed">ফাইলটিতে কোনো রং পাওয়া যায়নি</string>
     <string name="palette_imported">%dটি রং ইমপোর্ট হয়েছে</string>
+    <string name="palette_name_taken">এই নামে একটি রঙের সেট ইতিমধ্যে আছে</string>
+    <string name="hex_invalid">সঠিক HEX কোড লিখুন (0–9, A–F)</string>
     <string name="palette_mine">আমার প্যালেট</string>
     <string name="palette_mine_empty">যে রং বেশি ব্যবহার করেন সেগুলো যোগ করুন। মুছতে চেপে ধরে রাখুন।</string>
     <string name="palette_skin">স্কিন টোন</string>

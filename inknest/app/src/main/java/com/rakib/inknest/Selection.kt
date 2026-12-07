@@ -63,18 +63,14 @@ object SelectionOps {
     }
 
     private fun isEmpty(b: Bitmap): Boolean {
+        // Row-by-row with one reused row buffer, early-exiting on the first painted pixel.
+        // The old code ran a sparse pass and then unconditionally allocated a full-canvas
+        // IntArray (about 35 MB at A4 300 dpi) for a second full scan.
         val row = IntArray(b.width)
-        val step = max(1, b.height / 400)
-        var y = 0
-        while (y < b.height) {
+        for (y in 0 until b.height) {
             b.getPixels(row, 0, b.width, 0, y, b.width, 1)
             for (v in row) if ((v ushr 24) > 4) return false
-            y += step
         }
-        // sparse check missed thin rows: do a full check only if needed
-        val all = IntArray(b.width * b.height)
-        b.getPixels(all, 0, b.width, 0, 0, b.width, b.height)
-        for (v in all) if ((v ushr 24) > 4) return false
         return true
     }
 
@@ -128,8 +124,9 @@ object SelectionOps {
             val i = stack[--sp]
             val cx = i % w; val cy = i / w
             if (cx < minX) minX = cx; if (cx > maxX) maxX = cx; if (cy < minY) minY = cy; if (cy > maxY) maxY = cy
-            // 8-connected, and bridge 1px gaps so pencil grain stays one object
-            for (dy in -2..2) for (dx in -2..2) {
+            // 8-connected, and bridge 1px gaps so pencil grain stays one object.
+            // (A -2..+2 kernel used to bridge 2 px, merging two distinct objects 2 px apart.)
+            for (dy in -1..1) for (dx in -1..1) {
                 if (dx == 0 && dy == 0) continue
                 val nx = cx + dx; val ny = cy + dy
                 if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
@@ -174,11 +171,12 @@ object SelectionOps {
         return fs
     }
 
-    /** Paints the floating pixels into [target] (its own layer, or a new one) at their current place. */
-    fun stamp(doc: Document, fs: FloatingSelection, target: Layer, edit: TileEdit?) {
+    /** Paints the floating pixels into [target] (its own layer, or a new one) at their current place.
+     *  Returns false when the selection lies fully off-canvas and nothing was painted. */
+    fun stamp(doc: Document, fs: FloatingSelection, target: Layer, edit: TileEdit?): Boolean {
         val r = RectF(0f, 0f, fs.w, fs.h)
         fs.m.mapRect(r)
-        if (!r.intersect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())) return
+        if (!r.intersect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())) return false
         val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         val tx0 = floor(r.left / TILE).toInt().coerceAtLeast(0); val tx1 = floor(r.right / TILE).toInt().coerceAtMost(doc.cols - 1)
         val ty0 = floor(r.top / TILE).toInt().coerceAtLeast(0); val ty1 = floor(r.bottom / TILE).toInt().coerceAtMost(doc.rows - 1)
@@ -195,6 +193,7 @@ object SelectionOps {
             target.dirty.add(idx)
         }
         target.thumbDirty = true
+        return true
     }
 }
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup (Android 11 and below) and data extraction (Android 12+):
+     project tile PNGs and timelapse frames are large and device-local; backing them up
+     can exceed the 25 MB quota (backup silently skipped) and resurrect deleted projects.
+     Preferences and custom brushes are still backed up. -->
+<full-backup-content>
+    <exclude domain="file" path="projects/"/>
+    <exclude domain="file" path="timelapse/"/>
+</full-backup-content>

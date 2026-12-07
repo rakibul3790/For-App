@@ -27,16 +27,18 @@ class App : Application() {
 object CrashLog {
     private fun file(ctx: Context) = File(ctx.filesDir, "last_error.txt")
 
-    fun describe(where: String, e: Throwable): String {
+    fun describe(ctx: Context, where: String, e: Throwable): String {
         val sw = StringWriter()
         e.printStackTrace(PrintWriter(sw))
-        val ver = try { "1.0" } catch (_: Throwable) { "" }
+        // The real app version, not a hardcoded literal: every report used to claim "1.0",
+        // so fixed and unfixed crashes were indistinguishable.
+        val ver = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
         return "InkNest $ver · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
             "$where\n\n$sw"
     }
 
     fun save(ctx: Context, where: String, e: Throwable) {
-        file(ctx).writeText(describe(where, e))
+        file(ctx).writeText(describe(ctx, where, e))
     }
 
     fun pending(ctx: Context): String? {
@@ -44,7 +46,7 @@ object CrashLog {
         return if (f.exists()) f.readText().also { f.delete() } else null
     }
 
-    fun show(a: Activity, text: String) {
+    fun show(a: Activity, text: String, onDismiss: (() -> Unit)? = null) {
         val tv = TextView(a).apply {
             this.text = text
             textSize = 11f
@@ -62,7 +64,8 @@ object CrashLog {
                 cm.setPrimaryClip(ClipData.newPlainText("InkNest error", text))
                 a.toast(a.getString(R.string.copied))
             }
-            .setNegativeButton(R.string.close, null)
+            .setNegativeButton(R.string.close) { _, _ -> onDismiss?.invoke() }
+            .setOnCancelListener { onDismiss?.invoke() }
             .show()
     }
 }

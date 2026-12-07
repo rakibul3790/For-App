@@ -25,17 +25,33 @@ class StrokeSound(private val ctx: Context) {
     @Volatile private var running = false
     private var player: MediaPlayer? = null
     private var customUri: String? = null
+    /** True once a custom sound has loaded and can play. */
+    @Volatile var customReady = false
+        private set
+    /** True if the custom sound file could not be loaded (bad URI, lost permission, corrupt file). */
+    @Volatile var customFailed = false
+        private set
 
     fun setCustom(uri: String?) {
         if (uri == customUri) return
         customUri = uri
+        customReady = false
+        customFailed = false
         player?.release(); player = null
         if (uri != null) try {
             player = MediaPlayer().apply {
                 setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                setDataSource(ctx, Uri.parse(uri)); isLooping = true; prepare(); setVolume(0f, 0f)
+                // prepareAsync: prepare() blocks the calling (UI) thread on large/remote files.
+                setOnPreparedListener {
+                    customReady = true
+                    if (active) { try { if (!isPlaying) start() } catch (_: Throwable) { } }
+                }
+                setOnErrorListener { _, _, _ -> customReady = false; customFailed = true; true }
+                setDataSource(ctx, Uri.parse(uri)); isLooping = true
+                prepareAsync()
+                setVolume(0f, 0f)
             }
-        } catch (e: Throwable) { player = null }
+        } catch (e: Throwable) { player = null; customFailed = true }
     }
 
     fun voiceFor(b: Brush, kind: ToolKind): Voice = when {
@@ -53,7 +69,14 @@ class StrokeSound(private val ctx: Context) {
         target = 0f
         active = true
         val p = player
-        if (p != null) { try { if (!p.isPlaying) p.start() } catch (_: Throwable) { }; return }
+        if (p != null && !customFailed) {
+            // With prepareAsync() the player may not be ready yet; starting it would throw.
+            // A failed custom sound (customFailed) must fall through to the built-in synth
+            // instead of silencing every stroke.
+            if (!customReady) return
+            try { if (!p.isPlaying) p.start() } catch (_: Throwable) { }
+            return
+        }
         ensureThread()
         synchronized(lock) { lock.notifyAll() }
     }
@@ -73,7 +96,10 @@ class StrokeSound(private val ctx: Context) {
     fun release() {
         running = false
         synchronized(lock) { lock.notifyAll() }
-        player?.release(); player = null
+        try { thread?.join(500) } catch (_: InterruptedException) { }
+        thread = null
+        try { player?.release() } catch (_: Throwable) { }
+        player = null
     }
 
     private fun ensureThread() {
@@ -96,8 +122,8 @@ class StrokeSound(private val ctx: Context) {
         val buf = ShortArray(256)
         val rnd = java.util.Random()
         var lp1 = 0f; var lp2 = 0f; var env = 0f; var grain = 1f; var grainLeft = 0; var idle = 0
-        track.play()
         try {
+            track.play()
             while (running) {
                 if (!active && env < 0.0005f) {
                     idle++

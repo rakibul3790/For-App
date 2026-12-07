@@ -74,19 +74,26 @@ class Brush(
     }
 
     fun load(j: JSONObject) {
-        fun f(k: String, d: Float) = j.optDouble(k, d.toDouble()).toFloat()
-        size = f("size", size).coerceIn(0.5f, maxSize); opacity = f("opacity", opacity); flow = f("flow", flow)
-        hardness = f("hardness", hardness); grain = f("grain", grain); spacing = f("spacing", spacing)
-        minSize = f("minSize", minSize); minOpacity = f("minOpacity", minOpacity)
+        // Every field is clamped to its slider range: a corrupt/foreign .inkbrush JSON must not
+        // smuggle in e.g. opacity 5, spacing 10 or curve 100 (which would silently kill pressure).
+        fun f(k: String, d: Float, min: Float, max: Float): Float {
+            val v = j.optDouble(k, d.toDouble()).toFloat()
+            return if (!v.isFinite()) d else v.coerceIn(min, max)
+        }
+        size = f("size", size, 0.5f, maxSize); opacity = f("opacity", opacity, 0f, 1f); flow = f("flow", flow, 0f, 1f)
+        hardness = f("hardness", hardness, 0f, 1f); grain = f("grain", grain, 0f, 1f); spacing = f("spacing", spacing, 0.02f, 1f)
+        minSize = f("minSize", minSize, 0f, 1f); minOpacity = f("minOpacity", minOpacity, 0f, 1f)
         pressureSize = j.optBoolean("pressureSize", pressureSize)
         pressureOpacity = j.optBoolean("pressureOpacity", pressureOpacity)
         tilt = j.optBoolean("tilt", tilt)
-        stabilizer = f("stabilizer", stabilizer); taper = f("taper", taper); scatter = f("scatter", scatter)
-        strength = f("strength", strength); angle = f("angle", angle); roundness = f("roundness", roundness)
-        curve = f("curve", curve); taperEnd = f("taperEnd", taperEnd)
-        tip = j.optString("tip", tip ?: "").ifEmpty { null }
-        grainImg = j.optString("grainImg", grainImg ?: "").ifEmpty { null }
-        tipRotation = j.optInt("tipRotation", tipRotation)
+        stabilizer = f("stabilizer", stabilizer, 0f, 1f); taper = f("taper", taper, 0f, 1f); scatter = f("scatter", scatter, 0f, 1f)
+        strength = f("strength", strength, 0f, 1f); angle = f("angle", angle, 0f, 360f); roundness = f("roundness", roundness, 0f, 1f)
+        curve = f("curve", curve, -1f, 1f); taperEnd = f("taperEnd", taperEnd, 0f, 1f)
+        // Tip/grain paths are only trusted when they live in this brush's own folder
+        // (files/brushes/<id>/): a crafted .inkbrush must not point them elsewhere.
+        tip = j.optString("tip", tip ?: "").ifEmpty { null }?.takeIf { java.io.File(it).parentFile?.name == id }
+        grainImg = j.optString("grainImg", grainImg ?: "").ifEmpty { null }?.takeIf { java.io.File(it).parentFile?.name == id }
+        tipRotation = j.optInt("tipRotation", tipRotation).coerceIn(0, 2)
     }
 
     fun reset() { defaults?.let { load(it) } }
@@ -156,17 +163,19 @@ object BrushLibrary {
     }
 
     fun load(prefs: Prefs) {
-        // imported brushes
+        // imported brushes: one malformed entry must not abort loading all the rest
         try {
             val arr = org.json.JSONArray(prefs.customBrushes)
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val id = o.getString("id")
-                if (all.any { it.id == id }) continue
-                val b = Brush(id, o.optString("name", "Custom"), o.optString("category", "custom"), 30f, custom = true)
-                b.load(o.getJSONObject("params"))
-                b.markDefaults()
-                all.add(b)
+                try {
+                    val o = arr.getJSONObject(i)
+                    val id = o.getString("id")
+                    if (all.any { it.id == id }) continue
+                    val b = Brush(id, o.optString("name", "Custom"), o.optString("category", "custom"), 30f, custom = true)
+                    b.load(o.getJSONObject("params"))
+                    b.markDefaults()
+                    all.add(b)
+                } catch (_: Exception) { continue }
             }
         } catch (_: Exception) { }
         for (b in all) prefs.brushOverride(b.id)?.let { s -> runCatching { b.load(JSONObject(s)) } }
@@ -188,7 +197,12 @@ object BrushLibrary {
         all.remove(b)
         prefs.setBrushOverride(b.id, null)
         saveCustomList(prefs)
-        b.tip?.let { java.io.File(it).parentFile?.deleteRecursively() }
+        // Only delete the brush's own folder (files/brushes/<id>/): the tip path comes from
+        // JSON and must never let a delete escape to an unrelated directory.
+        b.tip?.let {
+            val pf = java.io.File(it).parentFile
+            if (pf != null && pf.name == b.id) pf.deleteRecursively()
+        }
     }
 
     fun saveCustomList(prefs: Prefs) {
@@ -290,7 +304,8 @@ class StrokeEngine(
         smBuf?.recycle(); smBuf = null; smCanvas = null
     }
 
-    private val g = if (brush.curve >= 0f) kotlin.math.exp((brush.curve - 0.5f) * 2.2f) else gamma
+    private val g = (if (brush.curve >= 0f) kotlin.math.exp((brush.curve - 0.5f) * 2.2f) else gamma)
+        .let { if (it.isFinite() && it > 0f) it else 1f }
     private fun mapP(p: Float) = p.coerceIn(0f, 1f).pow(g)
 
     private fun taperF(): Float {
@@ -313,6 +328,11 @@ class StrokeEngine(
         while (true) {
             val p0 = ap + (bp - ap) * (pos / d)
             val step = max(0.35f, dabSize(p0) * brush.spacing)
+            // Residual is distance already travelled since the last dab. If the brush shrank
+            // sharply, step can drop below residual and (step - residual) would go negative,
+            // stamping dabs backwards behind the segment start. Clamp it: a dab is at most
+            // exactly due at the current position, never behind it.
+            residual = min(residual, step)
             val next = pos + (step - residual)
             if (next > d) { residual += d - pos; break }
             pos = next; residual = 0f
@@ -531,13 +551,25 @@ class StrokeEngine(
 
 /** Small stroke previews for the brush list. */
 object BrushPreview {
-    private val cache = HashMap<String, Bitmap>()
+    // Bounded LRU: evicted previews are recycled. (Every distinct brush used to keep a
+    // bitmap for the app's whole lifetime.)
+    private val cache = object : LinkedHashMap<String, Bitmap>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean {
+            val evict = size > 24
+            if (evict) try { eldest?.value?.recycle() } catch (_: Throwable) { }
+            return evict
+        }
+    }
 
     fun get(b: Brush, w: Int, h: Int): Bitmap {
         val key = b.id + b.toJson().toString()
         cache[key]?.let { return it }
         val bmp = render(b, w, h)
-        cache.keys.filter { it.startsWith(b.id + "{") }.forEach { cache.remove(it) }
+        val it = cache.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (e.key.startsWith(b.id + "{")) { try { e.value.recycle() } catch (_: Throwable) { }; it.remove() }
+        }
         cache[key] = bmp
         return bmp
     }
@@ -585,7 +617,10 @@ object TipCache {
 
 /** Imported grain / pattern textures turned into a coloured, alpha-shaped tile. */
 object PatternGrain {
-    private val heights = HashMap<String, Pair<IntArray, IntArray>>() // path -> (size, values)
+    // LRU like `cache`: the old unbounded map kept one full-size IntArray per path forever.
+    private val heights = object : LinkedHashMap<String, Pair<IntArray, IntArray>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<IntArray, IntArray>>?) = size > 16
+    }
     private val cache = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 10
     }
@@ -596,9 +631,14 @@ object PatternGrain {
         cache[key]?.let { return it }
         val hv = heights.getOrPut(path) {
             val b = android.graphics.BitmapFactory.decodeFile(path) ?: return null
-            val px = IntArray(b.width * b.height)
-            b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
-            Pair(intArrayOf(b.width, b.height), IntArray(px.size) { (px[it] shr 16) and 255 })
+            // Downscale before reading pixels: a multi-MP grain file used to allocate w*h ints.
+            val s = min(1f, 256f / max(b.width, b.height))
+            val src = if (s < 1f) android.graphics.Bitmap.createScaledBitmap(b, max(1, (b.width * s).toInt()), max(1, (b.height * s).toInt()), true).also { b.recycle() } else b
+            val px = IntArray(src.width * src.height)
+            src.getPixels(px, 0, src.width, 0, 0, src.width, src.height)
+            val res = Pair(intArrayOf(src.width, src.height), IntArray(px.size) { (px[it] shr 16) and 255 })
+            src.recycle()
+            res
         }
         val w = hv.first[0]; val h = hv.first[1]
         val g = q / 20f

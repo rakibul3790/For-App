@@ -107,9 +107,12 @@ class MainActivity : BaseActivity() {
     // ------------------------------------------------------------ list
 
     private fun refresh() {
-        val all = ProjectStore.list(this)
-        buildChips(all)
-        grid.post { buildGrid(all) }
+        // ProjectStore.list() reads every project.json from disk: on the main thread it
+        // froze the home screen every time the list was rebuilt.
+        worker.execute {
+            val all = ProjectStore.list(this)
+            runOnUiThread { if (!isFinishing && !isDestroyed) { buildChips(all); grid.post { buildGrid(all) } } }
+        }
     }
 
     private fun buildChips(all: List<ProjectStore.Meta>) {
@@ -293,18 +296,20 @@ class MainActivity : BaseActivity() {
     private fun folderMenu(f: String) {
         val items = arrayOf(getString(R.string.rename), getString(R.string.delete_folder))
         dialogBuilder().setTitle(f).setItems(items) { _, w ->
-            val projects = ProjectStore.list(this).filter { it.folder == f }
             if (w == 0) askText(getString(R.string.rename), f) { n ->
-                prefs.folders = prefs.folders.map { if (it == f) n else it }.distinct()
-                projects.forEach { ProjectStore.setFolder(it.dir, n) }
-                if (filter == f) filter = n
-                refresh()
+                worker.execute {
+                    val projects = ProjectStore.list(this).filter { it.folder == f }
+                    prefs.folders = prefs.folders.map { if (it == f) n else it }.distinct()
+                    projects.forEach { ProjectStore.setFolder(it.dir, n) }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) { if (filter == f) filter = n; refresh() } }
+                }
             } else {
-                prefs.folders = prefs.folders.filter { it != f }
-                projects.forEach { ProjectStore.setFolder(it.dir, "") }
-                if (filter == f) filter = ALL
-                toast(getString(R.string.folder_deleted))
-                refresh()
+                worker.execute {
+                    val projects = ProjectStore.list(this).filter { it.folder == f }
+                    prefs.folders = prefs.folders.filter { it != f }
+                    projects.forEach { ProjectStore.setFolder(it.dir, "") }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) { if (filter == f) filter = ALL; toast(getString(R.string.folder_deleted)); refresh() } }
+                }
             }
         }.show()
     }
@@ -340,7 +345,14 @@ class MainActivity : BaseActivity() {
 
         val box = vbox()
         box.setPadding(dp(20), dp(6), dp(20), dp(4))
-        val nameEt = EditText(this).apply { setText(getString(R.string.default_name, ProjectStore.list(this@MainActivity).size + 1)); setSingleLine() }
+        val nameEt = EditText(this).apply { hint = getString(R.string.untitled); setSingleLine() }
+        // The default name needs the project count, which is a disk scan — fill it in when
+        // the worker returns instead of blocking the dialog on it. Untouched = empty, and
+        // the Create handler already falls back to "Untitled" for an empty name.
+        worker.execute {
+            val n = ProjectStore.list(this@MainActivity).size + 1
+            runOnUiThread { if (!isFinishing && !isDestroyed && nameEt.text.isEmpty()) nameEt.setText(getString(R.string.default_name, n)) }
+        }
         box.addView(nameEt, llp(MATCH, WRAP))
 
         val wEt = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("1240"); gravity = Gravity.CENTER }
@@ -475,6 +487,7 @@ class MainActivity : BaseActivity() {
                 }
             } catch (e: Throwable) { null }
             runOnUiThread {
+                if (isFinishing || isDestroyed) { (window.decorView as FrameLayout).removeView(busy); return@runOnUiThread }
                 (window.decorView as FrameLayout).removeView(busy)
                 if (id == null) toast(getString(R.string.err_create)) else open(id)
             }

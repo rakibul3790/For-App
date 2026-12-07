@@ -30,24 +30,27 @@ object BrushImport {
     class Result(val brushes: List<Brush>, val category: String)
 
     fun guessCategory(name: String): String {
-        val n = name.lowercase()
+        // Whole-word matching on the file name: substring matching used to file "open" and
+        // "sharpen" under Ink ("pen"), and "hair"/"chair"/"mistake" under Airbrush ("air"/"mist").
+        val tokens = name.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
+        fun has(vararg words: String) = words.any { it in tokens }
         return when {
-            listOf("erase", "rubber").any { it in n } -> "erase"
-            listOf("blend", "smudge", "smear").any { it in n } -> "blend"
-            listOf("pencil", "graphite", "sketch", "hb", "2b", "6b").any { it in n } -> "sketch"
-            listOf("shade", "shading", "hatch").any { it in n } -> "shading"
-            listOf("charcoal", "chalk", "pastel", "crayon", "conte").any { it in n } -> "charcoal"
-            listOf("ink", "pen", "liner", "nib", "calligraph").any { it in n } -> "ink"
-            listOf("air", "spray", "mist").any { it in n } -> "airbrush"
-            listOf("pattern", "texture", "stamp", "halftone", "dots").any { it in n } -> "pattern"
-            listOf("water", "paint", "oil", "gouache", "acrylic", "marker", "brush").any { it in n } -> "paint"
+            has("erase", "eraser", "rubber") -> "erase"
+            has("blend", "smudge", "smear") -> "blend"
+            has("pencil", "graphite", "sketch", "hb", "2b", "4b", "6b", "8b", "2h") -> "sketch"
+            has("shade", "shading", "hatch") -> "shading"
+            has("charcoal", "chalk", "pastel", "crayon", "conte") -> "charcoal"
+            has("ink", "pen", "liner", "nib", "calligraph", "calligraphy") -> "ink"
+            has("air", "spray", "mist") -> "airbrush"
+            has("pattern", "texture", "stamp", "halftone", "dots") -> "pattern"
+            has("water", "paint", "oil", "gouache", "acrylic", "marker", "brush") -> "paint"
             else -> "custom"
         }
     }
 
     private fun dirFor(ctx: Context, id: String) = File(ctx.filesDir, "brushes/$id").also { it.mkdirs() }
 
-    private fun newId() = "c" + System.currentTimeMillis().toString(36) + (100..999).random()
+    private fun newId() = "c" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
     private fun savePng(b: Bitmap, f: File) { FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
 
@@ -130,7 +133,8 @@ object BrushImport {
         if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
             out.addAll(fromZip(ctx, bytes, name, cat))
         } else if (bytes.size > 4 && (bytes[0].toInt() == 0 && bytes[1].toInt() in 1..10)) {
-            val tips = Abr.read(bytes)
+            // Cap the tips: every one becomes a brush + a tip.png on disk.
+            val tips = Abr.read(bytes).take(50)
             tips.forEachIndexed { i, t ->
                 out.add(makeBrush(ctx, if (tips.size > 1) "$name ${i + 1}" else name, cat, toTipMask(t, true), null))
             }
@@ -157,21 +161,50 @@ object BrushImport {
         return Result(listOf(b), "pattern")
     }
 
-    private fun fromZip(ctx: Context, bytes: ByteArray, name: String, cat: String): List<Brush> {
+    /** Corrupt/truncated zips and JSON must fail as "no brushes", not crash the import. */
+    private fun fromZip(ctx: Context, bytes: ByteArray, name: String, cat: String): List<Brush> =
+        try { fromZipInner(ctx, bytes, name, cat) } catch (_: Throwable) { emptyList() }
+
+    /** Reads at most [maxBytes] from the current zip entry; null when the entry is larger. */
+    private fun readEntryCapped(z: ZipInputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = z.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun fromZipInner(ctx: Context, bytes: ByteArray, name: String, cat: String): List<Brush> {
         val entries = LinkedHashMap<String, ByteArray>()
+        var totalBytes = 0L
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
-                if (!e.isDirectory && entries.size < 400) entries[e.name] = z.readBytes()
+                if (e.isDirectory || entries.size >= 400) continue
+                // Zip-bomb guard: 16 MB per entry, 64 MB total.
+                val data = readEntryCapped(z, 16 * 1024 * 1024) ?: continue
+                totalBytes += data.size
+                if (totalBytes > 64L * 1024 * 1024) break
+                entries[e.name] = data
             }
         }
         // InkNest brush
         entries["brush.json"]?.let { js ->
             val o = JSONObject(String(js))
+            val params = o.optJSONObject("params") ?: return@let
             val id = newId()
             val dir = dirFor(ctx, id)
-            val b = Brush(id, o.optString("name", name), o.optString("category", cat), 30f, custom = true)
-            b.load(o.getJSONObject("params"))
+            // An unchecked category would make the brush invisible: BrushPanel only lists
+            // the 10 known categories.
+            val cat2 = o.optString("category", cat).takeIf { it in BrushLibrary.categories } ?: cat
+            val b = Brush(id, o.optString("name", name), cat2, 30f, custom = true)
+            b.load(params)
             b.tip = entries["tip.png"]?.let { val f = File(dir, "tip.png"); f.writeBytes(it); f.path }
             b.grainImg = entries["grain.png"]?.let { val f = File(dir, "grain.png"); f.writeBytes(it); f.path }
             b.markDefaults()
@@ -229,7 +262,9 @@ object Abr {
         fun s16(): Int { val v = (u8() shl 8) or u8(); return if (v >= 0x8000) v - 0x10000 else v }
         fun u16(): Int = (u8() shl 8) or u8()
         fun s32(): Int = (u8() shl 24) or (u8() shl 16) or (u8() shl 8) or u8()
-        fun skip(n: Int) { p += n }
+        /** Never move backwards or past the end: a negative length in the file used to make
+         *  the parser loop forever. */
+        fun skip(n: Int) { if (n > 0) p = min(b.size, p + n) }
         fun left() = b.size - p
     }
 
@@ -250,6 +285,7 @@ object Abr {
             if (r.left() < 6) break
             val type = r.u16()
             val size = r.s32()
+            if (size < 0) break
             val next = r.p + size
             if (type == 2) {
                 r.skip(4) // misc
@@ -275,13 +311,17 @@ object Abr {
             val key = String(r.b, r.p, 4); r.skip(4)
             val len = r.s32()
             if (sig != "8BIM") return emptyList()
+            if (len < 0) return emptyList()
             if (key == "samp") {
                 val end = r.p + len
                 val out = ArrayList<Bitmap>()
                 while (r.p < end - 4 && out.size < 200) {
-                    var bs = r.s32()
-                    while (bs % 4 != 0) bs++
-                    val next = r.p + bs
+                    val bs = r.s32()
+                    if (bs <= 0) break
+                    var b2 = bs
+                    while (b2 % 4 != 0) b2++
+                    val next = r.p + b2
+                    if (next <= r.p) break
                     r.skip(if (sub == 1) 47 else 301)
                     val top = r.s32(); val left = r.s32(); val bottom = r.s32(); val right = r.s32()
                     val depth = r.u16()
@@ -298,8 +338,12 @@ object Abr {
 
     private fun sample(r: R, w: Int, h: Int, depth: Int, comp: Int): Bitmap? {
         if (w <= 0 || h <= 0 || w > 5000 || h > 5000) return null
+        // Depth comes from the file: reject values outside the real ABR set before allocating.
+        if (depth !in setOf(1, 8, 16, 24, 32)) return null
         val bpp = max(1, depth / 8)
         val rowBytes = w * bpp
+        if (rowBytes.toLong() * h > 100_000_000L) return null
+        if (comp == 0 && r.left() < rowBytes * h) return null
         val data = ByteArray(rowBytes * h)
         if (comp == 0) {
             System.arraycopy(r.b, r.p, data, 0, data.size); r.skip(data.size)

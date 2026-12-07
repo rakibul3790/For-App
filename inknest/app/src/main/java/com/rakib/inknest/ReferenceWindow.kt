@@ -74,6 +74,7 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
         val sg = ScaleGestureDetector(a, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: ScaleGestureDetector): Boolean {
                 m.postScale(d.scaleFactor, d.scaleFactor, d.focusX, d.focusY)
+                clampMatrix()
                 image.imageMatrix = m
                 return true
             }
@@ -86,6 +87,7 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
                 MotionEvent.ACTION_POINTER_DOWN -> moved = true
                 MotionEvent.ACTION_MOVE -> if (!sg.isInProgress && e.pointerCount == 1) {
                     m.postTranslate(e.x - px, e.y - py)
+                    clampMatrix()
                     image.imageMatrix = m
                     px = e.x; py = e.y
                     if (hypot(e.x - downX, e.y - downY) > a.dp(8)) moved = true
@@ -97,19 +99,58 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
 
         lp.leftMargin = a.dp(72); lp.topMargin = a.dp(80)
         parent.addView(card, lp)
+        // Clamp the starting position once laid out: the fixed offset can start the card
+        // partly off-screen in split-screen / narrow windows.
+        card.post {
+            lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
+            lp.topMargin = lp.topMargin.coerceIn(0, max(0, parent.height - lp.height))
+            card.layoutParams = lp
+        }
+    }
+
+    /** Scale of the last fit(), used as the reference for clamping pinch zoom. */
+    private var fitS = 1f
+
+    /** Keeps the picture usable: zoom clamped to 0.1x–20x of the fit scale, and the picture
+     *  can never be panned fully off-screen (which used to leave no way back except resize,
+     *  and broke eyedropper picking when the matrix went singular). */
+    private fun clampMatrix() {
+        val b = bmp ?: return
+        if (image.width <= 0 || image.height <= 0 || b.width <= 0 || b.height <= 0) return
+        val v = FloatArray(9)
+        m.getValues(v)
+        var sx = v[Matrix.MSCALE_X]
+        if (!sx.isFinite() || sx <= 0f) { fit(); return }
+        val target = sx.coerceIn(fitS * 0.1f, fitS * 20f)
+        if (target != sx) {
+            m.postScale(target / sx, target / sx, image.width / 2f, image.height / 2f)
+            m.getValues(v)
+        }
+        val r = android.graphics.RectF(0f, 0f, b.width.toFloat(), b.height.toFloat())
+        m.mapRect(r)
+        val vw = image.width.toFloat(); val vh = image.height.toFloat()
+        var dx = 0f; var dy = 0f
+        if (r.width >= vw) { if (r.left > 0) dx = -r.left else if (r.right < vw) dx = vw - r.right }
+        else { if (r.left < 0) dx = -r.left else if (r.right > vw) dx = vw - r.right }
+        if (r.height >= vh) { if (r.top > 0) dy = -r.top else if (r.bottom < vh) dy = vh - r.bottom }
+        else { if (r.top < 0) dy = -r.top else if (r.bottom > vh) dy = vh - r.bottom }
+        if (dx != 0f || dy != 0f) m.postTranslate(dx, dy)
     }
 
     fun setBitmap(b: Bitmap) {
+        val old = bmp
         bmp = b
         image.setImageBitmap(b)
+        if (old != null && old !== b) { try { old.recycle() } catch (_: Throwable) { } }
         image.post { fit() }
     }
 
     private fun fit() {
         val b = bmp ?: return
         val vw = image.width.toFloat(); val vh = image.height.toFloat()
-        if (vw <= 0 || vh <= 0) return
+        if (vw <= 0 || vh <= 0 || b.width <= 0 || b.height <= 0) return
         val s = min(vw / b.width, vh / b.height)
+        fitS = s
         m.setScale(s, s)
         m.postTranslate((vw - b.width * s) / 2f, (vh - b.height * s) / 2f)
         image.imageMatrix = m
@@ -127,5 +168,10 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
         a.pickFromReference(b.getPixel(ix, iy) or 0xFF000000.toInt())
     }
 
-    fun remove() { parent.removeView(card) }
+    fun remove() {
+        parent.removeView(card)
+        image.setImageBitmap(null)
+        bmp?.let { try { it.recycle() } catch (_: Throwable) { } }
+        bmp = null
+    }
 }

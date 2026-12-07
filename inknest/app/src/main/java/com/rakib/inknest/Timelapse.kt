@@ -32,7 +32,9 @@ class Timelapse(private val projectDir: File) {
     @Volatile private var pending = false
 
     init {
-        exec.execute { count = frames().size }
+        // Number from the highest existing frame index, not the count: if a middle frame was
+        // deleted, count-by-size would overwrite an existing frame.
+        exec.execute { count = frames().mapNotNull { it.name.removePrefix("f").removeSuffix(".jpg").toIntOrNull() }.maxOrNull() ?: 0 }
     }
 
     fun frames(): List<File> = (dir.listFiles { f -> f.name.startsWith("f") && f.name.endsWith(".jpg") } ?: emptyArray())
@@ -85,7 +87,10 @@ class Timelapse(private val projectDir: File) {
      * ending on the finished picture for 2 seconds. Saves it to Movies/InkNest. Returns true on success.
      */
     fun export(ctx: Context, doc: Document, name: String, seconds: Int, onProgress: (Float) -> Unit): Boolean {
-        val files = frames()
+        // Snapshot the frames and skip any file written in the last second: capture may still
+        // be writing the newest JPEG, and decoding a partial file would emit a white frame.
+        val recentCutoff = System.currentTimeMillis() - 1000
+        val files = frames().filter { it.lastModified() <= recentCutoff }
         if (files.isEmpty()) return false
         val (w, h) = frameSize(doc)
         val fps = 30
@@ -102,12 +107,12 @@ class Timelapse(private val projectDir: File) {
         }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         var muxer: MediaMuxer? = null
+        var muxing = false
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
             muxer = MediaMuxer(tmp.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             var track = -1
-            var muxing = false
             val info = MediaCodec.BufferInfo()
             val argb = IntArray(w * h)
             val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -117,10 +122,14 @@ class Timelapse(private val projectDir: File) {
             var input = 0
             var inputDone = false
             var outputDone = false
+            var lastActivity = SystemClock.uptimeMillis()
             while (!outputDone) {
+                // Stalled-codec guard: no progress for 30 s means the encoder will never finish.
+                if (SystemClock.uptimeMillis() - lastActivity > 30_000) return false
                 if (!inputDone) {
                     val ix = codec.dequeueInputBuffer(10_000)
                     if (ix >= 0) {
+                        lastActivity = SystemClock.uptimeMillis()
                         if (input >= total) {
                             codec.queueInputBuffer(ix, 0, 0, input * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
@@ -134,11 +143,13 @@ class Timelapse(private val projectDir: File) {
                                 loaded = want
                             }
                             val image = codec.getInputImage(ix)
-                            if (image != null) {
+                            if (image != null && isPlanarI420(image)) {
                                 writeYuv(image, argb, w, h)
                                 codec.queueInputBuffer(ix, 0, w * h * 3 / 2, input * 1_000_000L / fps, 0)
                             } else {
-                                val buf = codec.getInputBuffer(ix)!!
+                                // No input image, or a semi-planar layout (e.g. NV12 on Qualcomm):
+                                // fall back to the byte-buffer path.
+                                val buf = codec.getInputBuffer(ix) ?: return false
                                 buf.clear()
                                 val yuv = toI420(argb, w, h)
                                 buf.put(yuv)
@@ -154,8 +165,10 @@ class Timelapse(private val projectDir: File) {
                     ox == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         track = muxer.addTrack(codec.outputFormat)
                         muxer.start(); muxing = true
+                        lastActivity = SystemClock.uptimeMillis()
                     }
                     ox >= 0 -> {
+                        lastActivity = SystemClock.uptimeMillis()
                         val ob = codec.getOutputBuffer(ox)
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
                         if (ob != null && info.size > 0 && muxing) {
@@ -169,22 +182,34 @@ class Timelapse(private val projectDir: File) {
             }
             frame.recycle()
             if (muxing) muxer.stop()
+            // A file that never started muxing (or is suspiciously small) is not a playable video.
+            if (!muxing || tmp.length() < 1024) return false
+            return saveVideo(ctx, tmp, ImageUtil.safeName(name) + "_timelapse_" + System.currentTimeMillis() / 1000)
         } finally {
             try { codec.stop() } catch (_: Throwable) { }
             codec.release()
             try { muxer?.release() } catch (_: Throwable) { }
+            tmp.delete()
         }
-        val ok = saveVideo(ctx, tmp, ImageUtil.safeName(name) + "_timelapse_" + System.currentTimeMillis() / 1000)
-        tmp.delete()
-        return ok
     }
+
+    /** COLOR_FormatYUV420Flexible is not always planar I420: many SoC encoders hand back NV12
+     *  (interleaved UV in plane 1). Writing planar U/V into that layout makes green/purple video. */
+    private fun isPlanarI420(image: android.media.Image): Boolean {
+        val planes = image.planes
+        return planes.size >= 3 && planes[1].pixelStride == 1 && planes[2].pixelStride == 1
+    }
+
+    // Reused scratch buffer: yuvOf() used to allocate a fresh IntArray(3) per pixel
+    // (about a million allocations per 1280x720 frame).
+    private val yuvTmp = IntArray(3)
 
     private fun yuvOf(c: Int): IntArray {
         val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
-        val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-        val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-        val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-        return intArrayOf(y.coerceIn(0, 255), u.coerceIn(0, 255), v.coerceIn(0, 255))
+        yuvTmp[0] = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255)
+        yuvTmp[1] = (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).coerceIn(0, 255)
+        yuvTmp[2] = (((112 * r - 94 * g - 18 * b + 128) shr 8) + 128).coerceIn(0, 255)
+        return yuvTmp
     }
 
     private fun writeYuv(image: android.media.Image, argb: IntArray, w: Int, h: Int) {
@@ -224,20 +249,28 @@ class Timelapse(private val projectDir: File) {
         return out
     }
 
-    private fun saveVideo(ctx: Context, f: File, base: String): Boolean = try {
-        val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "$base.mp4")
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/InkNest")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
+    private fun saveVideo(ctx: Context, f: File, base: String): Boolean {
         val r = ctx.contentResolver
-        val uri = r.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-        if (uri == null) false else {
-            r.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+        var uri: android.net.Uri? = null
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "$base.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/InkNest")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            uri = r.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            if (uri == null) return false
+            val out = r.openOutputStream(uri)
+            if (out == null) { r.delete(uri, null, null); uri = null; return false }
+            out.use { o -> f.inputStream().use { it.copyTo(o) } }
             values.clear(); values.put(MediaStore.Video.Media.IS_PENDING, 0)
             r.update(uri, values, null, null)
             true
+        } catch (e: Exception) {
+            // Never leave a permanent IS_PENDING=1 row behind: it is an invisible 0-byte video.
+            uri?.let { try { r.delete(it, null, null) } catch (_: Exception) { } }
+            false
         }
-    } catch (e: Exception) { false }
+    }
 }

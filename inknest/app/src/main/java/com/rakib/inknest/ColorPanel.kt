@@ -140,12 +140,24 @@ class ColorPanel(private val a: DrawActivity) {
         }
         try {
             val o = org.json.JSONObject(raw)
+            // Parse into a temporary map and only return it whole: the old code returned the
+            // partially-filled map on a mid-parse failure, and the next save then permanently
+            // deleted every set that had not been parsed yet.
+            val parsed = LinkedHashMap<String, MutableList<Int>>()
             for (k in o.keys()) {
                 val arr = o.getJSONArray(k)
-                out[k] = (0 until arr.length()).map { arr.getInt(it) }.toMutableList()
+                parsed[k] = (0 until arr.length()).map { arr.getInt(it) }.toMutableList()
             }
+            return parsed
         } catch (_: Exception) { }
         return out
+    }
+
+    /** A set name is usable when it is not blank and does not collide with a built-in set
+     *  (which colorsOf() would prefer) or another user set (which it would overwrite). */
+    private fun isSetNameFree(n: String): Boolean {
+        val t = n.trim()
+        return t.isNotEmpty() && !builtIn().containsKey(t) && !userSets().containsKey(t)
     }
 
     private fun saveSets(sets: Map<String, List<Int>>) {
@@ -246,7 +258,8 @@ class ColorPanel(private val a: DrawActivity) {
                 override fun afterTextChanged(s: android.text.Editable?) {
                     val t = s?.toString()?.trim() ?: return
                     if (t.length == 6 && hasFocus()) {
-                        val v = t.toLongOrNull(16) ?: return
+                        val v = t.toLongOrNull(16)
+                        if (v == null) { a.toast(a.getString(R.string.hex_invalid)); return }
                         a.setColor(v.toInt() or 0xFF000000.toInt())
                         headerDot.color = a.color; wheel?.setColor(a.color); markSwatches()
                         currentSwatch?.background = rounded(a.color, a.dp(12).toFloat(), C.STROKE, 1)
@@ -306,16 +319,35 @@ class ColorPanel(private val a: DrawActivity) {
     private fun sliders(): View {
         val c = a.color
         val hsv = FloatArray(3); Color.colorToHSV(c, hsv)
-        val box = a.vbox()
-        fun setHsv() { pickQuiet(Color.HSVToColor(hsv)) }
-        box.addView(a.sliderRow(a.getString(R.string.hue), 360, hsv[0].toInt(), { "$it°" }) { hsv[0] = it.toFloat(); setHsv() })
-        box.addView(a.sliderRow(a.getString(R.string.saturation), 100, (hsv[1] * 100).toInt(), { "$it%" }) { hsv[1] = it / 100f; setHsv() })
-        box.addView(a.sliderRow(a.getString(R.string.brightness), 100, (hsv[2] * 100).toInt(), { "$it%" }) { hsv[2] = it / 100f; setHsv() })
         val rgb = intArrayOf(Color.red(c), Color.green(c), Color.blue(c))
-        fun setRgb() { pickQuiet(Color.rgb(rgb[0], rgb[1], rgb[2])) }
-        box.addView(a.sliderRow(a.getString(R.string.red), 255, rgb[0], { "$it" }) { rgb[0] = it; setRgb() })
-        box.addView(a.sliderRow(a.getString(R.string.green), 255, rgb[1], { "$it" }) { rgb[1] = it; setRgb() })
-        box.addView(a.sliderRow(a.getString(R.string.blue), 255, rgb[2], { "$it" }) { rgb[2] = it; setRgb() })
+        val box = a.vbox()
+        // SeekBars in order: hue, saturation, brightness, red, green, blue. sliderRow only
+        // calls onChange for user drags, so updating the other group's progress here moves
+        // its thumbs/labels without recursion — the old code left them showing stale values
+        // and the next drag jumped from the stale value.
+        val bars = ArrayList<android.widget.SeekBar>()
+        fun barOf(row: View): android.widget.SeekBar = (row as android.widget.LinearLayout).getChildAt(1) as android.widget.SeekBar
+        fun setHsv() {
+            val c2 = Color.HSVToColor(hsv)
+            rgb[0] = Color.red(c2); rgb[1] = Color.green(c2); rgb[2] = Color.blue(c2)
+            bars[3].progress = rgb[0]; bars[4].progress = rgb[1]; bars[5].progress = rgb[2]
+            pickQuiet(c2)
+        }
+        fun setRgb() {
+            val c2 = Color.rgb(rgb[0], rgb[1], rgb[2])
+            Color.colorToHSV(c2, hsv)
+            bars[0].progress = hsv[0].toInt(); bars[1].progress = (hsv[1] * 100).toInt(); bars[2].progress = (hsv[2] * 100).toInt()
+            pickQuiet(c2)
+        }
+        val rows = listOf(
+            a.sliderRow(a.getString(R.string.hue), 360, hsv[0].toInt(), { "$it°" }) { hsv[0] = it.toFloat(); setHsv() },
+            a.sliderRow(a.getString(R.string.saturation), 100, (hsv[1] * 100).toInt(), { "$it%" }) { hsv[1] = it / 100f; setHsv() },
+            a.sliderRow(a.getString(R.string.brightness), 100, (hsv[2] * 100).toInt(), { "$it%" }) { hsv[2] = it / 100f; setHsv() },
+            a.sliderRow(a.getString(R.string.red), 255, rgb[0], { "$it" }) { rgb[0] = it; setRgb() },
+            a.sliderRow(a.getString(R.string.green), 255, rgb[1], { "$it" }) { rgb[1] = it; setRgb() },
+            a.sliderRow(a.getString(R.string.blue), 255, rgb[2], { "$it" }) { rgb[2] = it; setRgb() }
+        )
+        for (r in rows) { bars.add(barOf(r)); box.addView(r) }
         return box
     }
 
@@ -346,8 +378,11 @@ class ColorPanel(private val a: DrawActivity) {
                 a.dialogBuilder().setTitle(n).setItems(arrayOf(a.getString(R.string.rename), a.getString(R.string.delete))) { _, which ->
                     val sets = userSets()
                     if (which == 0) a.askText(a.getString(R.string.rename), n) { nn ->
-                        val l = sets.remove(n) ?: mutableListOf(); sets[nn] = l; saveSets(sets)
-                        if (a.prefs.activePalette == n) a.prefs.activePalette = nn
+                        val t = nn.trim()
+                        if (t.isEmpty() || t == n) { build(); return@askText }
+                        if (!isSetNameFree(t)) { a.toast(a.getString(R.string.palette_name_taken)); return@askText }
+                        val l = sets.remove(n) ?: mutableListOf(); sets[t] = l; saveSets(sets)
+                        if (a.prefs.activePalette == n) a.prefs.activePalette = t
                         build()
                     } else { sets.remove(n); saveSets(sets); build() }
                 }.show()
@@ -359,9 +394,11 @@ class ColorPanel(private val a: DrawActivity) {
         for ((n, c) in userSets()) setRow(n, c.toIntArray(), true)
         body.addView(a.actionButton("+ " + a.getString(R.string.new_color_set), primary = true) {
             a.askText(a.getString(R.string.new_color_set), a.getString(R.string.palette_mine)) { n ->
+                val t = n.trim()
+                if (!isSetNameFree(t)) { a.toast(a.getString(R.string.palette_name_taken)); return@askText }
                 val sets = userSets()
-                if (!sets.containsKey(n)) sets[n] = mutableListOf(a.color)
-                saveSets(sets); a.prefs.activePalette = n; palettePage = false; build()
+                sets[t] = mutableListOf(a.color)
+                saveSets(sets); a.prefs.activePalette = t; palettePage = false; build()
             }
         }, llp(MATCH, WRAP).apply { topMargin = a.dp(10) })
         body.addView(a.actionButton(a.getString(R.string.import_palette)) {
@@ -389,7 +426,7 @@ class ColorPanel(private val a: DrawActivity) {
         sets[n] = colors.take(256).toMutableList()
         saveSets(sets)
         a.prefs.activePalette = n
-        a.toast(a.getString(R.string.palette_imported, colors.size))
+        a.toast(a.getString(R.string.palette_imported, min(colors.size, 256)))
         build()
     }
 

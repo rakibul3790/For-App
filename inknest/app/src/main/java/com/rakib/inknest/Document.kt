@@ -231,7 +231,12 @@ class Document(val width: Int, val height: Int) {
     var paperVisible = true
     val undo = UndoManager(this)
 
-    val active: Layer get() = layers[activeIndex.coerceIn(0, layers.size - 1)]
+    /** A document always has at least one layer: undoing a delete back to an empty list used to
+     *  crash here (coerceIn(0, -1) throws), so restore the invariant instead of throwing. */
+    val active: Layer get() {
+        if (layers.isEmpty()) layers.add(createLayer("Layer 1"))
+        return layers[activeIndex.coerceIn(0, layers.size - 1)]
+    }
 
     fun createLayer(name: String) = Layer(Layer.newUid(), name, cols, rows)
 
@@ -258,7 +263,8 @@ class Document(val width: Int, val height: Int) {
         val above = layers.getOrNull(idx + 1)
         l.group = when {
             below != null && below.group.isNotEmpty() -> below.group
-            above != null && above.group.isNotEmpty() && below?.group == above.group -> above.group
+            // Inserting at the bottom edge of a group (no layer below) must still join it.
+            above != null && above.group.isNotEmpty() && (below == null || below.group == above.group) -> above.group
             else -> ""
         }
     }

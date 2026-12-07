@@ -41,7 +41,7 @@ class Guides {
 
     fun load(p: Prefs) {
         type = try { GridType.valueOf(p.gridType) } catch (e: Exception) { GridType.NONE }
-        size = p.gridSize; opacity = p.gridOpacity; assist = p.gridAssist; divisions = p.gridDivisions
+        size = p.gridSize.coerceAtLeast(4); opacity = p.gridOpacity; assist = p.gridAssist; divisions = p.gridDivisions
         vp1x = p.gridVp1; vp2x = p.gridVp2; horizon = p.gridHorizon; lineColor = p.gridColor
         custom.clear(); custom.addAll(linesFromJson(p.gridCustom))
     }
@@ -94,6 +94,7 @@ class Guides {
             }
             GridType.RADIAL -> {
                 rays(c, w / 2, h / 2, w, h, 36, faint)
+                if (size < 4) return // a 0/negative spacing would loop forever (ANR)
                 var r = size.toFloat()
                 val maxR = sqrt(w * w + h * h) / 2
                 while (r < maxR) { c.drawCircle(w / 2, h / 2, r, main); r += size }
@@ -202,11 +203,20 @@ class Guides {
     }
 
     companion object {
-        private val previews = HashMap<String, android.graphics.Bitmap>()
+        // Bounded LRU: evicted previews are recycled. The key includes a content hash of the
+        // custom lines — two different line sets with the same count used to share one preview.
+        private val previews = object : LinkedHashMap<String, android.graphics.Bitmap>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, android.graphics.Bitmap>?): Boolean {
+                val evict = size > 8
+                if (evict) try { eldest?.value?.recycle() } catch (_: Throwable) { }
+                return evict
+            }
+        }
 
         /** Small picture of a grid type for the chooser. */
         fun preview(t: GridType, custom: List<FloatArray>, w: Int, h: Int): android.graphics.Bitmap {
-            val key = "${t.name}:$w:$h:${if (t == GridType.CUSTOM) custom.size else 0}"
+            val customHash = if (t == GridType.CUSTOM) custom.joinToString(";") { it.joinToString(",") }.hashCode() else 0
+            val key = "${t.name}:$w:$h:$customHash"
             previews[key]?.let { return it }
             val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
             val c = Canvas(b)

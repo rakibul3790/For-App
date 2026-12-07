@@ -156,7 +156,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     v.removeCallbacks(start)
-                    if (dragging) finishDrag()
+                    // Cancel means the gesture was interrupted: revert, never commit the drag.
+                    if (dragging) { dragging = false; dragFrom = -1; dragTo = -1; buildList() }
                 }
             }
             true
@@ -164,8 +165,18 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     }
 
     private fun updateTarget(from: Int, dy: Float, pitch: Int) {
-        if (pitch <= 0) return
-        val target = (from + Math.round(dy / pitch)).coerceIn(0, rows.size - 1)
+        // Target from the dragged row's actual on-screen centre against the other rows'
+        // layout positions: the old dy/pitch maths ignored group headers and the Paper row,
+        // so dragging across a header landed a row away from where the user dropped.
+        val fromRow = rows.getOrNull(from) ?: return
+        val center = fromRow.top + fromRow.height / 2 + dy.toInt()
+        var target = from
+        var best = Int.MAX_VALUE
+        for (k in rows.indices) {
+            val r = rows[k]
+            val d = abs(center - (r.top + r.height / 2))
+            if (d < best) { best = d; target = k }
+        }
         if (target == dragTo) return
         dragTo = target
         for (k in rows.indices) {
@@ -196,6 +207,11 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         l.group = when {
             below.isNotEmpty() && below == above -> below
             l.group.isNotEmpty() && (below == l.group || above == l.group) -> l.group
+            // Single-member group: dropping on either side of its only member joins it.
+            // (Joining used to need two members to land between, so these groups could
+            // never gain a member by dragging.)
+            below.isNotEmpty() && doc.groupRange(below)?.let { it.first == it.last } == true -> below
+            above.isNotEmpty() && doc.groupRange(above)?.let { it.first == it.last } == true -> above
             else -> ""
         }
         doc.fixGroups()
@@ -305,6 +321,9 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val i = doc.activeIndex
         if (i <= 0) { a.toast(a.getString(R.string.nothing_below)); return }
         val top = doc.layers[i]
+        // Merging a hidden layer used to delete it without merging anything: the pixel
+        // merge is skipped for invisible layers but the layer was removed regardless.
+        if (!top.visible) { a.toast(a.getString(R.string.merge_hidden)); return }
         val base = doc.layers[i - 1]
         val edit = TileEdit(base)
         val p = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -410,15 +429,16 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             .show()
     }
 
+    private fun nextGroupName(): String {
+        var k = doc.groups.size + 1
+        var n = a.getString(R.string.group) + " " + k
+        while (doc.groups.values.any { it.name == n }) { k++; n = a.getString(R.string.group) + " " + k }
+        n
+    }
+
     private fun newGroup() {
         val l = doc.active
-        val name = run {
-            var k = doc.groups.size + 1
-            var n = a.getString(R.string.group) + " " + k
-            while (doc.groups.values.any { it.name == n }) { k++; n = a.getString(R.string.group) + " " + k }
-            n
-        }
-        val g = LayerGroup(Layer.newUid(), name)
+        val g = LayerGroup(Layer.newUid(), nextGroupName())
         doc.groups[g.uid] = g
         val edits = ArrayList<UndoEntry>()
         if (l.group.isNotEmpty()) {
@@ -439,7 +459,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val top = doc.layers[i]; val below = doc.layers[i - 1]
         val edits = ArrayList<UndoEntry>()
         val target = if (below.group.isNotEmpty()) below.group else {
-            val g = LayerGroup(Layer.newUid(), a.getString(R.string.group) + " " + (doc.groups.size + 1))
+            val g = LayerGroup(Layer.newUid(), nextGroupName())
             doc.groups[g.uid] = g
             edits += PropsEdit(below, below.props()); below.group = g.uid
             g.uid
@@ -480,6 +500,10 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     }
 
     private fun moveGroup(g: LayerGroup, up: Boolean) {
+        // groupRange() only returns the first contiguous run: re-join split folders first,
+        // and refuse the move if the two blocks do not exactly fill the range (which would
+        // silently drop or duplicate a layer).
+        doc.fixGroups()
         val r = doc.groupRange(g.uid) ?: return
         val block = doc.layers.subList(r.first, r.last + 1).toList()
         // the neighbour item: a single layer or a whole other folder
@@ -492,6 +516,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val start = minOf(r.first, nRange.first)
         val end = maxOf(r.last, nRange.last)
         val newOrder = if (up) other + block else block + other
+        if (newOrder.size != end - start + 1) return
         for (k in start..end) doc.layers[k] = newOrder[k - start]
         doc.activeIndex = doc.layers.indexOf(activeLayer)
         doc.undo.push(stack)

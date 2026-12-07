@@ -12,13 +12,22 @@ import kotlin.math.exp
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("inknest", Context.MODE_PRIVATE)
 
-    private fun str(k: String, d: String) = sp.getString(k, d) ?: d
+    private fun str(k: String, d: String) = try { sp.getString(k, d) ?: d } catch (_: ClassCastException) { d }
     private fun put(k: String, v: String?) { sp.edit().putString(k, v).apply() }
     private fun putB(k: String, v: Boolean) { sp.edit().putBoolean(k, v).apply() }
+    /** Float pref that survives corrupt/NaN/out-of-range stored values. */
+    private fun fl(k: String, d: Float, min: Float, max: Float): Float = try {
+        val v = sp.getFloat(k, d)
+        if (!v.isFinite()) d else v.coerceIn(min, max)
+    } catch (_: ClassCastException) { d }
+    /** Int pref that survives corrupt/out-of-range stored values. */
+    private fun ii(k: String, d: Int, min: Int, max: Int): Int = try {
+        sp.getInt(k, d).coerceIn(min, max)
+    } catch (_: ClassCastException) { d }
 
     var language: String
         get() = str("lang", "en")
-        set(v) { sp.edit().putString("lang", v).commit() }
+        set(v) { sp.edit().putString("lang", v).apply() }
     var spenSupported: Boolean
         get() = sp.getBoolean("spen_supported", false)
         set(v) = putB("spen_supported", v)
@@ -31,7 +40,7 @@ class Prefs(ctx: Context) {
         set(v) = put("spen_button", v)
     /** 0 = soft (light touch is enough) … 1 = firm. 0.5 = linear. */
     var pressureCurve: Float
-        get() = sp.getFloat("pressure_curve", 0.5f)
+        get() = fl("pressure_curve", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("pressure_curve", v).apply() }
     val gamma: Float get() = exp((pressureCurve - 0.5f) * 2.2f)
     var twoFingerUndo: Boolean
@@ -50,34 +59,34 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("color", 0xFF2B2B2E.toInt())
         set(v) { sp.edit().putInt("color", v).apply() }
     var fillTolerance: Float
-        get() = sp.getFloat("fill_tol", 0.15f)
+        get() = fl("fill_tol", 0.15f, 0f, 1f)
         set(v) { sp.edit().putFloat("fill_tol", v).apply() }
     var fillExpand: Int
-        get() = sp.getInt("fill_expand", 2)
+        get() = ii("fill_expand", 2, 0, 50)
         set(v) { sp.edit().putInt("fill_expand", v).apply() }
     var gridType: String
         get() = str("grid_type", "NONE")
         set(v) = put("grid_type", v)
     var gridSize: Int
-        get() = sp.getInt("grid_size", 120)
+        get() = ii("grid_size", 120, 4, 2000)
         set(v) { sp.edit().putInt("grid_size", v).apply() }
     var gridOpacity: Float
-        get() = sp.getFloat("grid_opacity", 0.55f)
+        get() = fl("grid_opacity", 0.55f, 0f, 1f)
         set(v) { sp.edit().putFloat("grid_opacity", v).apply() }
     var gridAssist: Boolean
         get() = sp.getBoolean("grid_assist", false)
         set(v) = putB("grid_assist", v)
     var gridDivisions: Int
-        get() = sp.getInt("grid_div", 4)
+        get() = ii("grid_div", 4, 2, 64)
         set(v) { sp.edit().putInt("grid_div", v).apply() }
     var gridVp1: Float
-        get() = sp.getFloat("grid_vp1", 0.5f)
+        get() = fl("grid_vp1", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("grid_vp1", v).apply() }
     var gridVp2: Float
-        get() = sp.getFloat("grid_vp2", 0.9f)
+        get() = fl("grid_vp2", 0.9f, 0f, 1f)
         set(v) { sp.edit().putFloat("grid_vp2", v).apply() }
     var gridHorizon: Float
-        get() = sp.getFloat("grid_horizon", 0.42f)
+        get() = fl("grid_horizon", 0.42f, 0f, 1f)
         set(v) { sp.edit().putFloat("grid_horizon", v).apply() }
     var gridCustom: String
         get() = str("grid_custom", "[]")
@@ -117,7 +126,7 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("sound_enabled", true)
         set(v) = putB("sound_enabled", v)
     var soundVolume: Float
-        get() = sp.getFloat("sound_volume", 0.5f)
+        get() = fl("sound_volume", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("sound_volume", v).apply() }
     var customSound: String
         get() = str("custom_sound", "")
@@ -153,10 +162,10 @@ class Prefs(ctx: Context) {
         get() = str("liq_mode", "PUSH")
         set(v) = put("liq_mode", v)
     var liquifySize: Float
-        get() = sp.getFloat("liq_size", 120f)
+        get() = fl("liq_size", 120f, 4f, 400f)
         set(v) { sp.edit().putFloat("liq_size", v).apply() }
     var liquifyStrength: Float
-        get() = sp.getFloat("liq_strength", 0.5f)
+        get() = fl("liq_strength", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("liq_strength", v).apply() }
     var fillSampleAll: Boolean
         get() = sp.getBoolean("fill_all", true)
@@ -198,8 +207,11 @@ open class BaseActivity : Activity() {
     lateinit var prefs: Prefs
 
     override fun attachBaseContext(newBase: Context) {
-        val lang = Prefs(newBase).language
-        val locale = Locale.forLanguageTag(lang)
+        // Runs before every activity starts: a corrupt/wrong-type "lang" value must never
+        // crash the app on launch. Only the two shipped languages are accepted.
+        val lang = try { Prefs(newBase).language } catch (_: Throwable) { "en" }
+        val safeLang = if (lang == "bn") "bn" else "en"
+        val locale = Locale.forLanguageTag(safeLang)
         Locale.setDefault(locale)
         val cfg = Configuration(newBase.resources.configuration)
         cfg.setLocale(locale)

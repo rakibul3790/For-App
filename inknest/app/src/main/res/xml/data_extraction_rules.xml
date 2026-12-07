@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data extraction rules (Android 12+). Same exclusions as backup_rules.xml: project tile
+     PNGs and timelapse frames are large and device-local. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="projects/"/>
+        <exclude domain="file" path="timelapse/"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="projects/"/>
+        <exclude domain="file" path="timelapse/"/>
+    </device-transfer>
+</data-extraction-rules>

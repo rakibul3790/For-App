@@ -12,6 +12,7 @@
     <string name="adj_saturation">Saturation</string>
     <string name="adj_warmth">Warmth</string>
     <string name="adjust_applied">Adjustment applied</string>
+    <string name="adjust_failed">Could not apply the adjustment</string>
     <string name="adjust_hint">Adjusting layer \"%s\". Changes preview live; tap Apply to keep them.</string>
     <string name="adjustments">Adjustments</string>
     <string name="all_projects">All</string>
@@ -215,6 +216,7 @@
     <string name="liquify_mode">Mode</string>
     <string name="liquify_tip">Size and strength are also on the side bar. Undo works as usual.</string>
     <string name="merge_down">Merge down</string>
+    <string name="merge_hidden">That layer is hidden — unhide it to merge it down</string>
     <string name="merge_group">Merge into one layer</string>
     <string name="min_opacity">Min opacity at light pressure</string>
     <string name="min_size">Min size at light pressure</string>
@@ -248,6 +250,8 @@
     <string name="palette_graphite">Graphite tones</string>
     <string name="palette_import_failed">No colours found in that file</string>
     <string name="palette_imported">Imported %d colours</string>
+    <string name="palette_name_taken">A colour set with that name already exists</string>
+    <string name="hex_invalid">Enter a valid HEX code (0–9, A–F)</string>
     <string name="palette_mine">My palette</string>
     <string name="palette_mine_empty">Add colours you use often. Long-press a swatch to remove it.</string>
     <string name="palette_skin">Skin tones</string>
