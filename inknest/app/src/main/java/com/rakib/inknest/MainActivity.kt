@@ -101,6 +101,11 @@ class MainActivity : BaseActivity() {
     }
 
     private fun open(id: String) {
+        // A project always opens portrait first: a previous landscape session must not
+        // leak into the next project. The top block is unhidden too, so a fresh project
+        // never starts with its tools hidden.
+        prefs.verticalMode = true
+        prefs.topBarHidden = false
         startActivity(Intent(this, DrawActivity::class.java).putExtra("id", id))
     }
 

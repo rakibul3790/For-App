@@ -108,7 +108,7 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("top_bar_hidden", false)
         set(v) = putB("top_bar_hidden", v)
     var verticalMode: Boolean
-        get() = sp.getBoolean("vertical_mode", false)
+        get() = sp.getBoolean("vertical_mode", true)
         set(v) = putB("vertical_mode", v)
     var shapeUniform: Boolean
         get() = sp.getBoolean("shape_uniform", true)

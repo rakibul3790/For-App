@@ -205,7 +205,13 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (!fitted && doc != null) { fitToScreen(); fitted = true }
+        if (doc == null) return
+        // A rotation flips the window's shape (portrait <-> landscape): the paper was
+        // fitted to the old shape, so fit it again — this was the main cause of the
+        // canvas sitting unaligned/clipped after rotating. Ordinary size changes that
+        // do not flip the orientation keep the user's zoom and pan.
+        if (oldw > 0 && oldh > 0 && (w > h) != (oldw > oldh)) fitted = false
+        if (!fitted) { fitToScreen(); fitted = true }
     }
 
     // ------------------------------------------------------------ view matrix

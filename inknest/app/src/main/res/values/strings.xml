@@ -444,7 +444,7 @@
     <string name="vanishing_2">Vanishing point 2</string>
     <string name="version_line">Version %1$s · sketch and colour studio</string>
     <string name="vertical_mode">Vertical mode</string>
-    <string name="vertical_mode_hint">The whole screen turns upright, canvas included. All bar buttons move together to the top (hide them with the arrow); colour, size and opacity stay on the side. Same as the rotate button in the top bar.</string>
+    <string name="vertical_mode_hint">The whole screen turns upright, canvas included. In portrait the pen tools stay in the bottom bar and colour, size and opacity stay on the side. Rotate to landscape and the tools move together to the top (hide them with the arrow). Same as the rotate button in the top bar.</string>
     <string name="vertical_off">Horizontal screen</string>
     <string name="vertical_off_btn">Turn screen horizontal</string>
     <string name="vertical_on">Vertical screen</string>

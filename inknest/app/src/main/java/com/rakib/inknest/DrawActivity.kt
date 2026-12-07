@@ -76,6 +76,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var opacitySlider: VSlider
     private lateinit var sizeText: TextView
     private lateinit var opacityLabel: TextView
+    // True while the full side column (with size/opacity sliders) is showing; false with
+    // the compact landscape strip, which has no sliders. Guards syncSliders()/updateSizeText().
+    private var sideSlidersActive = false
     private lateinit var zoomText: TextView
     private lateinit var nameText: TextView
     private lateinit var undoBtn: IconButton
@@ -104,6 +107,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Portrait first: a project always opens upright. Set the orientation BEFORE the
+        // async project load (buildChrome used to set it only after loading, so the first
+        // layout pass ran in the phone's physical orientation and then jumped).
+        requestedOrientation = if (prefs.verticalMode) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val id = intent.getStringExtra("id")
         if (id == null) { finish(); return }
         dir = ProjectStore.dir(this, id)
@@ -233,7 +241,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
 
         if (vertical) {
-            // Top bar + tool bar become one block on top (can be hidden); the bottom bar goes away
+            // PORTRAIT (first open): plain top bar + bottom tool pill + full side column.
+            // The pen tools stay at the bottom here.
+            topTab = null
+            topBar = buildTopBar(compact = false)
+            ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
+            bottomBar = buildBottomBar(embedded = false)
+            ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
+        } else {
+            // LANDSCAPE (rotate button): top bar + tool bar become one block on top
+            // (can be hidden); the bottom bar goes away and the tools live up top.
             val box = vbox()
             box.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
             box.elevation = dp(6).toFloat()
@@ -250,16 +267,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             topTab!!.tooltipText = getString(R.string.show_top_bar)
             ui.addView(topTab, flp(dp(64), dp(26), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(4) })
             bottomBar = View(this).apply { visibility = View.GONE }
-        } else {
-            topTab = null
-            topBar = buildTopBar(compact = false)
-            ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
-            bottomBar = buildBottomBar(embedded = false)
-            ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
         }
 
-        // Colour, size and opacity stay on the side in both modes
-        sideBar = buildSideBar()
+        // Portrait: full side column (colour, size, opacity). Landscape: compact vertical
+        // strip (S Pen + colour dot) that fits the short window; size/opacity live in the
+        // brush panel there (double-tap a tool).
+        sideBar = if (vertical) buildSideBar() else buildMiniSideBar()
         ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
         sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
         sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
@@ -271,7 +284,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         panelHost = FrameLayout(this)
         panelHost.visibility = View.GONE
         val pg = Gravity.BOTTOM or (if (prefs.leftHanded) Gravity.START else Gravity.END)
-        ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(if (vertical) 12 else 80); rightMargin = dp(10); leftMargin = dp(10) })
+        ui.addView(panelHost, flp(panelWidth(), WRAP, pg).apply { bottomMargin = dp(if (vertical) 80 else 12); rightMargin = dp(10); leftMargin = dp(10) })
 
         val below = belowTop()
         flashText = label("", 13f, 0xFFFFFFFF.toInt(), true).apply {
@@ -318,7 +331,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     /** Space taken by the bar(s) at the top, so notices sit just under them. */
     private fun belowTop(): Int = when {
-        !prefs.verticalMode -> dp(76)
+        prefs.verticalMode -> dp(76)
         prefs.topBarHidden -> dp(36)
         else -> dp(128)
     }
@@ -495,6 +508,43 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(30)).apply { topMargin = dp(4) })
 
         wireSliders()
+        sideSlidersActive = true
+        return v
+    }
+
+    /** Landscape side strip: a compact vertical strip (S Pen + colour dot) that fits the
+     *  short (~360dp) window, so the colour dot and the hide chevron are never clipped
+     *  off the bottom. Size/opacity sliders are not here — they live in the brush panel
+     *  (double-tap a tool), which is how the user adjusts them in landscape. */
+    private fun buildMiniSideBar(): View {
+        val v = vbox()
+        v.gravity = Gravity.CENTER_HORIZONTAL
+        v.background = rounded(C.PANEL, dp(29).toFloat(), C.STROKE, 1)
+        v.elevation = dp(6).toFloat()
+        v.setPadding(dp(4), dp(8), dp(4), dp(6))
+
+        // S Pen Only (only on phones with a pen)
+        spenBtn = IconButton(this, Icon.PEN, getString(R.string.spen_short), 20).onClick {
+            prefs.spenOnly = !prefs.spenOnly
+            applyCanvasSettings()
+            flash(getString(if (prefs.spenOnly) R.string.spen_only_on else R.string.spen_only_off))
+        }
+        spenBtn.tooltipText = getString(R.string.spen_only)
+        spenBtn.isOn = prefs.spenOnly
+        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.GONE
+        v.addView(spenBtn, llp(dp(48), WRAP))
+        spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
+        v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(4); bottomMargin = dp(6) })
+
+        colorDot = ColorDot(this)
+        colorDot.color = color
+        colorDot.contentDescription = getString(R.string.color_studio)
+        colorDot.setOnClickListener { togglePanel("color") }
+        v.addView(colorDot, llp(dp(40), dp(40)).apply { topMargin = dp(2) })
+        v.addView(IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_RIGHT else Icon.CHEVRON_LEFT, null, 18).onClick { setSidebarHidden(true) }
+            .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(30)).apply { topMargin = dp(4) })
+
+        sideSlidersActive = false
         return v
     }
 
@@ -671,7 +721,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun setUiHidden(h: Boolean) {
         uiHidden = h
         val vis = if (h) View.GONE else View.VISIBLE
-        if (prefs.verticalMode) { topBar.visibility = if (h || prefs.topBarHidden) View.GONE else View.VISIBLE; updateTopBar() }
+        if (!prefs.verticalMode) { topBar.visibility = if (h || prefs.topBarHidden) View.GONE else View.VISIBLE; updateTopBar() }
         else { topBar.visibility = vis; bottomBar.visibility = vis }
         if (h) closePanel()
         reference?.card?.visibility = vis
@@ -710,11 +760,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun sizeToSlider(s: Float, maxSize: Float): Float = (ln(max(1f, s).toDouble()) / ln(maxSize.toDouble())).toFloat()
 
     private fun updateSizeText() {
+        // No size label in landscape: the compact side strip has no sliders.
+        if (!sideSlidersActive || !::sizeText.isInitialized) return
         val s = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
         sizeText.text = if (s < 10f) String.format(Locale.US, "%.1f", s) else s.roundToInt().toString()
     }
 
     private fun syncSliders() {
+        // No sliders in landscape: the compact side strip has none; size/opacity live in
+        // the brush panel there. Skipping also avoids touching the previous (detached)
+        // slider views after a rotation rebuild.
+        if (!sideSlidersActive || !::sizeSlider.isInitialized || !::opacitySlider.isInitialized) return
         if (canvas.tool == CanvasView.Tool.LIQUIFY) {
             sizeSlider.value = sizeToSlider(canvas.liquifySize, 400f)
             opacitySlider.value = canvas.liquifyStrength
