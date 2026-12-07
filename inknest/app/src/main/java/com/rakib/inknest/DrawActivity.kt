@@ -55,11 +55,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private lateinit var ui: FrameLayout
     private lateinit var topBar: View
     private lateinit var sideBar: View
-    /** Landscape only: the zone the mini strip is centred in. Anchored below the
-     *  top bar (top = 76dp) down to the window bottom, so the strip is positioned
-     *  at LAYOUT time from the zone's measured height — never from a
-     *  displayMetrics read at build time, which can still be the portrait
-     *  height when buildChrome() runs before the window has rotated. */
+    /** Landscape only: the zone the mini strip is anchored in. Anchored below
+     *  the top bar (top = 76dp) down to the window bottom, so the strip is
+     *  positioned at LAYOUT time from the zone's measured height — never from
+     *  a displayMetrics read at build time, which can still be the portrait
+     *  height when buildChrome() runs before the window has rotated. The
+     *  two-column strip is TOP-anchored in it (its top starts just under
+     *  the undo button); fitStripToZone() keeps it inside the zone. */
     private lateinit var sideStripZone: FrameLayout
     private lateinit var bottomBar: View
     private lateinit var panelHost: FrameLayout
@@ -89,6 +91,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     // True while a side column/strip with size/opacity sliders is showing; guards
     // syncSliders()/updateSizeText().
     private var sideSlidersActive = false
+    /** Quick colour swatches (landscape strip): the dot View + its colour,
+     *  refreshed by refreshSwatches() whenever the current colour changes.
+     *  Empty in portrait — the portrait column has no swatches. */
+    private var swatchViews: MutableList<Pair<View, Int>> = mutableListOf()
+    /** Size preset chips S / M / L (landscape strip): the chip TextView + its
+     *  px size, refreshed by refreshPresets(). Empty in portrait. */
+    private var presetChips: MutableList<Pair<TextView, Float>> = mutableListOf()
+    /** Throttle (ms) for the top-bar re-layout request in reconcileTopBar(). */
+    private var lastTopBarTopFixAt = 0L
     /** Live zoom % / current layer shown in the View panel (the top bar has no text). */
     private var viewZoomValue: TextView? = null
     private var viewLayerValue: TextView? = null
@@ -172,6 +183,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // back, or the app returned from another screen, they stayed visible forever.
         hideSystemBars()
         applyCanvasSettings()
+        // P1: re-check the portrait top bar's position on every return — if
+        // anything ever displaced it (rotation, another activity), put it
+        // back at the top before the user sees it.
+        reconcileTopBar()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -291,23 +306,29 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             // off the bottom of the ~411dp landscape window. The zone's
             // measured height is always the real landscape height.
             sideStripZone = FrameLayout(this)
-            // No clipping: the strip slides ±80dp in updateSidebar(), and the
-            // zone is only 58dp wide — clipping would cut the animation off
+            // No clipping: the strip slides ±140dp in updateSidebar(), and the
+            // zone is only 124dp wide — clipping would cut the animation off
             // at the zone edge instead of letting it slide off-screen.
             sideStripZone.clipChildren = false
-            ui.addView(sideStripZone, flp(dp(58), MATCH, Gravity.TOP or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(76); bottomMargin = dp(8) })
-            sideStripZone.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER))
+            ui.addView(sideStripZone, flp(dp(124), MATCH, Gravity.TOP or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(76); bottomMargin = dp(8) })
+            // P2: the two-column strip is ~124dp wide. It is TOP-anchored in
+            // the zone (not centred): its top starts just under the undo
+            // button, as the user asked — centring a ~200dp strip in a
+            // ~327dp zone would leave a ~63dp gap below the bar.
+            sideStripZone.addView(sideBar, flp(dp(124), WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             // Size the sliders from the zone's measured height once laid out;
             // if the strip is taller than the zone, shrink them so the colour
             // dot and chevron can never be pushed off the bottom.
             sideStripZone.post { fitStripToZone() }
         }
         sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
-        sideTab.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+        // P2: in landscape the minimized strip is a small ROUND button on the
+        // edge (see mockup B4); portrait keeps the tall tab.
+        sideTab.background = rounded(C.PANEL, dp(if (vertical) 14 else 20).toFloat(), C.STROKE, 1)
         sideTab.elevation = dp(5).toFloat()
         sideTab.setPadding(0, 0, 0, 0)
         sideTab.tooltipText = getString(R.string.show_side_bar)
-        ui.addView(sideTab, flp(dp(26), dp(64), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        ui.addView(sideTab, flp(dp(if (vertical) 26 else 40), dp(if (vertical) 64 else 40), Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(2); rightMargin = dp(2) })
 
         panelHost = FrameLayout(this)
         panelHost.visibility = View.GONE
@@ -356,32 +377,107 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         updateTopBar()
         onViewChanged()
 
-        // P1 self-heal (portrait): the top bar has been seen stuck mid-screen
-        // (~52% height, left part hidden behind the side column) with no
-        // static code path explaining it — buildChrome() creates it fresh
-        // with Gravity.TOP, and updateTopBar() resets its animation state.
-        // After layout, check where it actually landed; if it is not at the
-        // top, re-anchor it and log the values so the real trigger can be
-        // found later. Only portrait: the landscape bar has its own hide
-        // animation and topTab, and must not be fought here.
+        // P1 — PORTRAIT TOP-BAR GUARD (the e899354 self-heal, extended): the
+        // bar was seen stuck mid-screen in screenshot 19784 even after that
+        // one-shot post{} heal, because the heal only checked topBar.top —
+        // and the bar was in fact rendering FULL-HEIGHT, covering the whole
+        // canvas. Pixel evidence: every sample of that screenshot reads
+        // RGB ≈ (254,253,249), the bar's panel colour, while CanvasView
+        // always paints (231,228,219) behind the paper and fitToScreen()
+        // caps the paper at 80% of the height, so beige bands MUST show —
+        // and the bar's hbox content then sat at the vertical centre of its
+        // full-height body, ~52%. A full-height TOP bar has the correct top,
+        // so the old check passed and never fired. The exact writer that
+        // inflates the bar's height could NOT be proven from static code
+        // (no layout-params / translation / alpha write on topBar anywhere
+        // in the repo sets a full height), so reconcileTopBar() now enforces
+        // the bar's correct state on EVERY layout pass (plus a post{} and an
+        // onResume() call) — gravity TOP, WRAP height, no translation or
+        // fade, correct top — and caps the height to 56dp if WRAP alone
+        // still leaves it too tall. It logs whenever it corrects, so the
+        // trigger can be read from logcat if it ever fires.
         if (vertical) {
-            topBar.post {
-                if (!prefs.verticalMode) return@post
-                if (!::topBar.isInitialized || topBar.parent == null) return@post
-                if (topBar.visibility != View.VISIBLE) return@post
-                val expectedTop = ui.paddingTop + dp(8)
-                val actualTop = topBar.top
-                if (actualTop > expectedTop + dp(8)) {
-                    Log.w("InkNest", "topBar misplaced: top=${actualTop}px expected=${expectedTop}px translationY=${topBar.translationY} height=${topBar.height}px — re-anchoring to top")
-                    topBar.animate().cancel()
-                    val lp = topBar.layoutParams as FrameLayout.LayoutParams
-                    lp.gravity = Gravity.TOP
-                    lp.topMargin = dp(8); lp.leftMargin = dp(10); lp.rightMargin = dp(10)
-                    topBar.layoutParams = lp
-                    topBar.translationY = 0f
-                    topBar.alpha = 1f
-                    topBar.requestLayout()
-                }
+            topBar.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (v === topBar && prefs.verticalMode) reconcileTopBar()
+            }
+            topBar.post { reconcileTopBar() }
+        }
+    }
+
+    /** P1 — portrait top-bar guard. Enforces the bar's correct state on
+     *  EVERY layout pass (called from the layout-change listener attached
+     *  in buildChrome(), from a post{}, and from onResume()), because the
+     *  bar has repeatedly been seen stuck mid-screen / full-height and the
+     *  exact writer that inflates it is still unproven (see the comment in
+     *  buildChrome()). Correct state: Gravity.TOP, WRAP height (capped to
+     *  an exact 56dp if WRAP still measures too tall), width MATCH, 8dp /
+     *  10dp margins, no translationY, fully opaque, top at ui.paddingTop +
+     *  8dp. Corrections are logged with the values that were wrong, so
+     *  logcat shows the trigger if it ever fires again. The bar's content
+     *  is fixed-height (~50dp: 42dp buttons + padding), so the 56dp cap
+     *  can never clip it. This function is a no-op in landscape. */
+    private fun reconcileTopBar() {
+        if (!prefs.verticalMode) return
+        if (!::topBar.isInitialized || topBar.parent == null) return
+        if (topBar.visibility != View.VISIBLE) return
+        if (topBar.height <= 0) return // not laid out yet — the listener runs again after layout
+        val lp = topBar.layoutParams as? FrameLayout.LayoutParams ?: return
+        var changed = false
+        var reason = ""
+        if ((lp.gravity and Gravity.VERTICAL_GRAVITY_MASK) != Gravity.TOP) {
+            lp.gravity = Gravity.TOP
+            changed = true
+            reason += "gravity "
+        }
+        if (lp.width != MATCH) {
+            lp.width = MATCH
+            changed = true
+            reason += "width "
+        }
+        if (lp.height != WRAP && lp.height != dp(56)) {
+            lp.height = WRAP
+            changed = true
+            reason += "height-param "
+        } else if (topBar.height > dp(80) && lp.height == WRAP) {
+            // WRAP params but the bar still measures too tall — a child is
+            // measuring full-height. Cap it to an exact bar height so it
+            // can never cover the canvas again.
+            lp.height = dp(56)
+            changed = true
+            reason += "height-cap "
+        }
+        if (lp.topMargin != dp(8) || lp.leftMargin != dp(10) || lp.rightMargin != dp(10)) {
+            lp.topMargin = dp(8)
+            lp.leftMargin = dp(10)
+            lp.rightMargin = dp(10)
+            changed = true
+            reason += "margins "
+        }
+        if (topBar.translationY != 0f) {
+            topBar.translationY = 0f
+            changed = true
+            reason += "translationY "
+        }
+        if (topBar.alpha != 1f) {
+            topBar.alpha = 1f
+            changed = true
+            reason += "alpha "
+        }
+        if (changed) {
+            topBar.animate().cancel()
+            topBar.layoutParams = lp
+            topBar.requestLayout()
+            Log.w("InkNest", "topBar reconciled (" + reason + "): top=" + topBar.top + "px height=" + topBar.height + "px translationY=" + topBar.translationY + " gravity=" + lp.gravity + " lpHeight=" + lp.height + " uiPadTop=" + ui.paddingTop + " uiH=" + ui.height)
+            return
+        }
+        // Params are all correct but the layout still put the bar elsewhere:
+        // ask for one more layout pass (throttled so it cannot loop).
+        if (topBar.top != ui.paddingTop + dp(8)) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastTopBarTopFixAt > 1000) {
+                lastTopBarTopFixAt = now
+                topBar.requestLayout()
+                Log.w("InkNest", "topBar top wrong with correct params: top=" + topBar.top + "px expected=" + (ui.paddingTop + dp(8)) + "px height=" + topBar.height + "px — requesting layout")
             }
         }
     }
@@ -516,7 +612,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
         // Separate button that turns the whole screen upright / back, like a video player's full-screen button
         val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
-        rot.isOn = prefs.verticalMode
+        // P3: stateless — no persistent selected/orange state tied to
+        // verticalMode, so it looks neutral on page open; a tap just rotates
+        // the page. The earlier `rot.isOn = prefs.verticalMode` made it look
+        // clicked on every portrait open, because portrait mode is on.
         bar.addView(rot, llp(bw, dp(42)))
         layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
         bar.addView(layersBtn, llp(bw, dp(42)))
@@ -574,7 +673,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
         val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
-        rot.isOn = prefs.verticalMode
+        // P3: stateless, same as the portrait bar — neutral on page open.
         bar.addView(rot, llp(bw, dp(42)))
         bar.addView(buildToolsScroll(), llp(0, dp(44), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
@@ -626,6 +725,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     private fun buildSideBar(): View {
+        // Portrait has no swatches or size presets (those live on the
+        // landscape strip): drop any from a previous landscape build so
+        // refreshSwatches()/refreshPresets() cannot touch stale views.
+        swatchViews = mutableListOf()
+        presetChips = mutableListOf()
         val dm = resources.displayMetrics
         val hDp = dm.heightPixels / dm.density
         val sizeH = (hDp * 0.19f).coerceIn(80f, 170f)
@@ -665,24 +769,40 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return v
     }
 
-    /** Landscape side strip: S Pen, Size, eyedropper, Opacity and colour dot in one
-     *  compact vertical strip that fits the short (~360dp) window. It lives in
-     *  sideStripZone (see buildChrome), centred below the top bar at layout
-     *  time — its top starts just under the undo button at the left edge, the
-     *  colour dot sits at the bottom, and everything on it stays visible.
-     *  The sliders are built at their 60dp maximum here; fitStripToZone()
-     *  shrinks them from the zone's MEASURED height if the strip would
-     *  otherwise be taller than the zone. Nothing here reads displayMetrics:
-     *  buildChrome() can run before the window has rotated, when the metrics
-     *  still describe the portrait window. */
+    /** Landscape side strip — TWO-LINE (two-column) system (see mockup B4).
+     *  One vertical line made the sliders short and cramped and the strip too
+     *  tall (~305dp); two columns side by side make it ~200dp tall and roomy:
+     *  left column S Pen + Size (chip + slider), right column eyedropper +
+     *  Opacity (chip + slider); below them a row with the colour dot + 3 quick
+     *  colour swatches, and a row of size presets S / M / L. Still a rounded
+     *  pill, sitting on the left just below the undo button (inside
+     *  sideStripZone, TOP-anchored at layout time). The minimize button is a
+     *  › circle on the strip's RIGHT edge at mid-height — not at the bottom;
+     *  tapping it collapses the strip to the small round button on the edge
+     *  (sideTab), tapping that restores it. Sliders are built at 48dp
+     *  (mockup); fitStripToZone() shrinks them from the zone's MEASURED
+     *  height if the strip would otherwise be taller than its zone. Nothing
+     *  here reads displayMetrics: buildChrome() can run before the window
+     *  has rotated, when the metrics still describe the portrait window. */
     private fun buildMiniSideBar(): View {
-        val v = vbox()
-        v.gravity = Gravity.CENTER_HORIZONTAL
-        v.background = rounded(C.PANEL, dp(29).toFloat(), C.STROKE, 1)
-        v.elevation = dp(6).toFloat()
-        v.setPadding(dp(4), dp(4), dp(4), dp(2))
+        swatchViews = mutableListOf()
+        presetChips = mutableListOf()
+        // Container: pill + minimize button on the strip's inner edge. The
+        // pill is 112dp; the 28dp button straddles its edge (16dp overlap,
+        // 12dp sticking out), so the container is 124dp wide.
+        val container = FrameLayout(this)
+        val pill = vbox()
+        pill.gravity = Gravity.CENTER_HORIZONTAL
+        pill.background = rounded(C.PANEL, dp(29).toFloat(), C.STROKE, 1)
+        pill.elevation = dp(6).toFloat()
+        pill.setPadding(dp(4), dp(6), dp(4), dp(6))
 
-        // S Pen Only, icon-only here to save height (only on phones with a pen)
+        // Two columns, top-aligned so the chips and sliders line up. The S Pen
+        // button stays INVISIBLE (not GONE) when no pen is supported, so the
+        // left column keeps its height and the two columns stay aligned; it
+        // flips to VISIBLE when a pen is detected (onStylusSeen).
+        val cols = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val leftCol = vbox().apply { gravity = Gravity.CENTER_HORIZONTAL }
         spenBtn = IconButton(this, Icon.PEN, null, 20).onClick {
             prefs.spenOnly = !prefs.spenOnly
             applyCanvasSettings()
@@ -690,35 +810,72 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         spenBtn.tooltipText = getString(R.string.spen_only)
         spenBtn.isOn = prefs.spenOnly
-        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.GONE
-        v.addView(spenBtn, llp(dp(36), dp(36)))
-        spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
-        v.addView(spenDivider, llp(dp(28), 1).apply { topMargin = dp(2); bottomMargin = dp(3) })
+        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.INVISIBLE
+        leftCol.addView(spenBtn, llp(dp(36), dp(36)))
+        leftCol.addView(sliderGroup(VSlider.Kind.SIZE, 48f, compact = true))
+        val rightCol = vbox().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        rightCol.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(36), dp(36)))
+        rightCol.addView(sliderGroup(VSlider.Kind.OPACITY, 48f, compact = true))
+        cols.addView(leftCol, llp(0, WRAP, 1f))
+        cols.addView(rightCol, llp(0, WRAP, 1f))
+        pill.addView(cols, llp(MATCH, WRAP))
 
-        // Maximum slider height; fitStripToZone() shrinks both sliders equally
-        // (never below 34dp, so they stay draggable) if the strip is taller
-        // than its zone. At 60dp the strip is ~305dp tall and fits the
-        // ~327dp zone of an S24 Ultra landscape window with room to spare.
-        val sh = 60f
-        v.addView(sliderGroup(VSlider.Kind.SIZE, sh, compact = true))
-        v.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(36), dp(36)).apply { topMargin = dp(2) })
-        v.addView(sliderGroup(VSlider.Kind.OPACITY, sh, compact = true), llp(WRAP, WRAP).apply { topMargin = dp(2) })
+        spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
+        pill.addView(spenDivider, llp(dp(28), 1).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(4); bottomMargin = dp(5) })
+
+        // Colour row: current colour dot + 3 quick swatches (black / red / blue).
+        val colorRow = hbox().apply { gravity = Gravity.CENTER }
         colorDot = ColorDot(this)
         colorDot.color = color
         colorDot.contentDescription = getString(R.string.color_studio)
         colorDot.setOnClickListener { togglePanel("color") }
-        v.addView(colorDot, llp(dp(34), dp(34)).apply { topMargin = dp(3) })
-        v.addView(IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_RIGHT else Icon.CHEVRON_LEFT, null, 18).onClick { setSidebarHidden(true) }
-            .apply { tooltipText = getString(R.string.hide_side_bar) }, llp(dp(36), dp(24)).apply { topMargin = dp(2) })
+        colorRow.addView(colorDot, llp(dp(28), dp(28)))
+        for (sw in intArrayOf(0xFF000000.toInt(), 0xFFD32F2F.toInt(), 0xFF3B6FD8.toInt())) {
+            val dot = View(this).apply {
+                contentDescription = getString(R.string.color_studio)
+                setOnClickListener { setColor(sw) }
+            }
+            swatchViews.add(dot to sw)
+            colorRow.addView(dot, llp(dp(20), dp(20)).apply { leftMargin = dp(5) })
+        }
+        pill.addView(colorRow, llp(MATCH, WRAP).apply { topMargin = dp(2) })
+
+        // Size presets S / M / L (5 / 24 / 60 px).
+        val presetRow = hbox().apply { gravity = Gravity.CENTER }
+        for ((labelTxt, px) in listOf("S" to 5f, "M" to 24f, "L" to 60f)) {
+            val chipView = label(labelTxt, 11f, C.TEXT, true).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener { applySizePreset(px) }
+            }
+            presetChips.add(chipView to px)
+            presetRow.addView(chipView, llp(dp(28), dp(24)).apply { if (presetChips.size > 1) leftMargin = dp(4) })
+        }
+        pill.addView(presetRow, llp(MATCH, WRAP).apply { topMargin = dp(6) })
+
+        // Pill toward the screen edge, minimize button on the strip's inner
+        // edge (right edge for the left-side strip, mirrored left-handed).
+        val pillGravity = (if (prefs.leftHanded) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
+        val minGravity = (if (prefs.leftHanded) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+        container.addView(pill, flp(dp(112), WRAP, pillGravity))
+        // Minimize on the strip's inner edge, mid-height (not at the bottom):
+        // › collapses the strip; the small round button on the edge restores it.
+        val minBtn = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(true) }
+        minBtn.background = rounded(C.PANEL, dp(14).toFloat(), C.STROKE, 1)
+        minBtn.elevation = dp(5).toFloat()
+        minBtn.setPadding(0, 0, 0, 0)
+        minBtn.tooltipText = getString(R.string.hide_side_bar)
+        container.addView(minBtn, flp(dp(28), dp(28), minGravity))
 
         wireSliders()
         sideSlidersActive = true
-        return v
+        refreshSwatches()
+        refreshPresets()
+        return container
     }
 
     /** Layout-time fit for the landscape strip: shrink both sliders equally
-     *  if the strip is taller than its zone, so the strip bottom (colour dot
-     *  + hide chevron) can never pass the window bottom. Sizes come from
+     *  if the strip is taller than its zone, so the strip bottom (colour row
+     *  + size presets) can never pass the window bottom. Sizes come from
      *  MEASURED heights, never from displayMetrics. Only shrinks, never
      *  grows; idempotent, so it is safe to call again whenever the sidebar
      *  is shown. No-op in portrait. */
@@ -873,7 +1030,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val panel = openPanel.isNotEmpty()
         val show = !uiHidden && !panel && !prefs.sidebarHidden
         val tab = !uiHidden && !panel && prefs.sidebarHidden
-        val offX = (if (prefs.leftHanded) 1 else -1) * dp(80).toFloat()
+        // The landscape strip is wider (two columns, ~124dp) than the portrait
+        // column (58dp): slide it fully off-screen or it peeks out at the edge.
+        val offW = dp(if (prefs.verticalMode) 80 else 140)
+        val offX = (if (prefs.leftHanded) 1 else -1) * offW.toFloat()
         val offY = 0f
         if (show && sideBar.visibility != View.VISIBLE) {
             sideBar.visibility = View.VISIBLE
@@ -946,6 +1106,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val s = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
         val num = if (s < 10f) String.format(Locale.US, "%.1f", s) else s.roundToInt().toString()
         sizeText.text = "$num px"
+        refreshPresets()
     }
 
     private fun syncSliders() {
@@ -966,6 +1127,53 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         opacityCaption?.text = getString(if (smudge) R.string.strength else R.string.opacity)
         if (::opacityText.isInitialized) opacityText.text = "${(op * 100).roundToInt()}%"
         updateSizeText()
+    }
+
+    /** P4 — quick colour swatches (landscape strip): ring the swatch that
+     *  matches the current colour, so the user can see which one is active.
+     *  No-op in portrait (swatchViews is empty there). */
+    private fun refreshSwatches() {
+        for ((dot, c) in swatchViews) {
+            val sel = c == color
+            dot.background = if (sel) rounded(c, dp(10).toFloat(), C.ACCENT, dp(2))
+            else rounded(c, dp(10).toFloat(), 0x22000000, 1)
+        }
+    }
+
+    /** P4 — size preset chips S / M / L (landscape strip): highlight the
+     *  preset closest to the current size. A brush's maxSize can clamp a
+     *  preset, so the closest match wins rather than an exact one. No-op in
+     *  portrait (presetChips is empty there). Called from updateSizeText(),
+     *  so it follows every size change — slider drag, preset tap, brush
+     *  switch. */
+    private fun refreshPresets() {
+        if (presetChips.isEmpty() || !::canvas.isInitialized) return
+        val cur = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
+        val closest = presetChips.minByOrNull { kotlin.math.abs(it.second - cur) }?.second
+        for ((chipView, px) in presetChips) {
+            val sel = px == closest
+            chipView.background = if (sel) rounded(C.ACCENT_DIM, dp(9).toFloat(), C.ACCENT, 1)
+            else rounded(C.SURFACE2, dp(9).toFloat())
+            chipView.setTextColor(if (sel) C.ACCENT else C.TEXT)
+        }
+    }
+
+    /** P4 — size preset S / M / L from the landscape strip: set the brush
+     *  (or liquify) size, then sync the slider + chip so everything agrees. */
+    private fun applySizePreset(px: Float) {
+        if (!::canvas.isInitialized) return
+        if (canvas.tool == CanvasView.Tool.LIQUIFY) {
+            canvas.liquifySize = px.coerceIn(4f, 400f)
+            prefs.liquifySize = canvas.liquifySize
+        } else {
+            val b = currentBrush()
+            b.size = px.coerceIn(1f, b.maxSize)
+            BrushLibrary.save(prefs, b)
+        }
+        canvas.previewSize = 0f
+        syncSliders()
+        canvas.invalidate()
+        brushPanel?.syncFromBrush()
     }
 
     fun onBrushChanged() {
@@ -995,6 +1203,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (::colorDot.isInitialized) colorDot.color = color
         if (::opacitySlider.isInitialized) opacitySlider.tint = color
         prefs.color = color
+        refreshSwatches()
     }
 
     fun armEyedropper() {
