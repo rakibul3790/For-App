@@ -57,7 +57,9 @@ class AiAssistant(private val a: DrawActivity) {
     init {
         // head
         bubble.elevation = a.dp(12).toFloat()
-        bubble.outlineProvider = android.view.ViewOutlineProvider.OVAL
+        bubble.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+        }
         bubble.addView(face, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         bubble.contentDescription = a.getString(R.string.ai_assistant)
         bubble.visibility = View.GONE
