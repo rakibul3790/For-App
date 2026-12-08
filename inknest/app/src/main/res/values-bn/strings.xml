@@ -292,7 +292,7 @@
     <string name="min_opacity">হালকা চাপে সর্বনিম্ন অপাসিটি</string>
     <string name="min_size">হালকা চাপে সর্বনিম্ন সাইজ</string>
     <string name="line_art">লাইন আর্ট</string>
-    <string name="line_art_locked_hint">কালারিং মোডে লাইন আর্ট লক থাকে</string>
+    <string name="line_art_locked_hint">লাইন আর্ট সবার উপরে থাকে। ফিল এর লাইন মেনে চলে; অন্য লেয়ারের মতোই লক বা আনলক করা যায়।</string>
     <string name="line_art_set">%1$s এখন লাইন আর্ট</string>
     <string name="line_art_no_pixels">লাইন আর্ট বানানোর মতো কোনো পিক্সেল লেয়ার নেই</string>
     <string name="more">আরও</string>
@@ -805,4 +805,6 @@
     <string name="ai_chats">চ্যাটগুলো</string>
     <string name="ai_delete_chat">এই চ্যাট মুছুন</string>
     <string name="ai_delete_chat_q">এই চ্যাট ও এর মেসেজগুলো মুছবেন?</string>
+    <string name="ai_model">AI মডেল</string>
+    <string name="ai_model_auto">স্বয়ংক্রিয় (নতুন Gemini Flash)</string>
 </resources>

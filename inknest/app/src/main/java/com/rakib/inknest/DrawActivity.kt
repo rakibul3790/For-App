@@ -142,6 +142,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     internal val references = ArrayList<ReferenceWindow>()
     internal var practice: PracticeSession? = null
     internal var aiBtn: IconButton? = null
+    internal var saveBtn: IconButton? = null
     internal val toolRows = ArrayList<SlidingRow>()
     internal var assistant: AiAssistant? = null
     /** A failed timelapse capture is toasted once per drawing session, not per frame. */
@@ -616,6 +617,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     internal fun extraTopButtons(): List<View> {
         val bw = dp(42)
         val list = ArrayList<View>()
+        saveBtn = topIcon(Icon.SAVE, R.string.save) { manualSave() }.also { it.alpha = if (unsaved) 1f else 0.55f }
+        list += saveBtn!!
         aiBtn = topIcon(Icon.AI, R.string.ai_assistant) { toggleAssistant() }.also { it.isOn = assistantShown() }
         list += aiBtn!!
         list += topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
@@ -634,6 +637,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun scroller(row: View): HorizontalScrollView = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
+        isHorizontalFadingEdgeEnabled = true
+        setFadingEdgeLength(dp(18))
         overScrollMode = View.OVER_SCROLL_NEVER
         addView(row)
     }
@@ -1981,15 +1986,27 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         onViewChanged()
     }
 
+    /** Something changed. No automatic saving any more (it got in the way while working):
+     *  the project is saved when you tap Save, when you leave the drawing screen, or when the
+     *  app goes to the background (so nothing is lost if Android closes it). */
+    internal var unsaved = false
     internal fun scheduleSave() {
         handler.removeCallbacks(saveTask)
-        handler.postDelayed(saveTask, 3000)
+        if (!unsaved) { unsaved = true; saveBtn?.alpha = 1f }
+    }
+
+    /** The Save button. */
+    internal fun manualSave() {
+        saveNow()
+        flash(getString(R.string.saved))
     }
 
     internal fun saveNow() {
         val d = doc ?: return
         handler.removeCallbacks(saveTask)
         if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
+        unsaved = false
+        saveBtn?.alpha = 0.55f
         setSaveStatus(SaveState.SAVING)
         try { ProjectStore.save(dir, d, name, folder, created) } catch (e: Throwable) {
             Log.e("InkNest", "save", e)
@@ -2252,7 +2269,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val topProps = PropsEdit(top, top.props())
             val oldUid = d.lineArtUid
             d.lineArtUid = top.uid
-            top.locked = true
             d.colouringMode = true
             val colour = ensureColourLayer(pushUndo = false) ?: run {
                 // Nothing was created and the mode is half-on: put it all back.
@@ -2859,7 +2875,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 val colour = d.createLayer(getString(R.string.colour_layer))
                 d.layers.add(d.layers.size - 1, colour)
                 d.lineArtUid = lineArt.uid
-                lineArt.locked = true
                 d.colouringMode = true
                 d.activeIndex = d.layers.indexOf(colour)
                 val undoItems = ArrayList<UndoEntry>()

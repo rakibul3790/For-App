@@ -116,11 +116,12 @@ class AiAssistant(private val a: DrawActivity) {
         row.addView(sendBtn, llp(a.dp(36), a.dp(36)).apply { leftMargin = a.dp(2) })
         chat.addView(row, llp(MATCH, WRAP))
 
-        val grip = View(a).apply { background = rounded(C.ACCENT, a.dp(4).toFloat()) }
+        // resize handle: a small, quiet bar under the input (drag it to resize the chat)
+        val grip = View(a).apply { background = rounded(C.TRACK, a.dp(3).toFloat()) }
         val gripHolder = FrameLayout(a)
-        gripHolder.addView(grip, FrameLayout.LayoutParams(a.dp(16), a.dp(16), Gravity.END))
-        chat.addView(gripHolder, llp(MATCH, a.dp(16)))
-        setupChatTouch(head, grip)
+        gripHolder.addView(grip, FrameLayout.LayoutParams(a.dp(36), a.dp(4), Gravity.CENTER))
+        chat.addView(gripHolder, llp(MATCH, a.dp(14)).apply { topMargin = a.dp(4) })
+        setupChatTouch(head, gripHolder)
 
         loadChats()
         showChat(currentId())

@@ -351,7 +351,12 @@ object Signature {
 // ===================================================================== Gemini (optional AI)
 
 object GeminiClient {
-    private const val MODEL = "gemini-2.5-flash"
+    /** Models tried in order. Google retires old models (gemini-2.5-flash stopped working for
+     *  new keys), so if one is gone the next is tried and the one that works is remembered. */
+    private val MODELS = listOf("gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest")
+    /** A model the user typed in Settings (tried first), or "". */
+    @Volatile var preferred = ""
+    @Volatile private var working: String? = null
 
     /** Sends a picture + prompt, returns the text answer (throws on failure). */
     fun ask(apiKey: String, bmp: Bitmap, prompt: String, json: Boolean): String {
@@ -372,7 +377,25 @@ object GeminiClient {
 
     /** POSTs a generateContent request and returns the joined text parts. */
     fun post(apiKey: String, body: JSONObject): String {
-        val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent").openConnection() as HttpURLConnection
+        val order = LinkedHashSet<String>()
+        if (preferred.isNotBlank()) order.add(preferred.trim())
+        working?.let { order.add(it) }
+        order.addAll(MODELS)
+        var last: java.io.IOException? = null
+        for (m in order) {
+            try {
+                val r = postTo(m, apiKey, body)
+                working = m
+                return r
+            } catch (e: ModelGone) { last = java.io.IOException(e.message) }
+        }
+        throw last ?: java.io.IOException("No Gemini model available")
+    }
+
+    private class ModelGone(msg: String) : Exception(msg)
+
+    private fun postTo(model: String, apiKey: String, body: JSONObject): String {
+        val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.connectTimeout = 20000; conn.readTimeout = 90000
         conn.doOutput = true
@@ -384,6 +407,8 @@ object GeminiClient {
         conn.disconnect()
         if (code !in 200..299) {
             val msg = try { JSONObject(txt).getJSONObject("error").getString("message") } catch (_: Exception) { "HTTP $code" }
+            // model retired / unknown: let the caller try the next one
+            if (code == 404 || msg.contains("no longer available", true) || msg.contains("not found", true) || msg.contains("is not supported", true)) throw ModelGone(msg)
             throw java.io.IOException(msg)
         }
         val root = JSONObject(txt)

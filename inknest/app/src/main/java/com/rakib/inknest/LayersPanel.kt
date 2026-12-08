@@ -126,7 +126,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             row.addView(eye, llp(a.dp(38), a.dp(38)))
             val lock = IconButton(a, if (l.locked) Icon.LOCK else Icon.UNLOCK).onClick {
                 // v8 step 3 — the Line Art layer stays locked while Colouring Mode is on.
-                if (doc.colouringMode && doc.isLineArt(l) && l.locked) { a.flash(a.getString(R.string.line_art_locked_hint)); return@onClick }
                 val e = PropsEdit(l, l.props()); l.locked = !l.locked; doc.undo.push(e); changed()
             }
             lock.isOn = l.locked
@@ -187,8 +186,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
                     v.removeCallbacks(start)
                     if (dragging) finishDrag()
                     else if (!moved) {
-                        if (doc.colouringMode && doc.isLineArt(doc.layers[layerIdx])) a.flash(a.getString(R.string.line_art_locked_hint))
-                        else if (active) rename(doc.layers[layerIdx]) else { doc.activeIndex = layerIdx; refresh() }
+                        if (active) rename(doc.layers[layerIdx]) else { doc.activeIndex = layerIdx; refresh() }
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -348,7 +346,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val newProps = PropsEdit(l, l.props())
         oldArt?.let { it.locked = false }
         doc.lineArtUid = l.uid
-        l.locked = true
         doc.ensureLineArtOnTop()
         var colour = doc.colourLayer()
         if (colour == null) {
@@ -410,7 +407,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
 
     private fun deleteLayer() {
         // v8 step 3 — the Line Art layer cannot be deleted while Colouring Mode is on.
-        if (doc.colouringMode && doc.isLineArt(doc.active)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
         if (doc.layers.size <= 1) { clear(); return }
         val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
         doc.layers.removeAt(doc.activeIndex)
@@ -423,7 +419,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     private fun clear() {
         val l = doc.active
         // v8 step 3 — the Line Art layer cannot be cleared while Colouring Mode is on.
-        if (doc.colouringMode && doc.isLineArt(l)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
         if (l.isAdjustment) {
             val old = l.adjustment?.copy() ?: return
             l.adjustment = AdjData()
@@ -458,7 +453,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         if (i <= 0) { a.toast(a.getString(R.string.nothing_below)); return }
         val top = doc.layers[i]
         // v8 step 3 — the Line Art layer cannot be merged away while Colouring Mode is on.
-        if (doc.colouringMode && doc.isLineArt(top)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
         if (!top.visible) { a.toast(a.getString(R.string.merge_hidden)); return }
         val base = doc.layers[i - 1]
         if (base.isAdjustment) { a.toast(a.getString(R.string.merge_onto_adjustment)); return }

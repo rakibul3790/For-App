@@ -288,6 +288,9 @@ class SettingsActivity : BaseActivity() {
         row(ai, Icon.INFO, getString(R.string.ai_key_title), if (prefs.geminiKey.isBlank()) getString(R.string.ai_key_none) else getString(R.string.ai_key_set), chevron()) {
             askGeminiKeyDialog(prefs) { build() }
         }
+        row(ai, Icon.AI, getString(R.string.ai_model), prefs.geminiModel.ifBlank { getString(R.string.ai_model_auto) }, chevron()) {
+            askText(getString(R.string.ai_model), prefs.geminiModel) { prefs.geminiModel = it.trim(); GeminiClient.preferred = prefs.geminiModel; build() }
+        }
 
         val bk = group(getString(R.string.backup_section))
         val si = storageInfo

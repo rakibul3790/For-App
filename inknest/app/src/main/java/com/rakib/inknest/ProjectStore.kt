@@ -334,7 +334,6 @@ object ProjectStore {
         val lineArt = doc.lineArtLayer()
         if (lineArt == null) doc.lineArtUid = null
         if (doc.colouringMode && lineArt != null) {
-            lineArt.locked = true
             doc.ensureLineArtOnTop()
             if (doc.active === lineArt) {
                 val colour = doc.colourLayer()

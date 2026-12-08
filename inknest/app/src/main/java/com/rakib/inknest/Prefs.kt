@@ -289,6 +289,9 @@ class Prefs(ctx: Context) {
     var aiBubbleY: Float
         get() = sp.getFloat("ai_bubble_y", 0.72f)
         set(v) { sp.edit().putFloat("ai_bubble_y", v).apply() }
+    var geminiModel: String
+        get() = sp.getString("gemini_model", "") ?: ""
+        set(v) { sp.edit().putString("gemini_model", v).apply() }
     var fillSampleAll: Boolean
         get() = sp.getBoolean("fill_all", true)
         set(v) = putB("fill_all", v)
@@ -383,6 +386,7 @@ open class BaseActivity : Activity() {
         prefs = Prefs(this)
         C.applyTheme(prefs.darkMode)
         AppInit.ensure(this, prefs)
+        GeminiClient.preferred = prefs.geminiModel
     }
 }
 

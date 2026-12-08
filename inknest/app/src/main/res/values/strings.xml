@@ -292,7 +292,7 @@
     <string name="min_opacity">Min opacity at light pressure</string>
     <string name="min_size">Min size at light pressure</string>
     <string name="line_art">Line Art</string>
-    <string name="line_art_locked_hint">Line Art is locked in Colouring Mode</string>
+    <string name="line_art_locked_hint">Line Art stays on top. Fill reads its lines; lock or unlock it like any layer.</string>
     <string name="line_art_set">%1$s is now the Line Art</string>
     <string name="line_art_no_pixels">No pixel layer to use as Line Art</string>
     <string name="more">More</string>
@@ -813,4 +813,6 @@
     <string name="ai_chats">Chats</string>
     <string name="ai_delete_chat">Delete this chat</string>
     <string name="ai_delete_chat_q">Delete this chat and its messages?</string>
+    <string name="ai_model">AI model</string>
+    <string name="ai_model_auto">Automatic (newest Gemini Flash)</string>
 </resources>

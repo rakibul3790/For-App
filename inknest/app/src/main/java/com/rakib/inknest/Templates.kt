@@ -30,7 +30,6 @@ object Templates {
                 paintTiles(doc, art) { c -> colouringScene(c, doc) }
                 doc.layers.add(art)
                 doc.lineArtUid = art.uid
-                art.locked = true
                 doc.colouringMode = true
                 doc.activeIndex = 0
             }

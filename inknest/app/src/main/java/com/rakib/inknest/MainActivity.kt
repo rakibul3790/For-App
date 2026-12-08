@@ -626,7 +626,6 @@ class MainActivity : BaseActivity() {
                             d.layers.add(colour)
                             d.layers.add(lineArt)
                             d.lineArtUid = lineArt.uid
-                            lineArt.locked = true
                             d.colouringMode = true
                             d.activeIndex = 0
                         } else {
