@@ -780,4 +780,23 @@
     <string name="widget_desc">নতুন স্কেচ শুরু বা শেষেরটা চালিয়ে যান</string>
     <string name="widget_new">নতুন স্কেচ</string>
     <string name="working">কাজ চলছে…</string>
+    <string name="ai_assistant">AI সহকারী</string>
+    <string name="ai_tutor">AI আঁকার শিক্ষক</string>
+    <string name="ai_open_tutor">AI শিক্ষক খুলুন</string>
+    <string name="ai_clear_chat">চ্যাট মুছুন</string>
+    <string name="ai_clear_guides">AI গাইড লাইন সরান</string>
+    <string name="ai_minimize">ছোট করুন</string>
+    <string name="ai_q_help">এই অংশটা কীভাবে আঁকব?</string>
+    <string name="ai_q_check">এটা কি ঠিক আছে?</string>
+    <string name="ai_q_next">এরপর কী আঁকব?</string>
+    <string name="ai_input_hint">লিখুন: \"আমি বাম চোখ আঁকব\"</string>
+    <string name="ai_voice">কথা বলুন</string>
+    <string name="ai_voice_prompt">AI শিক্ষককে বলুন কী দরকার</string>
+    <string name="ai_voice_missing">এই ফোনে ভয়েস টাইপিং নেই</string>
+    <string name="ai_welcome">হ্যালো! রেফারেন্স ছবি খুলে বলুন কোন অংশটা আঁকতে চান — আমি গাইড লাইন বসিয়ে বুঝিয়ে দেব। শেষ হলে জিজ্ঞেস করুন \"এটা কি ঠিক আছে?\" — আমি দেখে বলব। আমি নিজে আঁকব না, আপনাকে আঁকতে সাহায্য করব।</string>
+    <string name="ai_guides_placed">AI %dটি গাইড বসিয়েছে</string>
+    <string name="ai_guides_cleared">গাইড লাইন সরানো হয়েছে</string>
+    <string name="ai_always_on">AI সহকারী সবসময় দেখাও</string>
+    <string name="ai_always_on_hint">AI-এর মাথা সবসময় স্ক্রিনে থাকবে। চেপে ধরে টেনে সরান, দুই আঙুলে ছোট-বড় করুন, ট্যাপ করলে চ্যাট খুলবে।</string>
+    <string name="ai_bubble_size">AI মাথার সাইজ</string>
 </resources>

@@ -56,6 +56,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         const val REQ_PRACTICE = 22
         const val REQ_TRACE = 23
         const val REQ_PALETTE_IMG = 24
+        const val REQ_VOICE = 25
     }
 
     internal var doc: Document? = null
@@ -140,6 +141,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** v8 step 8 — one floating window per reference image (was a single window). */
     internal val references = ArrayList<ReferenceWindow>()
     internal var practice: PracticeSession? = null
+    internal var aiBtn: IconButton? = null
+    internal var assistant: AiAssistant? = null
     /** A failed timelapse capture is toasted once per drawing session, not per frame. */
     internal var tlErrorShown = false
     private var uiHidden = false
@@ -426,6 +429,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         updateMinimap()
 
         for (w in references) { ui.addView(w.card); w.reclamp() }
+        if (prefs.aiAlwaysOn && assistant == null) assistant = AiAssistant(this)
+        assistant?.let { it.attach(ui); it.setVisible(prefs.aiAlwaysOn || it.visibleWanted) }
         practice?.let { ps ->
             ps.window?.let { ui.addView(it.card); it.reclamp() }
             ps.timerView?.let { ui.addView(it, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(84) }) }
@@ -504,6 +509,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             }.start()
         }
         tab.visibility = if (!uiHidden && prefs.topBarHidden) View.VISIBLE else View.GONE
+    }
+
+    // ------------------------------------------------------------ AI assistant
+
+    internal fun assistantShown(): Boolean = assistant?.visible == true
+
+    /** Top-bar AI button: shows the assistant head and opens its chat; tapping again hides it
+     *  (when "always show" is on in ⋮, only the chat opens / closes). */
+    internal fun toggleAssistant() {
+        val asst = assistant ?: AiAssistant(this).also { assistant = it; it.attach(ui) }
+        if (prefs.aiAlwaysOn) {
+            asst.setVisible(true)
+            if (asst.chatOpen) asst.closeChat() else asst.openChat()
+        } else if (asst.visible) {
+            asst.visibleWanted = false; asst.setVisible(false)
+        } else {
+            asst.visibleWanted = true; asst.setVisible(true); asst.openChat()
+        }
+        aiBtn?.isOn = assistantShown()
     }
 
     /** Set while waiting for the window to actually turn after the rotate button. */
@@ -585,41 +609,58 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return b
     }
 
+    /** The extra (non-tool) buttons of the top bar's scrolling middle, in order. */
+    internal fun extraTopButtons(): List<View> {
+        val bw = dp(42)
+        val list = ArrayList<View>()
+        aiBtn = topIcon(Icon.AI, R.string.ai_assistant) { toggleAssistant() }.also { it.isOn = assistantShown() }
+        list += aiBtn!!
+        list += topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
+        list += topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }
+        list += topIcon(Icon.FILE, R.string.export) { togglePanel("export") }
+        list += topIcon(Icon.EXPORT, R.string.share) { shareImage() }
+        list += topIcon(Icon.TUNE, R.string.adjustments) { showPanel("adjust") }
+        list += topIcon(Icon.CONTRAST, R.string.filters) { showPanel("filter") }
+        list += topIcon(Icon.RESTORE, R.string.history) { showPanel("history") }
+        list += topIcon(Icon.PORTRAIT, R.string.practice) { startPracticePicker() }
+        list += topIcon(Icon.DARK, R.string.dark_mode) { toggleDarkMode() }.also { it.isOn = prefs.darkMode }
+        list += topIcon(Icon.SETTINGS, R.string.settings) { openSettings() }
+        for (v in list) v.layoutParams = llp(bw, dp(42))
+        return list
+    }
+
+    private fun scroller(row: LinearLayout): HorizontalScrollView = HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(row)
+    }
+
+    /** Portrait top bar: Undo/Redo fixed on the left, Layers and ⋮ fixed on the right,
+     *  everything else (AI, rotate, view, export, share, …) scrolls in the middle. */
     internal fun buildTopBar(compact: Boolean): View {
         val bar = hbox()
-        val bw = dp(38)
-        if (!compact) {
-            bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
-            bar.elevation = dp(6).toFloat()
-            bar.setPadding(dp(6), dp(4), dp(6), dp(4))
-        } else bar.setPadding(dp(2), dp(2), dp(2), dp(2))
+        val bw = dp(40)
+        bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
+        bar.elevation = dp(6).toFloat()
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4))
         undoBtn = topIcon(Icon.UNDO, R.string.undo) { doUndo() }
         redoBtn = topIcon(Icon.REDO, R.string.redo) { doRedo() }
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
-        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(8) })
-        bar.addView(topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }, llp(bw, dp(42)))
-
-        // Spacer with a fixed 1px height. A plain View with WRAP height measures as tall as
-        // its parent allows — that is what made this bar grow to full screen height.
-        bar.addView(View(this), llp(0, 1, 1f))
-
+        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        val row = hbox()
+        for (v in extraTopButtons()) row.addView(v)
+        bar.addView(scroller(row), llp(0, dp(44), 1f))
+        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(3); rightMargin = dp(3) })
         layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
         bar.addView(layersBtn, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.FILE, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
-        // Dark mode moved to the More panel (and Settings) so the bar fits 360dp phones.
-        bar.addView(topIcon(Icon.EXPORT, R.string.share) { shareImage() }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
+        updateGridButton()
         return bar
     }
 
-    /** The pen-tools row (9 tools + Reference) in a horizontal scroller. Shared by
-     *  the portrait bottom pill and the landscape single-row top bar, so both stay
-     *  in sync. The scroller flexes to the space it is given and only scrolls when
-     *  the window is too narrow for all 10 buttons. */
-    internal fun buildToolsScroll(): HorizontalScrollView {
-        val row = hbox()
+    /** The pen-tool buttons (9 tools + Reference) added to [row]. */
+    private fun addToolButtons(row: LinearLayout) {
         fun tool(t: CanvasView.Tool, icon: Icon, label: Int) {
             val b = IconButton(this, icon, null, 23)
             b.contentDescription = getString(label)
@@ -636,62 +677,52 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tool(CanvasView.Tool.SELECT, Icon.SELECT, R.string.tool_select)
         tool(CanvasView.Tool.SHAPE, Icon.SHAPE, R.string.tool_shapes)
         tool(CanvasView.Tool.LIQUIFY, Icon.LIQUIFY, R.string.tool_liquify)
-        // v8 step 4 — Text tool: tap to place text, tap text to edit it, drag to move it.
         tool(CanvasView.Tool.TEXT, Icon.TEXT, R.string.tool_text)
         tool(CanvasView.Tool.CLONE, Icon.DUPLICATE, R.string.tool_clone)
         refBtn = IconButton(this, Icon.IMAGE, null, 23).onClick { toggleReference() }
         refBtn.contentDescription = getString(R.string.reference); refBtn.tooltipText = getString(R.string.reference)
         row.addView(refBtn, llp(dp(44), dp(44)))
-
-        val sc = HorizontalScrollView(this)
-        sc.isHorizontalScrollBarEnabled = false
-        sc.overScrollMode = View.OVER_SCROLL_NEVER
-        sc.isFillViewport = false
-        sc.addView(row)
-        return sc
     }
 
-    /** Landscape top bar: ONE single row — Undo, Redo, rotate, pen tools, Grid,
-     *  Layers, View, Export, ⋮, hide. The tools take the free middle (weight 1),
-     *  so the empty gap the user circled in green is gone. */
+    /** Portrait bottom pill: the pen tools scroll. */
+    internal fun buildToolsScroll(): HorizontalScrollView {
+        val row = hbox()
+        addToolButtons(row)
+        return scroller(row)
+    }
+
+    /** Landscape top bar: Undo/Redo fixed left, Layers and ⋮ fixed right. The middle
+     *  scrolls: first the pen tools and Grid (most used), then the extra buttons. */
     internal fun buildLandscapeBar(): View {
         val bar = hbox()
         bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
         bar.elevation = dp(6).toFloat()
         bar.setPadding(dp(4), dp(4), dp(4), dp(4))
-        val bw = dp(38)
+        val bw = dp(40)
         undoBtn = topIcon(Icon.UNDO, R.string.undo) { doUndo() }
         redoBtn = topIcon(Icon.REDO, R.string.redo) { doRedo() }
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
-        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
-        // P3: stateless, same as the portrait bar — neutral on page open.
-        bar.addView(rot, llp(bw, dp(42)))
-        bar.addView(buildToolsScroll(), llp(0, dp(44), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
-        bar.addView(buildAngleControl(), llp(WRAP, WRAP).apply { leftMargin = dp(4) })
-        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        val row = hbox()
+        addToolButtons(row)
         gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
         gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
-        bar.addView(gridBtn, llp(dp(44), dp(44)))
+        row.addView(gridBtn, llp(dp(44), dp(44)))
+        row.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        for (v in extraTopButtons()) row.addView(v)
+        row.addView(buildAngleControl(), llp(WRAP, WRAP).apply { leftMargin = dp(4) })
+        row.addView(IconButton(this, Icon.ARROW_UP, null, 20).onClick { setTopHidden(true) }
+            .apply { tooltipText = getString(R.string.hide_top_bar) }, llp(dp(40), dp(44)))
+        bar.addView(scroller(row), llp(0, dp(44), 1f))
+        bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(3); rightMargin = dp(3) })
         layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
         bar.addView(layersBtn, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.FILE, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.EXPORT, R.string.share) { shareImage() }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
-        bar.addView(IconButton(this, Icon.ARROW_UP, null, 20).onClick { setTopHidden(true) }
-            .apply { tooltipText = getString(R.string.hide_top_bar) }, llp(dp(40), dp(44)))
         updateGridButton()
         return bar
     }
 
-    /** One redesigned slider control — small caps caption, live value chip, then the
-     *  vertical slider — the same group in the portrait side column and in the
-     *  landscape strip, so both look identical. `compact` (landscape) drops the
-     *  caption to save height; the chip value ("12 px" / "85%") says what it is.
-     *  Assigns the size/opacity slider + chip fields, so callers must wire the
-     *  sliders afterwards (see wireSliders()). */
     internal fun sliderGroup(kind: VSlider.Kind, sliderH: Float, compact: Boolean): LinearLayout {
         val g = vbox()
         g.gravity = Gravity.CENTER_HORIZONTAL
@@ -1853,6 +1884,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(label(getString(R.string.canvas_info, d.width, d.height, d.layers.size, d.maxLayers()), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
 
         // v8 step 3 — Colouring Book: mode switch + page import.
+        c.addView(sectionTitle(getString(R.string.ai_assistant)))
+        c.addView(switchRow(getString(R.string.ai_always_on), prefs.aiAlwaysOn) { on ->
+            prefs.aiAlwaysOn = on
+            val asst = assistant ?: if (on) AiAssistant(this).also { assistant = it; it.attach(ui) } else null
+            asst?.setVisible(on || asst.visibleWanted)
+            aiBtn?.isOn = assistantShown()
+        })
+        c.addView(sliderRow(getString(R.string.ai_bubble_size), 56, prefs.aiBubbleSize - 40, { "${it + 40} dp" }) {
+            prefs.aiBubbleSize = it + 40; assistant?.refreshSize()
+        })
+        c.addView(label(getString(R.string.ai_always_on_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.dark_mode), prefs.darkMode) { if (it != prefs.darkMode) toggleDarkMode() })
         c.addView(sectionTitle(getString(R.string.colouring_book)))
         c.addView(switchRow(getString(R.string.colouring_mode), d.colouringMode) { setColouringMode(it) })
@@ -2718,6 +2760,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == REQ_VOICE) {
+            val txt = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (txt != null) assistant?.onVoice(txt)
+            return
+        }
         if (requestCode == REQ_PRACTICE) {
             val list = ArrayList<Uri>()
             data.clipData?.let { cd -> for (i in 0 until cd.itemCount) list.add(cd.getItemAt(i).uri) }

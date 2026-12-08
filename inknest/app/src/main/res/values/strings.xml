@@ -788,4 +788,23 @@
     <string name="widget_desc">Start a new sketch or continue the last one</string>
     <string name="widget_new">New sketch</string>
     <string name="working">Working…</string>
+    <string name="ai_assistant">AI assistant</string>
+    <string name="ai_tutor">AI drawing tutor</string>
+    <string name="ai_open_tutor">Open the AI tutor</string>
+    <string name="ai_clear_chat">Clear chat</string>
+    <string name="ai_clear_guides">Remove AI guide lines</string>
+    <string name="ai_minimize">Minimize</string>
+    <string name="ai_q_help">How do I draw this part?</string>
+    <string name="ai_q_check">Is this right?</string>
+    <string name="ai_q_next">What should I draw next?</string>
+    <string name="ai_input_hint">Ask: \"I want to draw the left eye\"</string>
+    <string name="ai_voice">Speak</string>
+    <string name="ai_voice_prompt">Tell the AI tutor what you need</string>
+    <string name="ai_voice_missing">Voice typing is not available on this phone</string>
+    <string name="ai_welcome">Hi! Open your reference photo, then tell me which part you want to draw — I\'ll place guide lines and explain how. When you finish, ask me \"Is this right?\" and I\'ll check it. I never draw for you.</string>
+    <string name="ai_guides_placed">AI placed %d guide shapes</string>
+    <string name="ai_guides_cleared">Guide lines removed</string>
+    <string name="ai_always_on">Always show the AI assistant</string>
+    <string name="ai_always_on_hint">The AI head stays on the screen. Hold and drag it to move, pinch it to resize, tap it to chat.</string>
+    <string name="ai_bubble_size">AI head size</string>
 </resources>

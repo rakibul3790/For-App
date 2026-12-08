@@ -426,6 +426,7 @@ fun DrawActivity.aiPanel(): View {
         return card(R.string.ai_helper, c)
     }
     c.addView(label(getString(R.string.ai_hint), 12f, C.TEXT2))
+    c.addView(actionButton(getString(R.string.ai_open_tutor), primary = true) { closePanel(); if (!assistantShown()) toggleAssistant() else assistant?.openChat() }, llp(MATCH, WRAP).apply { topMargin = dp(8) })
     c.addView(buttonGrid(2, listOf(
         actionButton(getString(R.string.ai_colours), primary = true) { aiColourIdeas() },
         actionButton(getString(R.string.ai_feedback), primary = true) { aiFeedback() }

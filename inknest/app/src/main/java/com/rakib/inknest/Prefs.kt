@@ -277,6 +277,18 @@ class Prefs(ctx: Context) {
     var practiceSeconds: Int
         get() = sp.getInt("practice_seconds", 60)
         set(v) { sp.edit().putInt("practice_seconds", v).apply() }
+    var aiAlwaysOn: Boolean
+        get() = sp.getBoolean("ai_always_on", false)
+        set(v) { sp.edit().putBoolean("ai_always_on", v).apply() }
+    var aiBubbleSize: Int
+        get() = sp.getInt("ai_bubble_size", 56)
+        set(v) { sp.edit().putInt("ai_bubble_size", v).apply() }
+    var aiBubbleX: Float
+        get() = sp.getFloat("ai_bubble_x", 1f)
+        set(v) { sp.edit().putFloat("ai_bubble_x", v).apply() }
+    var aiBubbleY: Float
+        get() = sp.getFloat("ai_bubble_y", 0.72f)
+        set(v) { sp.edit().putFloat("ai_bubble_y", v).apply() }
     var fillSampleAll: Boolean
         get() = sp.getBoolean("fill_all", true)
         set(v) = putB("fill_all", v)

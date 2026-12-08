@@ -367,6 +367,11 @@ object GeminiClient {
                 .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64))))))
             if (json) put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
         }
+        return post(apiKey, body)
+    }
+
+    /** POSTs a generateContent request and returns the joined text parts. */
+    fun post(apiKey: String, body: JSONObject): String {
         val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent").openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
         conn.connectTimeout = 20000; conn.readTimeout = 90000
@@ -387,6 +392,27 @@ object GeminiClient {
         for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text"))
         return sb.toString().trim()
     }
+}
+
+/** Multi-turn chat with images on the last user turn; returns the model's text (JSON). */
+fun GeminiClient.chat(apiKey: String, system: String, turns: List<Pair<String, String>>, images: List<Bitmap>): String {
+    val contents = JSONArray()
+    for ((i, t) in turns.withIndex()) {
+        val parts = JSONArray().put(JSONObject().put("text", t.second))
+        if (i == turns.size - 1 && t.first == "user") {
+            for ((n, b) in images.withIndex()) {
+                val bo = ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 85, bo)
+                parts.put(JSONObject().put("text", "Image ${n + 1}:"))
+                parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP))))
+            }
+        }
+        contents.put(JSONObject().put("role", if (t.first == "user") "user" else "model").put("parts", parts))
+    }
+    val body = JSONObject()
+        .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+        .put("contents", contents)
+        .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+    return GeminiClient.post(apiKey, body)
 }
 
 // ===================================================================== all-projects backup file

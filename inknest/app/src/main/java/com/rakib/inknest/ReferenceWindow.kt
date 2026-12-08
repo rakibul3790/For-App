@@ -370,6 +370,9 @@ class ReferenceWindow(
         a.flash(a.getString(R.string.ref_face_sent))
     }
 
+    /** The picture as shown (flip / rotation applied), for the AI tutor. */
+    fun picture(): Bitmap? = bmp?.takeIf { !it.isRecycled }
+
     fun flip() {
         state.flipH = !state.flipH
         applyTransform()
