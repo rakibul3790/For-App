@@ -2307,7 +2307,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             // has to count that case too, or the mode is left half-on.
             val needsColour = d.colourLayer()?.isAdjustment ?: true
             if (needsColour && d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
-            val top = d.layers.last()
+            // RECHECK 4 — the top layer can be an adjustment layer (no
+            // pixels): it cannot be the Line Art, or fills would have no
+            // barrier and flood the whole canvas. Use the topmost layer that
+            // actually holds pixels; with none, refuse instead of turning
+            // the mode half-on. (d.layers.last() also threw when empty.)
+            val top = d.layers.lastOrNull { !it.isAdjustment }
+                ?: run { toast(getString(R.string.line_art_no_pixels)); return }
             val stack = LayerStack(ArrayList(d.layers), d.activeIndex)
             val colouring = ColouringEdit(d.colouringMode, d.lineArtUid)
             val topProps = PropsEdit(top, top.props())

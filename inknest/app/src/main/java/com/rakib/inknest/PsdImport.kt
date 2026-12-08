@@ -439,6 +439,15 @@ object PsdImport {
             pendingChannels.add(chanInfo)
         }
         // Channel image data, layer by layer, channel by channel.
+        // RECHECK 4 — the payloads of ALL layers are held until read()
+        // composes them one by one: a many-layer PSD used to grow without
+        // bound and OOM. Cap the stored total at a quarter of the heap and
+        // reject the file instead of crashing. (Interleaving the emit with
+        // the channel read would need the group tree first, which is only
+        // known after all records are read — a bigger refactor; the cap
+        // keeps the same behaviour for every file the app can hold.)
+        val maxStoredBytes = Runtime.getRuntime().maxMemory() / 4
+        var storedBytes = 0L
         val out = ArrayList<RawLayer>()
         for ((idx, meta) in metas.withIndex()) {
             val chanInfo = pendingChannels[idx]
@@ -459,7 +468,11 @@ object PsdImport {
                 // are consumed above and dropped. RECHECK 3 — the payload is
                 // stored as-is and decoded band by band while composing
                 // (composeIntoTiles), instead of decoded whole here.
-                if (id in -1..2) decoded[id] = ChannelData(payload, compression)
+                if (id in -1..2) {
+                    storedBytes += payload.size
+                    if (storedBytes > maxStoredBytes) throw PsdException("PSD is too large to import")
+                    decoded[id] = ChannelData(payload, compression)
+                }
             }
             out.add(RawLayer(meta.top, meta.left, meta.bottom, meta.right, meta.name, meta.blend,
                 meta.opacity, meta.clipping, meta.alphaLock, meta.visible, meta.section, decoded))

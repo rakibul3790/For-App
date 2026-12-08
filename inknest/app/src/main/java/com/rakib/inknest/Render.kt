@@ -56,15 +56,19 @@ object Renderer {
     /**
      * Draws all visible layers, bottom to top, with opacity, blend modes and clipping masks.
      * [referenceOnly]: if any layer is marked as reference, only those are drawn (used by fill).
+     * [includeHidden]: RECHECK 4 — flatten promises "Hidden layers are merged
+     * too" (both confirm strings say so), but the renderer skipped hidden
+     * layers and groups, so flattening silently deleted their pixels. Only
+     * flatten passes true; the canvas, export and merges keep the old behaviour.
      */
-    fun drawLayers(c: Canvas, doc: Document, vis: RectF, filter: Boolean, referenceOnly: Boolean = false) {
+    fun drawLayers(c: Canvas, doc: Document, vis: RectF, filter: Boolean, referenceOnly: Boolean = false, includeHidden: Boolean = false) {
         val p = Paint()
         val layers = doc.layers
         if (referenceOnly && layers.any { it.reference }) {
             for (l in layers) if (l.reference) drawTiles(c, doc, l, vis, 1f, null, filter, p)
             return
         }
-        drawRangeWithAdjustments(c, doc, 0, layers.size, vis, filter, p)
+        drawRangeWithAdjustments(c, doc, 0, layers.size, vis, filter, p, includeHidden)
     }
 
     /**
@@ -77,27 +81,27 @@ object Renderer {
      * layer: splitting the run would break the clip, so it simply draws as
      * an empty layer there.
      */
-    private fun drawRangeWithAdjustments(c: Canvas, doc: Document, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint) {
-        if (vis.isEmpty) { drawRange(c, doc, from, to, vis, filter, p); return }
+    private fun drawRangeWithAdjustments(c: Canvas, doc: Document, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint, includeHidden: Boolean = false) {
+        if (vis.isEmpty) { drawRange(c, doc, from, to, vis, filter, p, includeHidden); return }
         var adj = -1
         for (i in to - 1 downTo from) {
             val l = doc.layers[i]
             val a = l.adjustment
-            if (a != null && l.visible && a.enabled && !a.isIdentity && doc.shownInGroup(l)
+            if (a != null && (includeHidden || l.visible) && a.enabled && !a.isIdentity && (includeHidden || doc.shownInGroup(l))
                 && !l.clipping && (i + 1 >= to || !doc.layers[i + 1].clipping)) { adj = i; break }
         }
-        if (adj < 0) { drawRange(c, doc, from, to, vis, filter, p); return }
+        if (adj < 0) { drawRange(c, doc, from, to, vis, filter, p, includeHidden); return }
         val layer = doc.layers[adj]
         val a = layer.adjustment!!
         val paint = Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(a.matrix(layer.opacity)) }
         val sc = c.saveLayer(vis, paint)
-        drawRangeWithAdjustments(c, doc, from, adj, vis, filter, p)
+        drawRangeWithAdjustments(c, doc, from, adj, vis, filter, p, includeHidden)
         c.restoreToCount(sc)
-        drawRange(c, doc, adj + 1, to, vis, filter, p)
+        drawRange(c, doc, adj + 1, to, vis, filter, p, includeHidden)
     }
 
     /** Draws layers [from, to) with group opacity/blend (the old drawLayers body). */
-    private fun drawRange(c: Canvas, doc: Document, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint) {
+    private fun drawRange(c: Canvas, doc: Document, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint, includeHidden: Boolean = false) {
         val layers = doc.layers
         var i = from
         while (i < to) {
@@ -106,16 +110,16 @@ object Renderer {
             if (g.isNotEmpty()) while (j < to && layers[j].group == g) j++
             val grp = if (g.isEmpty()) null else doc.groups[g]
             if (grp == null) {
-                drawRun(c, doc, layers, i, j, vis, filter, p)
-            } else if (grp.visible) {
+                drawRun(c, doc, layers, i, j, vis, filter, p, includeHidden)
+            } else if (includeHidden || grp.visible) {
                 if (grp.opacity >= 0.999f && grp.blend == LayerBlend.NORMAL) {
-                    drawRun(c, doc, layers, i, j, vis, filter, p)
+                    drawRun(c, doc, layers, i, j, vis, filter, p, includeHidden)
                 } else {
                     val lp = Paint()
                     lp.alpha = (grp.opacity * 255f).roundToInt().coerceIn(0, 255)
                     if (grp.blend != LayerBlend.NORMAL) lp.blendMode = grp.blend.mode
                     val sc = c.saveLayer(vis, lp)
-                    drawRun(c, doc, layers, i, j, vis, filter, p)
+                    drawRun(c, doc, layers, i, j, vis, filter, p, includeHidden)
                     c.restoreToCount(sc)
                 }
             }
@@ -124,13 +128,13 @@ object Renderer {
     }
 
     /** Draws layers [from, to) with clipping masks. */
-    private fun drawRun(c: Canvas, doc: Document, layers: List<Layer>, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint) {
+    private fun drawRun(c: Canvas, doc: Document, layers: List<Layer>, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint, includeHidden: Boolean = false) {
         var i = from
         while (i < to) {
             val base = layers[i]
             var j = i + 1
             while (j < to && layers[j].clipping) j++
-            if (base.visible) {
+            if (includeHidden || base.visible) {
                 if (j == i + 1) {
                     drawTiles(c, doc, base, vis, base.opacity, base.blend.mode, filter, p)
                 } else {
@@ -141,7 +145,7 @@ object Renderer {
                     drawTiles(c, doc, base, vis, 1f, null, filter, p)
                     for (k in i + 1 until j) {
                         val l = layers[k]
-                        if (l.visible) drawTiles(c, doc, l, vis, l.opacity, BlendMode.SRC_ATOP, filter, p)
+                        if (includeHidden || l.visible) drawTiles(c, doc, l, vis, l.opacity, BlendMode.SRC_ATOP, filter, p)
                     }
                     c.restoreToCount(sc)
                 }

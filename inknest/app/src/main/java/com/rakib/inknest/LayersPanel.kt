@@ -652,8 +652,9 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     /** Renders [layers] (bottom to top) into one new layer: pixels, text and
      *  masks are all baked in through Renderer.drawLayers, so a text layer
      *  merged this way keeps its words and a masked layer keeps its holes.
-     *  Null when the render runs out of memory. */
-    private fun renderMerged(layers: List<Layer>, name: String): Layer? {
+     *  Null when the render runs out of memory. [includeHidden] is only for
+     *  flatten, which promises hidden layers are merged too. */
+    private fun renderMerged(layers: List<Layer>, name: String, includeHidden: Boolean = false): Layer? {
         val merged = doc.createLayer(name)
         return try {
             val tmpDoc = Document(doc.width, doc.height)
@@ -677,7 +678,7 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
                 c.save()
                 c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
                 full.offsetTo(tx * TILE.toFloat(), ty * TILE.toFloat())
-                Renderer.drawLayers(c, tmpDoc, full, false)
+                Renderer.drawLayers(c, tmpDoc, full, false, includeHidden = includeHidden)
                 c.restore()
                 merged.tiles[idx] = t
             }
@@ -720,7 +721,10 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         if (doc.layers.size <= 1) { a.toast(a.getString(R.string.nothing_to_flatten)); return }
         val msg = a.getString(if (doc.colouringMode) R.string.flatten_confirm_colouring else R.string.flatten_confirm)
         a.confirm(a.getString(R.string.flatten), msg, a.getString(R.string.flatten)) {
-            val merged = renderMerged(doc.layers.toList(), a.getString(R.string.flattened_layer))
+            // RECHECK 4 — includeHidden: the confirm promises hidden layers
+            // are merged too, but drawLayers used to skip them, so flatten
+            // silently deleted their pixels.
+            val merged = renderMerged(doc.layers.toList(), a.getString(R.string.flattened_layer), includeHidden = true)
                 ?: run { a.toast(a.getString(R.string.err_memory)); return@confirm }
             val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
             val colouring = ColouringEdit(doc.colouringMode, doc.lineArtUid)
@@ -939,7 +943,10 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             val full = android.graphics.RectF(0f, 0f, TILE.toFloat(), TILE.toFloat())
             for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
                 val idx = ty * doc.cols + tx
-                if (members.none { it.tiles[idx] != null }) continue
+                // RECHECK 4 — a text-only layer has no tiles: the old check
+                // skipped those tiles and the merge silently lost the words
+                // (renderMerged already checks textCovers; this one did not).
+                if (members.none { it.tiles[idx] != null || (it.text != null && textCovers(it.text!!, tx, ty)) }) continue
                 val t = Tile.blank()
                 val c = t.canvas
                 c.save()

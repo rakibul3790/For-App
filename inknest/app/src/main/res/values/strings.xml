@@ -294,6 +294,7 @@
     <string name="line_art">Line Art</string>
     <string name="line_art_locked_hint">Line Art is locked in Colouring Mode</string>
     <string name="line_art_set">%1$s is now the Line Art</string>
+    <string name="line_art_no_pixels">No pixel layer to use as Line Art</string>
     <string name="more">More</string>
     <string name="move_down">Move down</string>
     <string name="move_to_folder">Move to folder</string>

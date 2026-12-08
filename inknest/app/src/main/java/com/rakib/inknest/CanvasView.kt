@@ -1184,7 +1184,12 @@ class CanvasView(ctx: Context) : View(ctx) {
                 s.begin(pts[0], pts[1], 0.8f, 0f, 0f)
                 var k = 2
                 while (k + 1 < pts.size) { s.add(pts[k], pts[k + 1], 0.8f, 0f, 0f); k += 2 }
-                if (closed && pts.size >= 4) s.add(pts[2], pts[3], 0.8f, 0f, 0f)
+                // RECHECK 4 — no extra closing segment: the point list already
+                // closes itself (ShapeGen.poly / regular / star / heart /
+                // round-rect all end on the start point). The old extra
+                // s.add(pts[2], pts[3]) re-traced the first edge and painted
+                // it twice — visibly darker with a semi-transparent or
+                // textured brush.
                 s.end()
                 if (s.touched) edits.add(s.edit)
             }

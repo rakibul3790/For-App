@@ -337,8 +337,11 @@ object QuickShape {
                         kind = Kind.RECT
                     }
                 }
-                val out = FloatArray((px.size + 2) * 2)
-                for (k in 0 until px.size + 2) { out[k * 2] = px[k % px.size]; out[k * 2 + 1] = py[k % px.size] }
+                // RECHECK 4 — close with the first vertex only: the old list
+                // repeated the first TWO vertices, so the snapped shape
+                // re-traced its first edge and painted it twice.
+                val out = FloatArray((px.size + 1) * 2)
+                for (k in 0 until px.size + 1) { out[k * 2] = px[k % px.size]; out[k * 2 + 1] = py[k % px.size] }
                 return Result(out, kind)
             }
         }
@@ -347,10 +350,12 @@ object QuickShape {
         val circle = min(ra, rb) / max(ra, rb) > 0.86f
         if (circle) { val rr = (ra + rb) / 2f; ra = rr; rb = rr }
         val steps = max(48, ((ra + rb) * 3.2f / 3f).toInt()).coerceAtMost(720)
-        val pts = FloatArray((steps + 3) * 2)
+        // RECHECK 4 — steps + 1 points close the loop exactly: the old
+        // steps + 3 overshot a full turn by two steps and re-traced arc.
+        val pts = FloatArray((steps + 1) * 2)
         val sdx = ax - ccx; val sdy = ay - ccy
         val start = kotlin.math.atan2((-sdx * s + sdy * c) / rb, (sdx * c + sdy * s) / ra)
-        for (k in 0 until steps + 3) {
+        for (k in 0 until steps + 1) {
             val t = start + (k.toFloat() / steps) * (2 * Math.PI.toFloat())
             val u = ra * cos(t); val v = rb * sin(t)
             pts[k * 2] = ccx + u * c - v * s
