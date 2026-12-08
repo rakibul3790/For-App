@@ -127,6 +127,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** Live zoom % / current layer shown in the View panel (also in Settings). */
     private var viewZoomValue: TextView? = null
     private var viewLayerValue: TextView? = null
+    /** CHECK 2 — the View panel's minimap switch, so the minimap's own × can
+     *  sync it (otherwise it keeps showing ON after the × hides the minimap).
+     *  Null while the View panel is closed. */
+    private var viewMinimapSwitch: Switch? = null
+    /** Guard while the switch above is being synced programmatically: setting
+     *  isChecked fires its listener, which must not re-run updateMinimap(). */
+    private var syncingMinimapSwitch = false
+    /** CHECK 2 — the left-handed setting buildChrome() last laid out with, so
+     *  onResume() can rebuild when Settings flipped it while this screen was
+     *  underneath. Null until the first buildChrome(). */
+    private var appliedLeftHanded: Boolean? = null
     private lateinit var undoBtn: IconButton
     private lateinit var redoBtn: IconButton
     private lateinit var flashText: TextView
@@ -240,6 +251,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // looks dead until the next rotation/rebuild. Only rebuild when the
         // on/off state actually changed, so a plain return costs nothing.
         if (::ui.isInitialized && doc != null && (minimap != null) != prefs.minimapShown) updateMinimap()
+        // CHECK 2 — left-handed and the sidebar toggle also live in Settings,
+        // and nothing re-applied them on return: a flipped left-handed setting
+        // left the whole layout mirrored-stale until the next rotation, and a
+        // flipped sidebar toggle left the sidebar showing the old state.
+        // Rebuild the chrome when the handedness changed (buildChrome() also
+        // re-runs updateSidebar()), and always re-run updateSidebar() so a
+        // sidebar-only change lands immediately. Cheap: both are no-ops when
+        // nothing changed.
+        if (::ui.isInitialized && doc != null) {
+            if (appliedLeftHanded != null && appliedLeftHanded != prefs.leftHanded) buildChrome()
+            updateSidebar()
+        }
         // P1: re-check the portrait top bar's position on every return — if
         // anything ever displaced it (rotation, another activity), put it
         // back at the top before the user sees it.
@@ -347,6 +370,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tools.clear()
         val keepTool = if (::canvas.isInitialized) canvas.tool else CanvasView.Tool.BRUSH
         val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
+        // CHECK 2 — remember which handedness this layout was built for, so
+        // onResume() can rebuild if Settings flipped it underneath us.
+        appliedLeftHanded = prefs.leftHanded
 
         if (vertical) {
             // PORTRAIT (first open): plain top bar + bottom tool pill + full side column.
@@ -512,6 +538,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 if (v === topBar && prefs.verticalMode) reconcileTopBar()
             }
             topBar.post { reconcileTopBar() }
+        }
+
+        // CHECK 2 — a rebuild (rotation, theme change, orientation toggle)
+        // must not resurrect hidden UI. buildChrome() creates the restore
+        // button, the portrait bottom pill and the zoom pill visible by
+        // default, and only the top bar / sidebar / minimap re-apply
+        // uiHidden on their own — so re-apply it here. Without this, hiding
+        // the UI then rotating left the bottom pill back on screen, the
+        // restore button gone (Back was the only way back), and a pinch-zoom
+        // popping the zoom pill over the hidden UI.
+        if (uiHidden) {
+            restoreBtn.visibility = View.VISIBLE
+            bottomBar.visibility = View.GONE
+            if (::zoomToast.isInitialized) zoomToast.visibility = View.GONE
+            for (w in references) w.card.visibility = View.GONE
         }
     }
 
@@ -1517,7 +1558,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         panelHost.removeAllViews()
         panelHost.visibility = View.GONE
         openPanel = ""
-        viewZoomValue = null; viewLayerValue = null
+        viewZoomValue = null; viewLayerValue = null; viewMinimapSwitch = null
         colorPanel = null; layersPanel = null; brushPanel = null; timelinePanel = null
         updateSidebar(); updateGridButton()
     }
@@ -1867,9 +1908,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(label(getString(R.string.flip_hint), 11f, C.TEXT2))
         // v8 step 7 — the minimap overlay: a small live overview of the whole
         // canvas (bottom-left in portrait, right side in landscape).
-        c.addView(switchRow(getString(R.string.minimap), prefs.minimapShown) {
+        // CHECK 2 — keep the Switch so updateMinimap() can sync it when the
+        // minimap's own × hides it (switchRow returns the row; the Switch is
+        // its second child). The guard skips the programmatic sync, which
+        // must not re-run updateMinimap().
+        val minimapRow = switchRow(getString(R.string.minimap), prefs.minimapShown) {
+            if (syncingMinimapSwitch) return@switchRow
             prefs.minimapShown = it; updateMinimap()
-        })
+        }
+        viewMinimapSwitch = minimapRow.getChildAt(1) as? Switch
+        c.addView(minimapRow)
         c.addView(label(getString(R.string.minimap_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.grayscale_check), canvas.grayscale) { canvas.setGray(it) })
         c.addView(label(getString(R.string.grayscale_hint), 11f, C.TEXT2))
@@ -2702,6 +2750,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  it (same as turning its toggle off); dragging its caption strip moves
      *  it and persists the new spot. */
     private fun updateMinimap() {
+        // CHECK 2 — the View panel's minimap switch shows the state from when
+        // the panel was built: sync it here, so the minimap's own × (which
+        // calls this with minimapShown=false) does not leave the switch
+        // showing ON until the panel is rebuilt.
+        viewMinimapSwitch?.let { sw ->
+            if (sw.isChecked != prefs.minimapShown) {
+                syncingMinimapSwitch = true
+                sw.isChecked = prefs.minimapShown
+                syncingMinimapSwitch = false
+            }
+        }
         minimap?.let { ui.removeView(it) }
         minimap = null
         if (!prefs.minimapShown || !::canvas.isInitialized || doc == null) return
@@ -2724,7 +2783,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             else if (!hasPos) { leftMargin = dp(10); rightMargin = dp(10) }
         }
         ui.addView(mm, lp)
-        mm.visibility = if (uiHidden) View.GONE else View.VISIBLE
+        // CHECK 2 — with a saved position the view starts at the top-left
+        // (TOP|START, zero margins) until the post{} below lands it: keep it
+        // INVISIBLE until then so it never flashes one frame in the corner
+        // on reopen / rotation.
+        mm.visibility = if (uiHidden) View.GONE else if (hasPos) View.INVISIBLE else View.VISIBLE
         minimap = mm
         mm.refreshThumb()
         if (hasPos) {
@@ -2740,6 +2803,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 lp2.bottomMargin = 0
                 lp2.rightMargin = 0
                 m.layoutParams = lp2
+                m.visibility = if (uiHidden) View.GONE else View.VISIBLE
             }
             return
         }

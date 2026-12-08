@@ -45,8 +45,14 @@ class ReferenceWindow(
     /** The image as picked/loaded. [bmp] is the same image after flip/rotate. */
     private var base: Bitmap? = null
     private var bmp: Bitmap? = null
+    /** CHECK 2 — the narrowest usable panel (dp). The header needs 136dp
+     *  before the title gets a single pixel (card padding 12dp + title
+     *  margin 4dp + four 30dp buttons), and "Reference" needs ~30dp even at
+     *  its 6sp floor: at the old 120dp floor the title was squeezed to zero
+     *  width and the × close button was clipped off the right edge. */
+    private val minWdp = 168
     private val m = Matrix()
-    private val lp = FrameLayout.LayoutParams(a.dp(state.w), a.dp(state.h), Gravity.TOP or Gravity.START).apply {
+    private val lp = FrameLayout.LayoutParams(a.dp(max(state.w, minWdp)), a.dp(state.h), Gravity.TOP or Gravity.START).apply {
         leftMargin = a.dp(state.x); topMargin = a.dp(state.y)
     }
 
@@ -115,7 +121,7 @@ class ReferenceWindow(
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { rx = e.rawX; ry = e.rawY }
                 MotionEvent.ACTION_MOVE -> {
-                    lp.width = (lp.width + (e.rawX - rx)).toInt().coerceIn(a.dp(120), max(a.dp(120), parent.width - lp.leftMargin))
+                    lp.width = (lp.width + (e.rawX - rx)).toInt().coerceIn(a.dp(minWdp), max(a.dp(minWdp), parent.width - lp.leftMargin))
                     lp.height = (lp.height + (e.rawY - ry)).toInt().coerceIn(a.dp(140), max(a.dp(140), parent.height - lp.topMargin))
                     rx = e.rawX; ry = e.rawY
                     card.layoutParams = lp
@@ -157,6 +163,11 @@ class ReferenceWindow(
         card.post {
             lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
             lp.topMargin = lp.topMargin.coerceIn(0, max(0, parent.height - lp.height))
+            // CHECK 2 — a saved 120dp width (from before the 168dp floor)
+            // would clip the header's × button: widen it, and never let a
+            // restored card run off the right edge.
+            lp.width = lp.width.coerceIn(a.dp(minWdp), max(a.dp(minWdp), parent.width - lp.leftMargin))
+            lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
             card.layoutParams = lp
         }
         // Post-v8 — re-fit the header text whenever the card's size changes
