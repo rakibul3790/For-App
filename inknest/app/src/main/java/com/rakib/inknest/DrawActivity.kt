@@ -235,6 +235,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             if (::canvas.isInitialized) canvas.invalidate()
         }
         applyCanvasSettings()
+        // Post-v8 CHECK 1 — the minimap toggle in Settings changes prefs while
+        // this screen is underneath: re-apply it on return, or the toggle
+        // looks dead until the next rotation/rebuild. Only rebuild when the
+        // on/off state actually changed, so a plain return costs nothing.
+        if (::ui.isInitialized && doc != null && (minimap != null) != prefs.minimapShown) updateMinimap()
         // P1: re-check the portrait top bar's position on every return — if
         // anything ever displaced it (rotation, another activity), put it
         // back at the top before the user sees it.
@@ -599,13 +604,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         prefs.topBarHidden = h
         updateTopBar()
         val below = belowTop()
-        val underBar = mutableListOf<View>(flashText, customBar, selBar)
-        if (::zoomToast.isInitialized) underBar.add(zoomToast)
+        val underBar = listOf<View>(flashText, customBar, selBar)
         for (v in underBar) {
             val lp = v.layoutParams as FrameLayout.LayoutParams
-            lp.topMargin = if (v === flashText || v === zoomToast) below + dp(4) else below
+            lp.topMargin = if (v === flashText) below + dp(4) else below
             v.layoutParams = lp
         }
+        // Post-v8 CHECK 1 — the zoom pill's spot also depends on the Colouring
+        // Mode chip (landscape): positionZoomToast() puts it below the chip
+        // instead of on top of it.
+        positionZoomToast()
         // v8 step 3 — the Colouring Mode chip sits just under the top bar too.
         colourChip?.let {
             val lp = it.layoutParams as FrameLayout.LayoutParams
@@ -1209,6 +1217,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         for (w in references) w.card.visibility = vis
         // v8 step 7 — the minimap hides with the rest of the interface.
         minimap?.visibility = vis
+        // Post-v8 CHECK 1 — the zoom pill is part of the interface too: it
+        // must not pop up over a hidden UI when the user pinch-zooms.
+        if (::zoomToast.isInitialized) zoomToast.visibility = vis
         restoreBtn.visibility = if (h) View.VISIBLE else View.GONE
         updateSidebar()
     }
@@ -2082,11 +2093,33 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val pct = (canvas.currentScale() * 100).roundToInt()
         if (pct == lastZoomPct) return
         lastZoomPct = pct
+        // Post-v8 CHECK 1 — re-place the pill before showing it: the Colouring
+        // Mode chip may have appeared at the same spot since the last zoom.
+        positionZoomToast()
         zoomToast.text = "$pct%"
         zoomToast.animate().cancel()
         zoomToast.alpha = 1f
         handler.removeCallbacks(hideZoomToast)
         handler.postDelayed(hideZoomToast, 1500)
+    }
+
+    /** Post-v8 CHECK 1 — where the transient zoom % pill sits. Normally just
+     *  below the top bar, top-right. But in landscape (right-handed) the
+     *  Colouring Mode chip owns that exact spot while the mode is on, so the
+     *  pill drops below the chip instead of painting over it. Safe to call
+     *  before buildChrome() (no-ops until the pill exists). */
+    private fun positionZoomToast() {
+        if (!::zoomToast.isInitialized) return
+        val lp = zoomToast.layoutParams as? FrameLayout.LayoutParams ?: return
+        val below = belowTop()
+        val chip = colourChip
+        val chipOnRight = chip != null && chip.visibility == View.VISIBLE &&
+            !prefs.verticalMode && !prefs.leftHanded
+        // The chip is WRAP height and may not be laid out yet on the first
+        // call: fall back to its usual ~28dp height.
+        val chipH = if (chip != null && chip.height > 0) chip.height else dp(28)
+        lp.topMargin = if (chipOnRight) below + chipH + dp(8) else below + dp(4)
+        zoomToast.layoutParams = lp
     }
 
     /** The current canvas rotation angle (mockup B8, "15°"): tapping it opens
@@ -2292,6 +2325,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun updateColourChip() {
         val chip = colourChip ?: return
         chip.visibility = if (doc?.colouringMode == true && !uiHidden) View.VISIBLE else View.GONE
+        // Post-v8 CHECK 1 — the chip appearing/vanishing at the top-right in
+        // landscape moves the zoom pill's spot (see positionZoomToast()).
+        positionZoomToast()
     }
 
     /** v8 step 3 — turns Colouring Mode on or off for this project (persisted in
