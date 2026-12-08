@@ -2656,7 +2656,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (!prefs.minimapShown || !::canvas.isInitialized || doc == null) return
         val d = doc!!
         val w = dp(112)
-        val h = min(dp(200), dp(20) + (w * d.height.toFloat() / max(1, d.width)).toInt())
+        // RECHECK 3 — an ultra-wide document used to shrink the minimap below
+        // its 20dp caption (negative content height): the thumbnail rect went
+        // empty and taps mapped to the wrong place. Keep a usable minimum.
+        val h = min(dp(200), dp(20) + (w * d.height.toFloat() / max(1, d.width)).toInt()).coerceAtLeast(dp(48))
         val mm = MinimapView(this, canvas)
         val vertical = prefs.verticalMode
         val gravity = if (vertical) Gravity.BOTTOM or Gravity.START

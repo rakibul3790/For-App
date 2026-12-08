@@ -94,21 +94,35 @@ object PsdImport {
         val clipping: Boolean, val alphaLock: Boolean, val visible: Boolean,
         /** -1 = plain layer, 1/2 = group open, 3 = group close. */
         val section: Int,
-        val channels: Map<Int, ByteArray>
+        /** RECHECK 3 — channel payloads as stored in the file (raw bytes or
+         *  PackBits), NOT decoded: decoding a 16 MP layer used to hold 4
+         *  decoded channel arrays + an IntArray + a Bitmap (~200 MB peak).
+         *  Channels are now decoded one horizontal band at a time while
+         *  composing (see composeIntoTiles), so the peak is the payloads
+         *  plus one small band. */
+        val channels: Map<Int, ChannelData>
     ) {
         val w: Int get() = right - left
         val h: Int get() = bottom - top
     }
 
-    /** Unpacks PackBits rows: [packed] holds the RLE data, [rowCounts] the
-     *  byte count of each packed row, [w]/[h] the channel size. */
-    private fun unpackRle(packed: ByteArray, rowCounts: IntArray, w: Int, h: Int): ByteArray {
-        val out = ByteArray(w * h)
-        var p = 0
-        for (y in 0 until h) {
+    /** One channel's bytes exactly as stored in the file, plus its
+     *  compression flag (0 = raw, 1 = PackBits RLE). */
+    private class ChannelData(val payload: ByteArray, val compression: Int)
+
+    /** Unpacks PackBits rows [y0]..[y1] only: [packed] holds the RLE data
+     *  starting at [packedOff], [rowCounts] the byte count of each packed
+     *  row, [w]/[h] the channel size. The row loop is the same as a full
+     *  unpack, but the start offset is the sum of the rows before [y0], so
+     *  a band never needs the rows above it decoded. */
+    private fun unpackRleBand(packed: ByteArray, packedOff: Int, rowCounts: IntArray, w: Int, y0: Int, y1: Int): ByteArray {
+        val out = ByteArray(w * (y1 - y0))
+        var p = packedOff
+        for (y in 0 until y0) p += rowCounts[y]
+        for (y in y0 until y1) {
             val rowEnd = (p + rowCounts[y]).coerceAtMost(packed.size)
             var x = 0
-            val dest = y * w
+            val dest = (y - y0) * w
             while (p < rowEnd && x < w) {
                 val n = packed[p++].toInt() // signed byte
                 when {
@@ -135,44 +149,59 @@ object PsdImport {
         return out
     }
 
-    /** Decodes one channel's payload (after its 2-byte compression field):
-     *  raw bytes, or RLE with a row-count table. */
-    private fun decodeChannel(payload: ByteArray, compression: Int, w: Int, h: Int): ByteArray {
-        if (w <= 0 || h <= 0) return ByteArray(0)
-        if (compression == 0) {
-            if (payload.size < w * h) throw PsdException("Truncated channel data")
-            return payload.copyOf(w * h)
+    /** Decodes rows [y0]..[y1] of one channel (null when the layer has no
+     *  such channel). Same validation as a full decode: a truncated payload
+     *  throws instead of silently composing garbage. */
+    private fun decodeBand(data: ChannelData?, w: Int, h: Int, y0: Int, y1: Int): ByteArray? {
+        if (data == null) return null
+        if (data.compression == 0) {
+            if (data.payload.size < w * h) throw PsdException("Truncated channel data")
+            return data.payload.copyOfRange(y0 * w, y1 * w)
         }
-        if (compression != 1) throw PsdException("Unsupported channel compression $compression")
-        if (payload.size < h * 2) throw PsdException("Truncated RLE row table")
-        val counts = IntArray(h) { i -> ((payload[i * 2].toInt() and 255) shl 8) or (payload[i * 2 + 1].toInt() and 255) }
-        val packed = payload.copyOfRange(h * 2, payload.size)
-        return unpackRle(packed, counts, w, h)
+        if (data.compression != 1) throw PsdException("Unsupported channel compression ${data.compression}")
+        if (data.payload.size < h * 2) throw PsdException("Truncated RLE row table")
+        val counts = IntArray(h) { i -> ((data.payload[i * 2].toInt() and 255) shl 8) or (data.payload[i * 2 + 1].toInt() and 255) }
+        return unpackRleBand(data.payload, h * 2, counts, w, y0, y1)
     }
 
-    /** Builds the layer bitmap from its decoded channels (straight alpha in
-     *  the file, premultiplied for Android bitmaps — the inverse of
-     *  PsdWriter.layerPixels). Missing alpha = opaque, missing colour = 0. */
-    private fun composeBitmap(raw: RawLayer): Bitmap? {
+    /** Composes a layer into its tiles one horizontal band at a time
+     *  (straight alpha in the file, premultiplied for Android bitmaps —
+     *  the inverse of PsdWriter.layerPixels). Missing alpha = opaque,
+     *  missing colour = 0. RECHECK 3 — the old composeBitmap built the
+     *  whole layer as 4 decoded channel arrays + one IntArray + one
+     *  Bitmap (~200 MB peak for a full-canvas 16 MP layer). A band is at
+     *  most ~1M pixels, so the transient here is ~12 MB on top of the
+     *  stored payloads, whatever the layer size. The strip is drawn
+     *  through placeAt, so cropping to the canvas and tile mapping are
+     *  unchanged. */
+    private fun composeIntoTiles(doc: Document, layer: Layer, raw: RawLayer) {
         val w = raw.w; val h = raw.h
-        if (w <= 0 || h <= 0) return null
-        val aCh = raw.channels[-1]
-        val rCh = raw.channels[0]
-        val gCh = raw.channels[1]
-        val bCh = raw.channels[2]
-        val px = IntArray(w * h)
-        for (i in px.indices) {
-            val a = if (aCh != null) aCh[i].toInt() and 255 else 255
-            if (a == 0) { px[i] = 0; continue }
-            val r = if (rCh != null) rCh[i].toInt() and 255 else 0
-            val g = if (gCh != null) gCh[i].toInt() and 255 else 0
-            val b = if (bCh != null) bCh[i].toInt() and 255 else 0
-            px[i] = if (a == 255) (a shl 24) or (r shl 16) or (g shl 8) or b
-            else (a shl 24) or ((r * a / 255) shl 16) or ((g * a / 255) shl 8) or (b * a / 255)
+        if (w <= 0 || h <= 0) return
+        val bandH = (1_048_576 / w).coerceIn(1, h)
+        var y0 = 0
+        while (y0 < h) {
+            val y1 = min(h, y0 + bandH)
+            val aBand = decodeBand(raw.channels[-1], w, h, y0, y1)
+            val rBand = decodeBand(raw.channels[0], w, h, y0, y1)
+            val gBand = decodeBand(raw.channels[1], w, h, y0, y1)
+            val bBand = decodeBand(raw.channels[2], w, h, y0, y1)
+            val bh = y1 - y0
+            val px = IntArray(w * bh)
+            for (i in px.indices) {
+                val a = if (aBand != null) aBand[i].toInt() and 255 else 255
+                if (a == 0) { px[i] = 0; continue }
+                val r = if (rBand != null) rBand[i].toInt() and 255 else 0
+                val g = if (gBand != null) gBand[i].toInt() and 255 else 0
+                val b = if (bBand != null) bBand[i].toInt() and 255 else 0
+                px[i] = if (a == 255) (a shl 24) or (r shl 16) or (g shl 8) or b
+                else (a shl 24) or ((r * a / 255) shl 16) or ((g * a / 255) shl 8) or (b * a / 255)
+            }
+            val strip = Bitmap.createBitmap(w, bh, Bitmap.Config.ARGB_8888)
+            strip.setPixels(px, 0, w, 0, 0, w, bh)
+            placeAt(doc, layer, strip, raw.left, raw.top + y0)
+            strip.recycle()
+            y0 = y1
         }
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        bmp.setPixels(px, 0, w, 0, 0, w, h)
-        return bmp
     }
 
     /** Paints [bmp] (whose top-left sits at [left]/[top] in doc px) into
@@ -227,7 +256,7 @@ object PsdImport {
         r.skipFully(r.u32()) // reserved
         val layerMaskLen = r.u32()
         var rawLayers: List<RawLayer> = emptyList()
-        var merged: Bitmap? = null
+        var merged: RawLayer? = null
         if (layerMaskLen > 0) {
             val layerInfoLen = r.u32()
             if (layerInfoLen > 0) rawLayers = readLayers(r)
@@ -249,8 +278,7 @@ object PsdImport {
         var skipped = 0
         if (merged != null) {
             val l = doc.createLayer("Background")
-            placeAt(doc, l, merged, 0, 0)
-            merged.recycle()
+            composeIntoTiles(doc, l, merged)
             doc.layers.add(l)
             doc.activeIndex = 0
             return ImportResult(doc, 0)
@@ -292,7 +320,7 @@ object PsdImport {
                         l.clipping = raw.clipping
                         l.alphaLock = raw.alphaLock
                         l.group = groupUid
-                        composeBitmap(raw)?.let { bmp -> placeAt(doc, l, bmp, raw.left, raw.top); bmp.recycle() }
+                        composeIntoTiles(doc, l, raw)
                         doc.layers.add(l)
                     }
                     is GroupNode -> {
@@ -414,7 +442,7 @@ object PsdImport {
         val out = ArrayList<RawLayer>()
         for ((idx, meta) in metas.withIndex()) {
             val chanInfo = pendingChannels[idx]
-            val decoded = HashMap<Int, ByteArray>()
+            val decoded = HashMap<Int, ChannelData>()
             for ((id, clen) in chanInfo) {
                 if (clen < 2) throw PsdException("Bad channel length")
                 // RECHECK 2 — a corrupt length used to allocate a ByteArray
@@ -428,8 +456,10 @@ object PsdImport {
                 val compression = r.u16()
                 val payload = r.payload(clen - 2)
                 // Only the colour/alpha channels are needed; the rest (masks)
-                // are consumed above and dropped.
-                if (id in -1..2) decoded[id] = decodeChannel(payload, compression, meta.w, meta.h)
+                // are consumed above and dropped. RECHECK 3 — the payload is
+                // stored as-is and decoded band by band while composing
+                // (composeIntoTiles), instead of decoded whole here.
+                if (id in -1..2) decoded[id] = ChannelData(payload, compression)
             }
             out.add(RawLayer(meta.top, meta.left, meta.bottom, meta.right, meta.name, meta.blend,
                 meta.opacity, meta.clipping, meta.alphaLock, meta.visible, meta.section, decoded))
@@ -438,10 +468,12 @@ object PsdImport {
         return out
     }
 
-    /** Reads the merged (flattened) image at the end of the file. */
-    private fun readMerged(r: Reader, channels: Int, w: Int, h: Int): Bitmap? {
+    /** Reads the merged (flattened) image at the end of the file. Returns
+     *  the layer's channel payloads for banded composing (composeIntoTiles),
+     *  or null when the merged image cannot be read. */
+    private fun readMerged(r: Reader, channels: Int, w: Int, h: Int): RawLayer? {
         val compression = try { r.u16() } catch (e: Exception) { return null }
-        val decoded = HashMap<Int, ByteArray>()
+        val decoded = HashMap<Int, ChannelData>()
         for (ch in 0 until channels) {
             val payload = try {
                 if (compression == 0) r.payload(w * h)
@@ -453,7 +485,8 @@ object PsdImport {
                     // ~256 MB packed allocation before anything validates it.
                     if (total > 2L * w * h + 2L * h + 1024) return null
                     val packed = r.payload(total)
-                    // Rebuild the payload shape decodeChannel expects.
+                    // Rebuild the payload shape decodeBand expects (row table
+                    // followed by the packed rows).
                     val buf = ByteArray(h * 2 + total)
                     for (i in counts.indices) {
                         buf[i * 2] = (counts[i] ushr 8).toByte()
@@ -463,12 +496,9 @@ object PsdImport {
                     buf
                 }
             } catch (e: Exception) { return null }
-            try {
-                // In the merged image the 4th channel is the alpha channel.
-                decoded[if (ch == 3) -1 else ch] = decodeChannel(payload, compression, w, h)
-            } catch (e: Exception) { return null }
+            // In the merged image the 4th channel is the alpha channel.
+            decoded[if (ch == 3) -1 else ch] = ChannelData(payload, compression)
         }
-        val raw = RawLayer(0, 0, h, w, "Background", LayerBlend.NORMAL, 1f, false, false, true, -1, decoded)
-        return composeBitmap(raw)
+        return RawLayer(0, 0, h, w, "Background", LayerBlend.NORMAL, 1f, false, false, true, -1, decoded)
     }
 }

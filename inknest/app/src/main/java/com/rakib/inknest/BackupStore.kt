@@ -106,7 +106,14 @@ object BackupStore {
         return try {
             val id = backup.file.inputStream().use { ProjectStore.importZip(ctx, it) } ?: return null
             val meta = ProjectStore.readMeta(ProjectStore.dir(ctx, id)) ?: return null
-            val newName = meta.name + " " + ctx.getString(R.string.restored_suffix)
+            val base = meta.name + " " + ctx.getString(R.string.restored_suffix)
+            // RECHECK 3 — restoring the same backup twice used to yield two
+            // projects with the identical name ("… restored"): keep names
+            // unique ("… restored 2", "… restored 3", …).
+            val taken = ProjectStore.list(ctx).map { it.name }.toSet()
+            var newName = base
+            var n = 2
+            while (newName in taken) { newName = "$base $n"; n++ }
             ProjectStore.rename(ProjectStore.dir(ctx, id), newName)
             newName
         } catch (_: Throwable) { null }

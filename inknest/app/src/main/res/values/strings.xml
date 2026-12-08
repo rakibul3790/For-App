@@ -28,7 +28,6 @@
     <string name="app_name">InkNest</string>
     <string name="apply">Apply</string>
     <string name="apply_mask">Apply mask</string>
-    <string name="back">Back</string>
     <string name="basic_settings">Size and opacity</string>
     <string name="blend_mode">Blend mode</string>
     <string name="blend_studio">Blend Studio</string>
@@ -37,14 +36,12 @@
     <string name="brush_exported">Brush exported</string>
     <string name="brush_list_hint">Tap a brush to use it. Tap it again for its settings.</string>
     <string name="brush_reset_done">Brush reset to default</string>
-    <string name="brush_settings">Brush settings</string>
     <string name="brush_studio">Brush Studio</string>
     <string name="brushes_added">Added %1$d brush(es) to %2$s</string>
     <string name="btn_eraser">Eraser while held</string>
     <string name="btn_eyedropper">Eyedropper</string>
     <string name="btn_none">Off</string>
     <string name="cancel">Cancel</string>
-    <string name="canvas">Canvas</string>
     <string name="canvas_info">%1$d × %2$d px · %3$d layers (room for about %4$d)</string>
     <string name="canvas_size">Canvas size</string>
     <string name="cat_airbrush">Airbrush</string>
@@ -57,15 +54,12 @@
     <string name="cat_pattern">Pattern</string>
     <string name="cat_shading">Shading</string>
     <string name="cat_sketch">Sketch</string>
-    <string name="choose_folder">Choose folder</string>
-    <string name="clear">Clear</string>
     <string name="clear_export_folder">Stop using this folder</string>
     <string name="clear_layer">Clear layer</string>
     <string name="clear_lines">Clear lines</string>
     <string name="clipping_mask">Clipping Mask</string>
     <string name="close">Close</string>
     <string name="color_picked">Colour picked</string>
-    <string name="color_preview">Colour</string>
     <string name="color_sets">Colour sets</string>
     <string name="color_sets_hint">Tap a set to use it. Long-press your own sets to rename or delete them.</string>
     <string name="builtin_set_hint">Built-in set. Tap \"+ Add current\" to save the colour in My colours.</string>
@@ -180,7 +174,6 @@
     <string name="folder">Folder</string>
     <string name="folder_deleted">Folder removed</string>
     <string name="gallery_subtitle">Your gallery</string>
-    <string name="general">General</string>
     <string name="gestures">Finger gestures</string>
     <string name="gestures_hint">Pinch to zoom and rotate, drag with one finger to move (when S Pen Only is on).</string>
     <string name="two_finger_tap">Two-finger tap</string>
@@ -232,7 +225,6 @@
     <string name="group_deleted">Folder deleted</string>
     <string name="group_opacity_blend">Opacity &amp; blend</string>
     <string name="group_with_below">Folder with layer below</string>
-    <string name="guides">Guides</string>
     <string name="hardness">Hardness</string>
     <string name="hex_code">Colour code</string>
     <string name="hide_interface">Hide interface</string>
@@ -299,7 +291,6 @@
     <string name="merged_visible">Visible layers merged</string>
     <string name="min_opacity">Min opacity at light pressure</string>
     <string name="min_size">Min size at light pressure</string>
-    <string name="mirror_section">Mirror</string>
     <string name="line_art">Line Art</string>
     <string name="line_art_locked_hint">Line Art is locked in Colouring Mode</string>
     <string name="line_art_set">%1$s is now the Line Art</string>
@@ -323,10 +314,8 @@
     <string name="nothing_below">There is no layer below</string>
     <string name="nothing_to_flatten">Only one layer — nothing to flatten</string>
     <string name="nothing_to_merge">Need at least two visible layers to merge</string>
-    <string name="off">Off</string>
     <string name="ok">OK</string>
     <string name="opacity">Opacity</string>
-    <string name="opacity_short">Opacity</string>
     <string name="open">Open</string>
     <string name="own_curve">Own pressure curve for this brush</string>
     <string name="palette_basic">Basic</string>
@@ -376,12 +365,9 @@
     <string name="pressure_soft_firm">Soft ← → Firm</string>
     <string name="previous">Previous</string>
     <string name="project_name">Project name</string>
-    <string name="proportion_guide">Proportion guide</string>
-    <string name="proportion_hint">Divides the canvas into equal parts to place eyes, nose and mouth.</string>
     <string name="psd_saved">PSD saved</string>
     <string name="quick_shape">QuickShape</string>
     <string name="quick_shape_hint">Draw a line or circle and keep the pen still at the end: it snaps into a clean straight line, circle or ellipse.</string>
-    <string name="quick_swatches">Quick swatches</string>
     <string name="recent_colors">Recent</string>
     <string name="record_timelapse">Record timelapse</string>
     <string name="record_timelapse_hint">Saves a small picture after each stroke so you can make a speed-drawing video</string>
@@ -462,7 +448,6 @@
     <string name="shape_uniform_hint">On: shapes grow equally from every side (perfect square, circle, star). Off: shapes follow your drag freely.</string>
     <string name="shapes_hint">Pick a shape, then drag on the canvas. It is drawn with your current brush and colour.</string>
     <string name="shapes_hint_short">Shapes: drag on the canvas to draw</string>
-    <string name="show_grid">Show grid</string>
     <string name="show_paper">Show paper</string>
     <string name="show_side_bar">Show side bar</string>
     <string name="show_sliders">Adjust with sliders</string>
@@ -504,10 +489,6 @@
     <string name="stroke_shape">Stroke shape</string>
     <string name="symmetry">Symmetry (mirror drawing)</string>
     <string name="symmetry_hint">Whatever you draw on one side is mirrored on the other.</string>
-    <string name="tab_palettes">Palettes</string>
-    <string name="tab_sliders">Sliders</string>
-    <string name="tab_wheel">Wheel</string>
-    <string name="taper">Taper</string>
     <string name="taper_end">Thin end</string>
     <string name="taper_hint">Makes the beginning and the end of each stroke thinner, like a real pen lift.</string>
     <string name="taper_start">Thin start</string>

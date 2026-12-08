@@ -254,7 +254,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var hoverEraser = false
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL }
-    private val guidePaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0f }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; color = 0xCCC96442.toInt()
@@ -879,14 +878,23 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     /** v8 step 7 — the long-press fired: the finger is still down and has not
-     *  moved. Haptic, then open the pie (or run the configured action) and
-     *  switch to M_QUICK so the rest of this touch stream goes to the pie. */
+     *  moved. Haptic, then open the pie (or run the configured action). With
+     *  the pie the rest of this touch stream goes to it (mode M_QUICK); with
+     *  any other action the finger stays a pan (mode M_PAN), so it can keep
+     *  moving the canvas after the action ran. */
     private fun fireLongPress() {
         if (mode != M_PAN) return
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        mode = M_QUICK
-        if (longPressAction == GestureIds.QUICK) listener?.onQuickMenuRequested(downX, downY)
-        else dispatchGesture(longPressAction)
+        if (longPressAction == GestureIds.QUICK) {
+            mode = M_QUICK
+            listener?.onQuickMenuRequested(downX, downY)
+        } else {
+            // RECHECK 3 — a non-pie action used to switch to M_QUICK with no
+            // pie open, so the finger could not pan for the rest of the
+            // touch. Stay in M_PAN: the action has run once and the finger
+            // keeps panning (the runnable already fired, so it cannot re-fire).
+            dispatchGesture(longPressAction)
+        }
     }
 
     /** v8 step 7 — run a configured gesture action: Undo / Redo go through
