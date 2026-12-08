@@ -128,6 +128,10 @@ class Brush(
     fun reset() { defaults?.let { load(it) } }
     fun markDefaults() { defaults = toJson() }
 
+    /** v8 step 9 — the size this brush shipped with (for the S/M/L quick
+     *  sizes in Brush Studio). Falls back to the current size when unknown. */
+    fun defaultSize(): Float = defaults?.optDouble("size", size.toDouble())?.toFloat() ?: size
+
     fun copy(): Brush = Brush(id, name, category, size, shape = shape, maxSize = maxSize, custom = custom).also { it.load(toJson()) }
 }
 

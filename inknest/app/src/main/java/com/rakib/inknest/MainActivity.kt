@@ -29,6 +29,7 @@ class MainActivity : BaseActivity() {
         const val REQ_IMPORT_PROJECT = 2
         const val REQ_EXPORT = 3
         const val REQ_IMPORT_COLOURING = 4
+        const val REQ_IMPORT_PSD = 5
         const val ALL = "\u0000all"
         const val TRASH = "\u0000trash"
     }
@@ -369,12 +370,14 @@ class MainActivity : BaseActivity() {
     private fun importMenu() {
         // v8 step 3 — "Import Colouring Page" starts a new project from a picture
         // with the picture as a locked Line Art layer and a blank Colour layer under it.
-        val items = arrayOf(getString(R.string.import_image_canvas), getString(R.string.import_colouring_page), getString(R.string.import_project))
+        // v8 step 9 — "Import PSD" reads a layered Photoshop file as a new project.
+        val items = arrayOf(getString(R.string.import_image_canvas), getString(R.string.import_colouring_page), getString(R.string.import_project), getString(R.string.import_psd))
         dialogBuilder().setTitle(R.string.import_).setItems(items) { _, w ->
             when (w) {
                 0 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_IMPORT_IMAGE)
                 1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_IMPORT_COLOURING)
-                else -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT_PROJECT)
+                2 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT_PROJECT)
+                else -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT_PSD)
             }
         }.show()
     }
@@ -580,6 +583,47 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    private fun displayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) return c.getString(0) ?: ""
+            }
+        } catch (_: Throwable) { }
+        return uri.lastPathSegment ?: ""
+    }
+
+    /** v8 step 9 — reads a layered PSD file as a new project (8-bit RGB).
+     *  The file name becomes the project name; failures are reported with
+     *  the reason instead of a silent nothing. */
+    private fun importPsd(uri: Uri) {
+        val busy = FrameLayout(this).apply { setBackgroundColor(0x33000000); isClickable = true; addView(android.widget.ProgressBar(this@MainActivity), flp(WRAP, WRAP, Gravity.CENTER)) }
+        (window.decorView as FrameLayout).addView(busy, FrameLayout.LayoutParams(MATCH, MATCH))
+        worker.execute {
+            var err: String? = null
+            var skipped = 0
+            var layers = 0
+            val id = try {
+                val rawName = displayName(uri).removeSuffix(".psd").removeSuffix(".PSD").trim()
+                val name = rawName.ifEmpty { getString(R.string.psd_import_name) }
+                val res = contentResolver.openInputStream(uri)?.use { PsdImport.read(it) }
+                    ?: throw PsdImport.PsdException("Could not open the file")
+                skipped = res.skippedLayers
+                layers = res.doc.layers.size
+                ProjectStore.create(this, name, res.doc, currentFolderForNew())
+            } catch (e: PsdImport.PsdException) { err = e.message; null }
+            catch (e: Exception) { err = e.message; null }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) { (window.decorView as FrameLayout).removeView(busy); return@runOnUiThread }
+                (window.decorView as FrameLayout).removeView(busy)
+                if (id == null) toast(getString(R.string.err_psd_import) + (err?.let { "\n$it" } ?: ""))
+                else {
+                    toast(getString(R.string.psd_imported, layers) + if (skipped > 0) "\n" + getString(R.string.psd_layers_skipped, skipped) else "")
+                    filter = ALL; refresh(); open(id)
+                }
+            }
+        }
+    }
+
     private fun exportProject(m: ProjectStore.Meta) {
         val fname = ImageUtil.safeName(m.name) + ".inknest"
         val tree = prefs.exportTree
@@ -609,6 +653,7 @@ class MainActivity : BaseActivity() {
             REQ_IMPORT_IMAGE -> createCanvas(getString(R.string.untitled), 0, 0, PaperType.NONE, Color.WHITE, currentFolderForNew(), uri)
             REQ_IMPORT_COLOURING -> createCanvas(getString(R.string.untitled), 0, 0, PaperType.NONE, Color.WHITE, currentFolderForNew(), uri, asColouringPage = true)
             REQ_IMPORT_PROJECT -> importProject(uri)
+            REQ_IMPORT_PSD -> importPsd(uri)
             REQ_EXPORT -> {
                 val m = pendingExport ?: return
                 pendingExport = null

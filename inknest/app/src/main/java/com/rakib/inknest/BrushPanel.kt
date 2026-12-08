@@ -1,7 +1,11 @@
 package com.rakib.inknest
 
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import kotlin.math.ln
@@ -16,12 +20,20 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
     val view: View
     private var category: String
     private val body: LinearLayout = a.vbox()
+    /** v8 step 9 — search text (kept across rebuilds) and the list container
+     *  that the search refills without rebuilding the search box itself
+     *  (rebuilding it on every keystroke would drop the keyboard focus). */
+    private var query = ""
+    private var listHost: LinearLayout? = null
 
     companion object {
         /** Which tool's settings page is open (null = brush list). Per-tool: the old single
          *  shared flag made the Eraser Studio open straight into its settings page after
          *  the Paint panel's settings had been opened. */
         var settingsOpenKind: ToolKind? = null
+        /** v8 step 9 — pseudo-categories at the top of the side list. */
+        const val FAV = "\u0000fav"
+        const val RECENT = "\u0000recent"
     }
 
     /** This panel's settings page is open (reads/writes the per-tool companion state). */
@@ -51,16 +63,27 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
 
     private fun categories(): List<String> {
         val paint = listOf("sketch", "shading", "charcoal", "ink", "paint", "airbrush", "pattern", "custom")
-        return when (kind) {
+        val base = when (kind) {
             ToolKind.SMUDGE -> listOf("blend") + paint
             ToolKind.ERASE -> listOf("erase") + paint
             ToolKind.PAINT -> paint
         }
+        // v8 step 9 — Favourites and Recent sit above the real categories.
+        return listOf(FAV, RECENT) + base
     }
 
-    private fun catName(c: String): String = a.getString(BrushLibrary.categoryName(c))
+    /** The real categories this tool can pick brushes from (no pseudo-categories). */
+    private fun realCategories(): List<String> = categories().filter { it != FAV && it != RECENT }
+
+    private fun catName(c: String): String = when (c) {
+        FAV -> a.getString(R.string.brush_favourites)
+        RECENT -> a.getString(R.string.brush_recent)
+        else -> a.getString(BrushLibrary.categoryName(c))
+    }
 
     private fun catIcon(c: String): Icon = when (c) {
+        FAV -> Icon.STAR
+        RECENT -> Icon.RESTORE
         "sketch" -> Icon.SKETCH; "shading" -> Icon.SHADING; "charcoal" -> Icon.CHARCOAL; "ink" -> Icon.INK
         "paint" -> Icon.PAINT; "airbrush" -> Icon.AIRBRUSH; "pattern" -> Icon.PATTERN; "custom" -> Icon.CUSTOM
         "blend" -> Icon.BLEND; else -> Icon.ERASER
@@ -76,7 +99,26 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
     // ------------------------------------------------------------ list page
 
     private fun buildList() {
-        val cur = a.brushFor(kind)
+        // v8 step 9 — search box on top. It is built once per panel open;
+        // typing only refills the list below (see fillList), so the keyboard
+        // and focus survive every keystroke.
+        val searchEt = EditText(a).apply {
+            hint = a.getString(R.string.brush_search_hint)
+            setSingleLine()
+            setTextColor(C.TEXT)
+            setHintTextColor(C.TEXT2)
+            inputType = InputType.TYPE_CLASS_TEXT
+            background = rounded(C.SURFACE2, a.dp(12).toFloat())
+            setPadding(a.dp(12), a.dp(9), a.dp(12), a.dp(9))
+            if (query.isNotEmpty()) setText(query)
+        }
+        searchEt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { query = s?.toString() ?: ""; fillList() }
+        })
+        body.addView(searchEt, llp(MATCH, WRAP).apply { bottomMargin = a.dp(8) })
+
         val row = a.hbox()
         row.gravity = Gravity.TOP
         // Categories down the side: picture + name (like the Samsung pen app)
@@ -95,54 +137,89 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         }
         row.addView(side, llp(a.dp(78), WRAP))
 
-        val list = a.vbox()
+        val host = a.vbox()
+        listHost = host
+        row.addView(host, llp(0, WRAP, 1f).apply { leftMargin = a.dp(8) })
+        body.addView(row, llp(MATCH, WRAP))
+        fillList()
+    }
+
+    /** Refills the brush list for the current category / search text. */
+    private fun fillList() {
+        val list = listHost ?: return
+        list.removeAllViews()
+        val cur = a.brushFor(kind)
         val pw = a.dp(240); val ph = a.dp(34)
-        val brushes = BrushLibrary.inCategory(category)
-        if (brushes.isEmpty()) {
+        val q = query.trim()
+        // v8 step 9 — search wins over the category: it looks through every
+        // category this tool can use. Favourites / Recent are pseudo-categories.
+        val brushes: List<Brush> = when {
+            q.isNotEmpty() -> BrushLibrary.all.filter { it.category in realCategories() && it.name.contains(q, ignoreCase = true) }
+            category == FAV -> a.prefs.brushFavs.mapNotNull { BrushLibrary.byId(it) }.filter { it.category in realCategories() }
+            category == RECENT -> a.prefs.brushRecents.mapNotNull { BrushLibrary.byId(it) }.filter { it.category in realCategories() }
+            else -> BrushLibrary.inCategory(category)
+        }
+        if (q.isNotEmpty()) {
+            list.addView(a.label(
+                if (brushes.isEmpty()) a.getString(R.string.brush_search_empty)
+                else a.getString(R.string.brush_search_results, brushes.size),
+                12f, C.TEXT2).apply { setPadding(a.dp(4), a.dp(4), 0, a.dp(8)) })
+        } else if (category == FAV && brushes.isEmpty()) {
+            list.addView(a.label(a.getString(R.string.brush_no_favourites), 12f, C.TEXT2).apply { setPadding(a.dp(4), a.dp(8), 0, a.dp(8)) })
+        } else if (category == RECENT && brushes.isEmpty()) {
+            list.addView(a.label(a.getString(R.string.brush_no_recent), 12f, C.TEXT2).apply { setPadding(a.dp(4), a.dp(8), 0, a.dp(8)) })
+        } else if (brushes.isEmpty()) {
             list.addView(a.label(a.getString(if (category == "pattern") R.string.no_patterns_yet else R.string.no_custom_yet), 12f, C.TEXT2).apply { setPadding(a.dp(4), a.dp(8), 0, a.dp(8)) })
             list.addView(a.actionButton(a.getString(R.string.import_brushes), primary = true) { a.importBrushMenu() }, llp(MATCH, WRAP))
         }
-        for (b in brushes) {
-            val sel = b.id == cur.id
-            val item = a.hbox()
-            item.setPadding(a.dp(10), a.dp(7), a.dp(6), a.dp(7))
-            item.background = if (sel) rounded(C.ACCENT_DIM, a.dp(16).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(16).toFloat())
-            val texts = a.vbox()
-            val nameRow = a.hbox()
-            nameRow.addView(a.label(b.name, 13f, if (sel) C.ACCENT else C.TEXT, true).apply { maxLines = 1 }, llp(0, WRAP, 1f))
-            if (b.custom) nameRow.addView(a.label(a.getString(R.string.imported_tag), 9f, C.ACCENT, true).apply {
-                background = rounded(C.ACCENT_DIM, a.dp(8).toFloat()); setPadding(a.dp(5), a.dp(1), a.dp(5), a.dp(1))
-            })
-            texts.addView(nameRow, llp(MATCH, WRAP))
-            val iv = ImageView(a)
-            iv.scaleType = ImageView.ScaleType.FIT_START
-            // v8 step 1 — previews are lazy: a cache hit shows at once, a first miss
-            // renders on a worker thread and fills in when done, so the panel opens
-            // without jank. The row may be rebuilt meanwhile, so only set the bitmap
-            // if this ImageView is still on screen.
-            val cached = BrushPreview.peek(b, pw, ph)
-            if (cached != null) iv.setImageBitmap(cached)
-            else BrushPreview.getAsync(b, pw, ph) { bmp ->
-                iv.post { if (iv.isAttachedToWindow) iv.setImageBitmap(bmp) }
-            }
-            texts.addView(iv, llp(MATCH, ph))
-            item.addView(texts, llp(0, WRAP, 1f))
-            if (sel) {
-                val gear = IconButton(a, Icon.TUNE, null, 18).onClick { settingsOpen = true; rebuild() }
-                gear.background = rounded(C.ACCENT, a.dp(100).toFloat())
-                (gear.getChildAt(0) as ImageView).setImageDrawable(IconDrawable(Icon.TUNE, 0xFFFFFFFF.toInt()))
-                item.addView(gear, llp(a.dp(34), a.dp(34)))
-            }
-            item.setOnClickListener {
-                if (sel) { settingsOpen = true; rebuild() }
-                else { a.prefs.setToolBrush(kind, b.id); a.onBrushChanged(); rebuild() }
-            }
-            item.setOnLongClickListener { a.brushMenu(b) { rebuild() }; true }
-            list.addView(item, llp(MATCH, WRAP).apply { bottomMargin = a.dp(6) })
-        }
+        for (b in brushes) list.addView(brushRow(b, cur, pw, ph, q.isNotEmpty()), llp(MATCH, WRAP).apply { bottomMargin = a.dp(6) })
         list.addView(a.label(a.getString(R.string.brush_list_hint), 11f, C.TEXT2).apply { setPadding(a.dp(2), a.dp(2), 0, 0) })
-        row.addView(list, llp(0, WRAP, 1f).apply { leftMargin = a.dp(8) })
-        body.addView(row, llp(MATCH, WRAP))
+    }
+
+    /** One brush row: name, stroke preview, star, and the settings gear on the selected brush. */
+    private fun brushRow(b: Brush, cur: Brush, pw: Int, ph: Int, showCategory: Boolean): View {
+        val sel = b.id == cur.id
+        val item = a.hbox()
+        item.setPadding(a.dp(10), a.dp(7), a.dp(6), a.dp(7))
+        item.background = if (sel) rounded(C.ACCENT_DIM, a.dp(16).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(16).toFloat())
+        val texts = a.vbox()
+        val nameRow = a.hbox()
+        nameRow.addView(a.label(b.name, 13f, if (sel) C.ACCENT else C.TEXT, true).apply { maxLines = 1 }, llp(0, WRAP, 1f))
+        if (showCategory) nameRow.addView(a.label(catName(b.category), 10f, C.TEXT2).apply { setPadding(a.dp(6), 0, 0, 0) })
+        if (b.custom) nameRow.addView(a.label(a.getString(R.string.imported_tag), 9f, C.ACCENT, true).apply {
+            background = rounded(C.ACCENT_DIM, a.dp(8).toFloat()); setPadding(a.dp(5), a.dp(1), a.dp(5), a.dp(1))
+        })
+        texts.addView(nameRow, llp(MATCH, WRAP))
+        val iv = ImageView(a)
+        iv.scaleType = ImageView.ScaleType.FIT_START
+        // v8 step 1 — previews are lazy: a cache hit shows at once, a first miss
+        // renders on a worker thread and fills in when done, so the panel opens
+        // without jank. The row may be rebuilt meanwhile, so only set the bitmap
+        // if this ImageView is still on screen.
+        val cached = BrushPreview.peek(b, pw, ph)
+        if (cached != null) iv.setImageBitmap(cached)
+        else BrushPreview.getAsync(b, pw, ph) { bmp ->
+            iv.post { if (iv.isAttachedToWindow) iv.setImageBitmap(bmp) }
+        }
+        texts.addView(iv, llp(MATCH, ph))
+        item.addView(texts, llp(0, WRAP, 1f))
+        // v8 step 9 — star to favourite (filled = favourite). Its own click
+        // listener consumes the tap, so starring never also selects the brush.
+        val star = IconButton(a, Icon.STAR, null, 18).onClick { a.prefs.toggleBrushFav(b.id); fillList() }
+        star.isOn = a.prefs.isBrushFav(b.id)
+        item.addView(star, llp(a.dp(34), a.dp(34)))
+        if (sel) {
+            val gear = IconButton(a, Icon.TUNE, null, 18).onClick { settingsOpen = true; rebuild() }
+            gear.background = rounded(C.ACCENT, a.dp(100).toFloat())
+            (gear.getChildAt(0) as ImageView).setImageDrawable(IconDrawable(Icon.TUNE, 0xFFFFFFFF.toInt()))
+            item.addView(gear, llp(a.dp(34), a.dp(34)))
+        }
+        item.setOnClickListener {
+            if (sel) { settingsOpen = true; rebuild() }
+            else { a.prefs.setToolBrush(kind, b.id); a.prefs.pushBrushRecent(b.id); a.onBrushChanged(); rebuild() }
+        }
+        item.setOnLongClickListener { a.brushMenu(b) { rebuild() }; true }
+        return item
     }
 
     fun showCategory(c: String) {
@@ -180,6 +257,22 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         body.addView(a.sliderRow(a.getString(R.string.size), 1000, sizePos,
             { p -> fmtSize(b.maxSize.toDouble().pow(p / 1000.0).toFloat().coerceAtLeast(1f)) },
             onStop = { save() }) { p -> b.size = b.maxSize.toDouble().pow(p / 1000.0).toFloat().coerceAtLeast(1f) })
+        // v8 step 9 — quick sizes: small / medium / large around the brush's
+        // shipped size (the S/M/L presets whose dead code step 1 removed,
+        // brought back as a working version).
+        body.addView(a.label(a.getString(R.string.quick_size), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
+        val defSize = b.defaultSize()
+        val quickSizes = listOf(
+            "S" to (defSize * 0.5f).coerceIn(1f, b.maxSize),
+            "M" to defSize.coerceIn(1f, b.maxSize),
+            "L" to (defSize * 2.5f).coerceIn(1f, b.maxSize)
+        )
+        val quickRow = a.hbox()
+        for ((label, s) in quickSizes) {
+            val isCur = kotlin.math.abs(b.size - s) <= s * 0.05f + 0.5f
+            quickRow.addView(a.chip("$label · ${fmtSize(s)}", isCur) { b.size = s; save(); rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+        }
+        body.addView(quickRow)
         if (kind == ToolKind.SMUDGE) {
             body.addView(a.sliderRow(a.getString(R.string.strength), 100, (b.strength * 100).roundToInt(), ::pct, onStop = { save() }) { b.strength = it / 100f })
         } else {

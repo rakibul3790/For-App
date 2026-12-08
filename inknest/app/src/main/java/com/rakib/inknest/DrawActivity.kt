@@ -125,6 +125,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private var colorPanel: ColorPanel? = null
     private var layersPanel: LayersPanel? = null
     private var brushPanel: BrushPanel? = null
+    /** v8 step 9 — the animation timeline panel (null while closed). */
+    private var timelinePanel: TimelinePanel? = null
     /** v8 step 8 — one floating window per reference image (was a single window). */
     private val references = ArrayList<ReferenceWindow>()
     /** A failed timelapse capture is toasted once per drawing session, not per frame. */
@@ -1435,7 +1437,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (n in listOf("layers", "more", "export") && canvas.floating != null) canvas.commitSelection()
         if (n != "adjust") clearAdjustPreview()
         panelHost.removeAllViews()
-        colorPanel = null; layersPanel = null; brushPanel = null
+        timelinePanel?.onClose()
+        colorPanel = null; layersPanel = null; brushPanel = null; timelinePanel = null
         if (n == "brush") {
             val keep = openPanel == "brush" && BrushPanel.settingsOpenKind == activeKind()
             BrushPanel.settingsOpenKind = if (brushSettings || keep) activeKind() else null
@@ -1452,6 +1455,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             "grid" -> gridPanel()
             "view" -> viewPanel()
             "export" -> exportPanel()
+            "timeline" -> TimelinePanel(this).also { timelinePanel = it }.view
             "more" -> morePanel(d)
             "adjust" -> adjustPanel(d)
             else -> return
@@ -1468,11 +1472,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     fun closePanel() {
         if (!::panelHost.isInitialized) return
         clearAdjustPreview()
+        timelinePanel?.onClose()
         panelHost.removeAllViews()
         panelHost.visibility = View.GONE
         openPanel = ""
         viewZoomValue = null; viewLayerValue = null
-        colorPanel = null; layersPanel = null; brushPanel = null
+        colorPanel = null; layersPanel = null; brushPanel = null; timelinePanel = null
         updateSidebar(); updateGridButton()
     }
 
@@ -1857,6 +1862,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 actionButton(getString(R.string.tl_60s)) { exportTimelapse(60) },
                 actionButton(getString(R.string.tl_full)) { exportTimelapse(0) }
             )), llp(MATCH, WRAP).apply { topMargin = dp(6) })
+            // v8 step 9 — the animation timeline: review, trim and export the
+            // recorded frames with per-frame durations.
+            c.addView(actionButton(getString(R.string.timeline_open)) { showPanel("timeline") }, llp(MATCH, WRAP).apply { topMargin = dp(6) })
         }
         c.addView(switchRow(getString(R.string.record_timelapse), prefs.timelapseEnabled) { prefs.timelapseEnabled = it })
         c.addView(switchRow(getString(R.string.tl_include_frames), prefs.includeTimelapseInExport) { prefs.includeTimelapseInExport = it })
@@ -2807,6 +2815,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     // ------------------------------------------------------------ timelapse
 
+    /** v8 step 9 — the timeline panel reads the recorder. */
+    fun tl(): Timelapse? = timelapse
+
     private fun exportTimelapse(seconds: Int) {
         val d = doc ?: return
         val tl = timelapse ?: return
@@ -2817,6 +2828,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 tl.export(this, d, name, seconds) { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } }
             } catch (e: Throwable) { Log.e("InkNest", "timelapse", e); false }
             runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); if (!ok) tl.lastError?.let { Log.e("InkNest", "timelapse export failed", it) }; toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
+        }
+    }
+
+    /** v8 step 9 — export the animation timeline: the frames with their
+     *  per-frame durations, through the same H.264 export path. */
+    fun exportTimeline(durations: Map<String, Int>) {
+        val d = doc ?: return
+        val tl = timelapse ?: return
+        closePanel()
+        showBusy(true, getString(R.string.tl_making, 0))
+        worker.execute {
+            val ok = try {
+                tl.export(this, d, name, 0, { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } }, durations)
+            } catch (e: Throwable) { Log.e("InkNest", "timeline", e); false }
+            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); if (!ok) tl.lastError?.let { Log.e("InkNest", "timeline export failed", it) }; toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
         }
     }
 

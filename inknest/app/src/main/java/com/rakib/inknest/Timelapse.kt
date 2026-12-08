@@ -27,6 +27,11 @@ class Timelapse(private val projectDir: File) {
     companion object {
         /** v8 step 8 — frames are bounded, not unbounded: the oldest go once the cap is hit. */
         const val MAX_FRAMES = 600
+        /** v8 step 9 — how long one frame shows in the timeline / export by default. */
+        const val DEFAULT_FRAME_MS = 100
+        /** v8 step 9 — per-frame duration limits in the timeline. */
+        const val MIN_FRAME_MS = 33
+        const val MAX_FRAME_MS = 5000
     }
 
     private val dir = File(projectDir, "timelapse")
@@ -41,6 +46,11 @@ class Timelapse(private val projectDir: File) {
     /** Last capture/export failure, for the UI to describe what went wrong. */
     @Volatile var lastError: Throwable? = null
         private set
+    /** v8 step 9 — per-frame durations (ms) for the animation timeline,
+     *  keyed by frame file name. Only frames that differ from the default
+     *  are stored; persisted in timelapse/durations.json. */
+    private val durations = HashMap<String, Int>()
+    private val durationsFile get() = File(dir, "durations.json")
 
     init {
         // Number from the highest existing frame index, not the count: if a middle frame was
@@ -48,6 +58,52 @@ class Timelapse(private val projectDir: File) {
         exec.execute {
             count = frames().mapNotNull { it.name.removePrefix("f").removeSuffix(".jpg").toIntOrNull() }.maxOrNull() ?: 0
             prune()
+            loadDurations()
+        }
+    }
+
+    private fun loadDurations() {
+        try {
+            val f = durationsFile
+            if (!f.exists()) return
+            val j = org.json.JSONObject(f.readText())
+            for (k in j.keys()) {
+                val ms = j.optInt(k, DEFAULT_FRAME_MS).coerceIn(MIN_FRAME_MS, MAX_FRAME_MS)
+                if (k.matches(Regex("f\\d+\\.jpg"))) durations[k] = ms
+            }
+        } catch (_: Throwable) { durations.clear() }
+    }
+
+    private fun saveDurations() {
+        // Runs on the timelapse executor: one writer, no races with capture.
+        exec.execute {
+            try {
+                dir.mkdirs()
+                val j = org.json.JSONObject()
+                synchronized(durations) { for ((k, v) in durations) j.put(k, v) }
+                durationsFile.writeText(j.toString())
+            } catch (_: Throwable) { }
+        }
+    }
+
+    /** How long [f] shows in the timeline/export, in ms. */
+    fun frameDuration(f: File): Int = synchronized(durations) { durations[f.name] ?: DEFAULT_FRAME_MS }
+
+    /** Sets [f]'s duration (clamped) and persists it. */
+    fun setFrameDuration(f: File, ms: Int) {
+        synchronized(durations) { durations[f.name] = ms.coerceIn(MIN_FRAME_MS, MAX_FRAME_MS) }
+        saveDurations()
+    }
+
+    /** A copy of the durations map, for the export. */
+    fun durationsSnapshot(): Map<String, Int> = synchronized(durations) { HashMap(durations) }
+
+    /** Deletes one frame (timeline trim). Its duration entry goes with it. */
+    fun deleteFrame(f: File) {
+        exec.execute {
+            try { f.delete() } catch (_: Throwable) { }
+            synchronized(durations) { durations.remove(f.name) }
+            saveDurations()
         }
     }
 
@@ -105,7 +161,10 @@ class Timelapse(private val projectDir: File) {
     }
 
     fun clear() {
-        exec.execute { dir.deleteRecursively(); count = 0 }
+        exec.execute {
+            dir.deleteRecursively(); count = 0
+            synchronized(durations) { durations.clear() }
+        }
     }
 
     fun shutdown() = exec.shutdown()
@@ -113,8 +172,10 @@ class Timelapse(private val projectDir: File) {
     /**
      * Encodes the frames into an H.264 MP4 of about [seconds] seconds (0 = one frame each at 30 fps),
      * ending on the finished picture for 2 seconds. Saves it to Movies/InkNest. Returns true on success.
+     * v8 step 9 — [durations] (ms per frame file name) overrides the uniform timing: each frame is
+     * held for its own duration, as set in the animation timeline.
      */
-    fun export(ctx: Context, doc: Document, name: String, seconds: Int, onProgress: (Float) -> Unit): Boolean {
+    fun export(ctx: Context, doc: Document, name: String, seconds: Int, onProgress: (Float) -> Unit, durations: Map<String, Int>? = null): Boolean {
         // Snapshot the frames and skip any file written in the last second: capture may still
         // be writing the newest JPEG, and decoding a partial file would emit a white frame.
         val recentCutoff = System.currentTimeMillis() - 1000
@@ -122,7 +183,18 @@ class Timelapse(private val projectDir: File) {
         if (files.isEmpty()) { lastError = IllegalStateException("No timelapse frames to export"); return false }
         val (w, h) = frameSize(doc)
         val fps = 30
-        val body = if (seconds <= 0) files.size else (seconds * fps)
+        // v8 step 9 — with per-frame durations, each source frame maps to as many output
+        // frames as its duration needs (at least one); without them the old uniform timing applies.
+        val frameForOutput: IntArray? = if (durations != null) {
+            val counts = files.map { ms ->
+                (((durations[ms.name] ?: DEFAULT_FRAME_MS).coerceIn(MIN_FRAME_MS, MAX_FRAME_MS) * fps + 999) / 1000).coerceAtLeast(1)
+            }
+            val map = IntArray(counts.sum().coerceAtLeast(1))
+            var o = 0
+            for ((fi, c) in counts.withIndex()) repeat(c) { map[o++] = fi }
+            map
+        } else null
+        val body = frameForOutput?.size ?: if (seconds <= 0) files.size else (seconds * fps)
         val hold = fps * 2
         val total = body + hold
         val tmp = File(ctx.cacheDir, "timelapse_${System.currentTimeMillis()}.mp4")
@@ -165,7 +237,8 @@ class Timelapse(private val projectDir: File) {
                             codec.queueInputBuffer(ix, 0, 0, input * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            val want = if (input >= body) files.size - 1 else ((input.toLong() * files.size) / body).toInt().coerceIn(0, files.size - 1)
+                            val want = if (input >= body) files.size - 1 else (frameForOutput?.getOrNull(input)
+                                ?: ((input.toLong() * files.size) / body).toInt()).coerceIn(0, files.size - 1)
                             if (want != loaded) {
                                 val b = BitmapFactory.decodeFile(files[want].path)
                                 fc.drawColor(0xFFFFFFFF.toInt())

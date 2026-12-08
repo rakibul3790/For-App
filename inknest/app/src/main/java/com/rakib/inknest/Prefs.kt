@@ -232,6 +232,29 @@ class Prefs(ctx: Context) {
         if (json == null) sp.edit().remove("brush_$id").apply() else put("brush_$id", json)
     }
 
+    /** v8 step 9 — favourite brushes (starred in Brush Studio), stored as
+     *  comma-separated ids, most recently starred last. */
+    var brushFavs: List<String>
+        get() = str("brush_favs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = put("brush_favs", v.joinToString(","))
+    fun isBrushFav(id: String): Boolean = id in brushFavs
+    /** Returns true when the brush is now a favourite. */
+    fun toggleBrushFav(id: String): Boolean {
+        val l = brushFavs.toMutableList()
+        val nowFav = if (l.remove(id)) false else { l.add(id); true }
+        brushFavs = l
+        return nowFav
+    }
+    /** v8 step 9 — last-used brushes, most recent first, capped at 8. */
+    var brushRecents: List<String>
+        get() = str("brush_recents", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) = put("brush_recents", v.joinToString(","))
+    fun pushBrushRecent(id: String) {
+        val l = brushRecents.toMutableList()
+        l.remove(id); l.add(0, id)
+        brushRecents = l.take(8)
+    }
+
     private fun ints(k: String): List<Int> =
         str(k, "").split(",").mapNotNull { it.trim().toIntOrNull() }
     private fun setInts(k: String, v: List<Int>) = put(k, v.joinToString(","))

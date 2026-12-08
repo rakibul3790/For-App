@@ -602,4 +602,33 @@
     <string name="ref_add">Add reference</string>
     <string name="ref_close_all">Close all references</string>
     <string name="ref_opacity">Opacity</string>
+
+    <!-- v8 step 9: PSD import, animation timeline, brush library -->
+    <string name="import_psd">Import PSD file (.psd)</string>
+    <string name="psd_import_name">PSD Import</string>
+    <string name="err_psd_import">Couldn\'t import that PSD file</string>
+    <string name="psd_imported">PSD imported (%1$d layers)</string>
+    <string name="psd_layers_skipped">%1$d layer(s) were skipped (too many layers for this canvas)</string>
+    <string name="timeline">Animation Timeline</string>
+    <string name="timeline_open">Animation Timeline</string>
+    <string name="timeline_total">%1$d frames · %2$.1f s total</string>
+    <string name="timeline_frame_label">Frame %1$d of %2$d</string>
+    <string name="timeline_frames_title">Frames</string>
+    <string name="timeline_play">Play</string>
+    <string name="timeline_pause">Pause</string>
+    <string name="timeline_duration">Frame duration</string>
+    <string name="timeline_duration_hint">How long this frame shows in the video.</string>
+    <string name="timeline_delete_frame">Delete frame</string>
+    <string name="timeline_delete_frame_q">Remove this frame from the animation?</string>
+    <string name="timeline_frame_deleted">Frame deleted</string>
+    <string name="timeline_export">Export animation video</string>
+    <string name="timeline_export_hint">Exports the frames with their durations as an MP4 video, saved to Movies/InkNest.</string>
+    <string name="brush_search_hint">Search brushes…</string>
+    <string name="brush_search_empty">No brushes match that search.</string>
+    <string name="brush_search_results">%1$d brush(es) found</string>
+    <string name="brush_favourites">Favourites</string>
+    <string name="brush_recent">Recent</string>
+    <string name="brush_no_favourites">No favourites yet. Tap the star on a brush to keep it here.</string>
+    <string name="brush_no_recent">No recent brushes yet.</string>
+    <string name="quick_size">Quick size</string>
 </resources>
