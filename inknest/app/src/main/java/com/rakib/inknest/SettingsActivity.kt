@@ -215,10 +215,23 @@ class SettingsActivity : BaseActivity() {
         val tl = group(getString(R.string.timelapse))
         switchRow(tl, Icon.FILE, getString(R.string.record_timelapse), getString(R.string.record_timelapse_hint), prefs.timelapseEnabled) { prefs.timelapseEnabled = it }
 
-        // Gestures
+        // Gestures — v8 step 7: each finger shortcut picks one action (nothing,
+        // the Quick menu, or a single action) instead of a fixed on/off.
         val ges = group(getString(R.string.gestures))
-        switchRow(ges, Icon.UNDO, getString(R.string.two_finger_undo), null, prefs.twoFingerUndo) { prefs.twoFingerUndo = it }
-        switchRow(ges, Icon.REDO, getString(R.string.three_finger_redo), null, prefs.threeFingerRedo) { prefs.threeFingerRedo = it }
+        fun gesturePicker(titleRes: Int, current: String, onPick: (String) -> Unit) {
+            row(ges, Icon.GESTURE, getString(titleRes), null, valueText(QuickActions.gestureLabel(this, current))) {
+                dialogBuilder().setTitle(titleRes)
+                    .setItems(QuickActions.GESTURE_CHOICES.map { QuickActions.gestureLabel(this, it) }.toTypedArray()) { _, w ->
+                        onPick(QuickActions.GESTURE_CHOICES[w]); build()
+                    }.show()
+            }
+        }
+        gesturePicker(R.string.two_finger_tap, prefs.twoFingerAction) { prefs.twoFingerAction = it }
+        gesturePicker(R.string.three_finger_tap, prefs.threeFingerAction) { prefs.threeFingerAction = it }
+        gesturePicker(R.string.long_press_canvas, prefs.longPressAction) { prefs.longPressAction = it }
+        row(ges, Icon.MORE, getString(R.string.quick_menu), getString(R.string.quick_menu_hint), chevron()) {
+            showQuickMenuEditor(this, prefs)
+        }
         row(ges, Icon.PAN, getString(R.string.gestures), getString(R.string.gestures_hint), null)
 
         // Interface

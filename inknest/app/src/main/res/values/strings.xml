@@ -169,6 +169,26 @@
     <string name="general">General</string>
     <string name="gestures">Finger gestures</string>
     <string name="gestures_hint">Pinch to zoom and rotate, drag with one finger to move (when S Pen Only is on).</string>
+    <string name="two_finger_tap">Two-finger tap</string>
+    <string name="three_finger_tap">Three-finger tap</string>
+    <string name="long_press_canvas">Long-press on canvas</string>
+    <string name="gesture_none">Nothing</string>
+    <string name="gesture_quick_menu">Quick menu</string>
+    <string name="minimap">Minimap</string>
+    <string name="minimap_hint">Small live overview of the whole canvas. Drag inside it to move around.</string>
+    <string name="quick_menu">Quick menu</string>
+    <string name="quick_menu_hint">Hold a finger on the canvas to open it. Drag to an option and release to use it.</string>
+    <string name="quick_colour">Colour</string>
+    <string name="quick_fit">Fit</string>
+    <string name="quick_flip">Flip</string>
+    <string name="quick_rotate">Rotate</string>
+    <string name="quick_smudge">Smudge</string>
+    <string name="quick_more_title">Quick menu actions</string>
+    <string name="quick_more_hint">Tap an action to add it to the Quick menu, or tap one already in the menu to remove it.</string>
+    <string name="quick_in_menu">In menu</string>
+    <string name="quick_tap_to_add">Tap to add</string>
+    <string name="quick_min_one">The Quick menu needs at least one action</string>
+    <string name="quick_menu_full">The Quick menu is full (12 actions)</string>
     <string name="grain">Paper grain</string>
     <string name="grayscale_check">Grayscale value check</string>
     <string name="grayscale_hint">Shows the picture in grey so you can judge light and shadow.</string>
@@ -470,7 +490,6 @@
     <string name="taper_end">Thin end</string>
     <string name="taper_hint">Makes the beginning and the end of each stroke thinner, like a real pen lift.</string>
     <string name="taper_start">Thin start</string>
-    <string name="three_finger_redo">Three-finger tap = Redo</string>
     <string name="tilt_shading">Tilt shading</string>
     <string name="timelapse">Timelapse</string>
     <string name="timelapse_empty">Nothing recorded yet. Draw and it records by itself.</string>
@@ -501,7 +520,6 @@
     <string name="trash">Trash</string>
     <string name="trash_empty">Nothing here yet</string>
     <string name="trash_hint">Tap a project to restore or delete it.</string>
-    <string name="two_finger_undo">Two-finger tap = Undo</string>
     <string name="undo">Undo</string>
     <string name="undo_last_line">Remove last line</string>
     <string name="ungroup">Ungroup (keep layers)</string>
@@ -532,7 +550,7 @@
     <string name="zoom_in">Zoom in</string>
     <string name="zoom_out">Zoom out</string>
     <string name="rotation_angle">Rotation</string>
-    <string name="double_tap_hint">Tip: Double-tap a tool to open its settings</string>
+    <string name="double_tap_hint">Tip: Long-press or double-tap a tool to open its settings</string>
 
     <!-- v8 step 4: text tool -->
     <string name="tool_text">Text</string>

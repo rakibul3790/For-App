@@ -9,6 +9,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -22,8 +23,9 @@ import kotlin.math.sin
 
 /**
  * The drawing surface. Handles pen input, finger gestures (pan / pinch-zoom / rotate,
- * two-finger tap = undo, three-finger tap = redo), the eyedropper and fill taps, and draws
- * the paper, layers and guides through a view matrix.
+ * configurable two- / three-finger taps and a long-press that opens the Quick pie
+ * menu), the eyedropper and fill taps, and draws the paper, layers and guides
+ * through a view matrix.
  */
 @SuppressLint("ViewConstructor")
 class CanvasView(ctx: Context) : View(ctx) {
@@ -39,6 +41,12 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onViewChanged()
         fun onUndoGesture()
         fun onRedoGesture()
+        /** v8 step 7 — a finger gesture (or the long-press) asked for an action
+         *  that is not Undo/Redo: an action id (a QuickAction id). */
+        fun onGestureAction(action: String)
+        /** v8 step 7 — a finger held still on the canvas: open the Quick pie
+         *  menu at the touch point (view px). */
+        fun onQuickMenuRequested(x: Float, y: Float)
         fun onStylusSeen()
         fun onLayerBlocked()
         fun onError(where: String, e: Throwable)
@@ -68,6 +76,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         private const val M_TEXT_TAP = 10
         /** v8 step 4 — Text tool: dragging an existing text layer to move it. */
         private const val M_TEXT_DRAG = 11
+        /** v8 step 7 — the Quick pie menu is open: the touch stream that opened
+         *  it is forwarded to the pie (drag to pick, release to select). */
+        private const val M_QUICK = 12
     }
 
     var listener: Listener? = null
@@ -85,8 +96,17 @@ class CanvasView(ctx: Context) : View(ctx) {
     var customGridEdit = false
         set(v) { field = v; invalidate() }
     var stylusButtonAction = "eraser"
-    var twoFingerUndo = true
-    var threeFingerRedo = true
+    /** v8 step 7 — configurable finger gestures: action ids ("NONE", "QUICK"
+     *  or a QuickAction id). Two-finger tap defaults to Undo, three-finger
+     *  tap to Redo, long-press on the canvas to the Quick pie menu. */
+    var twoFingerAction = "UNDO"
+    var threeFingerAction = "REDO"
+    var longPressAction = "QUICK"
+    /** v8 step 7 — while the pie is open, the touch stream that opened it is
+     *  forwarded here (the pie view cannot receive it itself: the stream
+     *  belongs to the view that got ACTION_DOWN). Set by the activity when
+     *  the pie opens, cleared when it closes. */
+    var quickPieForwarder: ((MotionEvent) -> Boolean)? = null
     var eyedropperArmed = false
     var quickShape = true
     var selectMode = SelectMode.LASSO
@@ -149,6 +169,10 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var anchorX = 0f
     private var anchorY = 0f
     private val holdCheck = Runnable { tryQuickShape() }
+    /** v8 step 7 — long-press on the canvas (finger, S Pen Only on): hold still
+     *  ~450 ms and the Quick pie menu opens instead of panning. Fires once,
+     *  only if the finger has not moved or lifted; any move cancels it. */
+    private val longPressCheck = Runnable { fireLongPress() }
     private val lasso = android.graphics.Path()
     private var lassoN = 0
     private var selSX = 0f
@@ -326,6 +350,26 @@ class CanvasView(ctx: Context) : View(ctx) {
     fun setCanvasRotation(degrees: Float) {
         val r = rotationOf(viewM)
         viewM.postRotate(degrees - r, width / 2f, height / 2f)
+        changed()
+    }
+
+    /** v8 step 7 — the part of the document currently visible, in doc px
+     *  (for the minimap's viewport rectangle). */
+    fun viewportDocRect(): RectF {
+        val d = doc ?: return RectF()
+        val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        inv.mapRect(r)
+        r.intersect(0f, 0f, d.width.toFloat(), d.height.toFloat())
+        return r
+    }
+
+    /** v8 step 7 — pan so the given doc point sits in the middle of the view
+     *  (minimap drag / tap). No clamping: like an ordinary pan, the paper
+     *  may be pushed partly off-screen. */
+    fun centerOnDocPoint(docX: Float, docY: Float) {
+        val p = floatArrayOf(docX, docY)
+        viewM.mapPoints(p)
+        viewM.postTranslate(width / 2f - p[0], height / 2f - p[1])
         changed()
     }
 
@@ -690,6 +734,11 @@ class CanvasView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_POINTER_UP -> if (mode == M_GESTURE) startGesture(e, e.actionIndex)
             MotionEvent.ACTION_UP -> onUp(e)
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressCheck)
+                // v8 step 7 — a system cancel while the pie is open closes it:
+                // the pie never gets the rest of the stream, so it would
+                // otherwise stay open with no finger down.
+                if (mode == M_QUICK) quickPieForwarder?.invoke(e)
                 if (mode == M_DRAW) cancelStroke()
                 // A system cancel mid-transform must revert it: moveXform() mutates the
                 // floating matrix in place, and Done would otherwise commit a transform
@@ -783,10 +832,43 @@ class CanvasView(ctx: Context) : View(ctx) {
         } else {
             mode = M_PAN
             panId = e.getPointerId(0); panLastX = e.x; panLastY = e.y
+            // v8 step 7 — arm the long-press: hold still ~450 ms and the Quick
+            // pie menu (or the configured long-press action) fires instead of
+            // panning. Any move past a small slop cancels it (onMove).
+            if (longPressAction != GestureIds.NONE) {
+                removeCallbacks(longPressCheck)
+                postDelayed(longPressCheck, 450)
+            }
+        }
+    }
+
+    /** v8 step 7 — the long-press fired: the finger is still down and has not
+     *  moved. Haptic, then open the pie (or run the configured action) and
+     *  switch to M_QUICK so the rest of this touch stream goes to the pie. */
+    private fun fireLongPress() {
+        if (mode != M_PAN) return
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        mode = M_QUICK
+        if (longPressAction == GestureIds.QUICK) listener?.onQuickMenuRequested(downX, downY)
+        else dispatchGesture(longPressAction)
+    }
+
+    /** v8 step 7 — run a configured gesture action: Undo / Redo go through
+     *  the existing callbacks, anything else through onGestureAction. */
+    private fun dispatchGesture(action: String) {
+        when (action) {
+            GestureIds.NONE -> {}
+            "UNDO" -> listener?.onUndoGesture()
+            "REDO" -> listener?.onRedoGesture()
+            else -> listener?.onGestureAction(action)
         }
     }
 
     private fun onPointerDown(e: MotionEvent) {
+        // v8 step 7 — a second finger cancels a pending long-press, and while
+        // the pie is open extra fingers are ignored (the pie owns the choice).
+        removeCallbacks(longPressCheck)
+        if (mode == M_QUICK) return
         maxPointers = max(maxPointers, e.pointerCount)
         if (isPen(e, e.actionIndex)) return
         when (mode) {
@@ -820,11 +902,16 @@ class CanvasView(ctx: Context) : View(ctx) {
         when (mode) {
             M_DRAW -> moveStroke(e)
             M_GESTURE -> moveGesture(e)
+            // v8 step 7 — the pie is open: forward the stream to it (drag to
+            // pick, release to select). The canvas itself does not pan.
+            M_QUICK -> quickPieForwarder?.invoke(e)
             M_PAN -> {
                 val i = e.findPointerIndex(panId)
                 if (i < 0) return
                 val x = e.getX(i); val y = e.getY(i)
                 if (hypot(x - downX, y - downY) > context.dp(6)) gestureMoved = true
+                // v8 step 7 — the finger moved: this is a pan, not a hold.
+                if (hypot(x - downX, y - downY) > context.dp(10)) removeCallbacks(longPressCheck)
                 viewM.postTranslate(x - panLastX, y - panLastY)
                 panLastX = x; panLastY = y
                 changed()
@@ -858,10 +945,13 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     private fun onUp(e: MotionEvent) {
+        removeCallbacks(longPressCheck)
         when (mode) {
             M_LASSO -> finishSelection(e)
             M_SHAPE -> finishShape()
             M_XFORM -> { /* transform stays floating until Done */ }
+            // v8 step 7 — the pie is open: the release is the pie's selection.
+            M_QUICK -> quickPieForwarder?.invoke(e)
             M_GUIDE -> {
                 val d = doc
                 if (d != null && hypot(guideEX - guideSX, guideEY - guideSY) * currentScale() > context.dp(12)) {
@@ -875,8 +965,11 @@ class CanvasView(ctx: Context) : View(ctx) {
                 // Never undo/redo while pixels are lifted into a floating selection: the
                 // undo would restore tiles underneath the cut and duplicate content on commit.
                 if (floating == null && !gestureMoved && dt < 400) {
-                    if (maxPointers == 2 && twoFingerUndo) listener?.onUndoGesture()
-                    else if (maxPointers >= 3 && threeFingerRedo) listener?.onRedoGesture()
+                    // v8 step 7 — two / three-finger taps run the configured
+                    // action instead of being hard-wired to Undo / Redo.
+                    val action = if (maxPointers == 2) twoFingerAction
+                        else if (maxPointers >= 3) threeFingerAction else GestureIds.NONE
+                    dispatchGesture(action)
                 }
             }
             M_TAP -> {

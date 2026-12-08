@@ -118,6 +118,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private val tools = HashMap<CanvasView.Tool, IconButton>()
 
     private var openPanel = ""
+    /** v8 step 7 — the minimap overlay (null while hidden) and the Quick pie
+     *  menu overlay (null while closed). Both are rebuilt by buildChrome(). */
+    private var minimap: MinimapView? = null
+    private var quickPie: QuickPieView? = null
     private var colorPanel: ColorPanel? = null
     private var layersPanel: LayersPanel? = null
     private var brushPanel: BrushPanel? = null
@@ -240,6 +244,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onBackPressed() {
         when {
             doc == null -> super.onBackPressed()
+            // v8 step 7 — the pie is open: Back closes it, nothing else.
+            quickPie != null -> closeQuickPie()
             openPanel.isNotEmpty() -> closePanel()
             uiHidden -> setUiHidden(false)
             else -> { saveNow(); finish() }
@@ -298,6 +304,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // with everything else — drop the stale references.
         colorSetPanel = null
         colorSetScrim = null
+        // v8 step 7 — the minimap and the pie are overlays; the pie is
+        // transient (a rebuild closes it) and lives on `root`, not `ui`, so
+        // remove it explicitly — ui.removeAllViews() would not reach it.
+        // The minimap lives on `ui` and is removed with everything else.
+        quickPie?.let { root.removeView(it) }
+        minimap = null
+        quickPie = null
+        canvas.quickPieForwarder = null
         tools.clear()
         val keepTool = if (::canvas.isInitialized) canvas.tool else CanvasView.Tool.BRUSH
         val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
@@ -415,6 +429,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         restoreBtn.elevation = dp(6).toFloat()
         restoreBtn.visibility = View.GONE
         ui.addView(restoreBtn, flp(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
+
+        // v8 step 7 — the minimap overlay (mockup A8: bottom-left above the
+        // bottom pill; B8: right side in landscape).
+        updateMinimap()
 
         reference?.let { ui.addView(it.card) }
 
@@ -614,8 +632,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.gamma = prefs.gamma
         canvas.spenOnly = prefs.spenSupported && prefs.spenOnly
         canvas.stylusButtonAction = prefs.spenButton
-        canvas.twoFingerUndo = prefs.twoFingerUndo
-        canvas.threeFingerRedo = prefs.threeFingerRedo
+        // v8 step 7 — the finger gestures are configurable (Settings → Gestures).
+        canvas.twoFingerAction = prefs.twoFingerAction
+        canvas.threeFingerAction = prefs.threeFingerAction
+        canvas.longPressAction = prefs.longPressAction
         canvas.quickShape = prefs.quickShape
         canvas.liquifyMode = try { LiquifyMode.valueOf(prefs.liquifyMode) } catch (e: Exception) { LiquifyMode.PUSH }
         canvas.liquifySize = prefs.liquifySize
@@ -693,6 +713,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             b.contentDescription = getString(label)
             b.tooltipText = getString(label)
             b.onClick { toolTapped(t) }
+            // v8 step 7 — long-press opens the tool's settings too: the
+            // double-tap was undiscoverable, so both gestures now work.
+            b.setOnLongClickListener { openToolSettings(t); true }
             tools[t] = b
             row.addView(b, llp(dp(44), dp(44)))
         }
@@ -1071,15 +1094,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (t == lastTapTool && now - lastTapTime < 380) {
             // double tap: straight to the settings
             lastTapTime = 0
-            if (canvas.tool != t) selectTool(t, openIfSame = false)
-            when (t) {
-                CanvasView.Tool.BRUSH, CanvasView.Tool.SMUDGE, CanvasView.Tool.ERASER -> showPanel("brush", brushSettings = true)
-                else -> showPanel(ownPanel(t))
-            }
+            openToolSettings(t)
             return
         }
         lastTapTool = t; lastTapTime = now
         selectTool(t, openIfSame = true)
+    }
+
+    /** v8 step 7 — open a tool's settings panel (double-tap or long-press on
+     *  the tool button). Selects the tool first if another one is active. */
+    private fun openToolSettings(t: CanvasView.Tool) {
+        if (canvas.tool != t) selectTool(t, openIfSame = false)
+        when (t) {
+            CanvasView.Tool.BRUSH, CanvasView.Tool.SMUDGE, CanvasView.Tool.ERASER -> showPanel("brush", brushSettings = true)
+            else -> showPanel(ownPanel(t))
+        }
     }
 
     private fun ownPanel(t: CanvasView.Tool): String = when (t) {
@@ -1138,6 +1167,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         else { bottomBar.visibility = vis; updateTopBar() } // updateTopBar() now reconciles the portrait bar too (visibility + translation + alpha)
         if (h) closePanel()
         reference?.card?.visibility = vis
+        // v8 step 7 — the minimap hides with the rest of the interface.
+        minimap?.visibility = vis
         restoreBtn.visibility = if (h) View.VISIBLE else View.GONE
         updateSidebar()
     }
@@ -1773,6 +1804,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(label(getString(R.string.vertical_mode_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.flip_canvas), canvas.flipped) { canvas.flip() })
         c.addView(label(getString(R.string.flip_hint), 11f, C.TEXT2))
+        // v8 step 7 — the minimap overlay: a small live overview of the whole
+        // canvas (bottom-left in portrait, right side in landscape).
+        c.addView(switchRow(getString(R.string.minimap), prefs.minimapShown) {
+            prefs.minimapShown = it; updateMinimap()
+        })
+        c.addView(label(getString(R.string.minimap_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.grayscale_check), canvas.grayscale) { canvas.setGray(it) })
         c.addView(label(getString(R.string.grayscale_hint), 11f, C.TEXT2))
         // v8 step 2 — rotation slider + readout, the same control the top-bar angle
@@ -1900,21 +1937,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             actionButton(getString(R.string.export)) { showPanel("export") },
             actionButton(getString(R.string.adjustments)) { showPanel("adjust") },
             actionButton(getString(R.string.import_image_layer)) { requestLayerImage() },
-            actionButton(getString(R.string.settings)) {
-                // The top bar carries no project name / zoom text; pass the info
-                // along so Settings can show it instead.
-                startActivity(Intent(this, SettingsActivity::class.java).apply {
-                    putExtra("proj_name", name)
-                    putExtra("proj_zoom", "${(canvas.currentScale() * 100).roundToInt()}%")
-                    putExtra("proj_layer", d.active.name)
-                    putExtra("proj_size", "${d.width} × ${d.height}")
-                })
-            }
+            actionButton(getString(R.string.settings)) { openSettings() }
         )))
         // v8 step 2 — double-tap hint: nothing in the app said double-tapping a
         // tool opens its settings. (The same tip also toasts once on first open.)
         c.addView(label(getString(R.string.double_tap_hint), 12f, C.TEXT2).apply { setPadding(0, dp(12), 0, 0) })
         return card(R.string.more, c)
+    }
+
+    /** v8 step 7 — open Settings, passing the current project info along (the
+     *  top bar carries no project name / zoom text; Settings shows it instead).
+     *  Shared by the More panel and the Quick menu's Settings action. */
+    private fun openSettings() {
+        val d = doc ?: return
+        startActivity(Intent(this, SettingsActivity::class.java).apply {
+            putExtra("proj_name", name)
+            putExtra("proj_zoom", "${(canvas.currentScale() * 100).roundToInt()}%")
+            putExtra("proj_layer", d.active.name)
+            putExtra("proj_size", "${d.width} × ${d.height}")
+        })
     }
 
     // ------------------------------------------------------------ document changes
@@ -1928,6 +1969,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         doc?.ensureLineArtOnTop()
         scheduleSave()
         updateUndoButtons()
+        // v8 step 7 — the picture changed: re-render the minimap thumbnail.
+        minimap?.refreshThumb()
         onViewChanged()
     }
 
@@ -2123,6 +2166,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.invalidate()
         layersPanel?.refresh()
         if (openPanel == "more") showPanel("more")
+        // v8 step 7 — the picture changed: re-render the minimap thumbnail.
+        minimap?.refreshThumb()
         scheduleSave()
     }
 
@@ -2190,6 +2235,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (canvas.tool == CanvasView.Tool.BRUSH) prefs.pushHistory(color)
         layersPanel?.refreshThumbs()
         recordFrame()
+        // v8 step 7 — the picture changed: re-render the minimap thumbnail.
+        minimap?.refreshThumb()
         scheduleSave()
     }
 
@@ -2461,6 +2508,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // as the user pinches / rotates, not only when a panel opens.
         updateZoomLabel()
         updateAngleLabel()
+        // v8 step 7 — the minimap's viewport rectangle follows every pan/zoom.
+        minimap?.invalidate()
         // Live zoom % / current layer are shown in the View panel (and in Settings).
         if (openPanel == "view") {
             val d = doc
@@ -2471,6 +2520,99 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onUndoGesture() = doUndo()
     override fun onRedoGesture() = doRedo()
+
+    /** v8 step 7 — a finger gesture (or the long-press) asked for an action
+     *  that is not Undo/Redo. Runs it, or ignores an unknown id. */
+    override fun onGestureAction(action: String) {
+        val a = QuickAction.byId(action) ?: return
+        runQuickAction(a)
+    }
+
+    /** v8 step 7 — run one QuickAction (pie selection or gesture shortcut). */
+    private fun runQuickAction(a: QuickAction) {
+        when (a) {
+            QuickAction.BRUSH -> selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
+            QuickAction.ERASER -> selectTool(CanvasView.Tool.ERASER, openIfSame = false)
+            QuickAction.SMUDGE -> selectTool(CanvasView.Tool.SMUDGE, openIfSame = false)
+            QuickAction.FILL -> selectTool(CanvasView.Tool.FILL, openIfSame = false)
+            QuickAction.SELECT -> selectTool(CanvasView.Tool.SELECT, openIfSame = false)
+            QuickAction.SHAPE -> selectTool(CanvasView.Tool.SHAPE, openIfSame = false)
+            QuickAction.TEXT -> selectTool(CanvasView.Tool.TEXT, openIfSame = false)
+            QuickAction.COLOUR -> showPanel("color")
+            QuickAction.DROPPER -> armEyedropper()
+            QuickAction.UNDO -> doUndo()
+            QuickAction.REDO -> doRedo()
+            QuickAction.LAYERS -> togglePanel("layers")
+            QuickAction.ZOOM -> canvas.fitToScreen()
+            QuickAction.FLIP -> canvas.flip()
+            QuickAction.ROTATE -> canvas.resetRotation()
+            QuickAction.SAVE -> { saveNow(); flash(getString(R.string.saved)) }
+            QuickAction.SETTINGS -> openSettings()
+        }
+    }
+
+    /** v8 step 7 — the canvas asked for the Quick pie menu at (x, y). The pie
+     *  is added to `root` (not `ui`: `ui` has window-inset padding, `root`
+     *  shares the canvas's coordinates, so the forwarded touch stream lines
+     *  up). The canvas forwards the rest of this touch stream to the pie. */
+    override fun onQuickMenuRequested(x: Float, y: Float) {
+        if (quickPie != null || !::root.isInitialized) return
+        val pie = QuickPieView(this, prefs.quickPieActions(), x, y,
+            onAction = { a -> closeQuickPie(); runQuickAction(a) },
+            onMore = { closeQuickPie(); showQuickMenuEditor(this, prefs) },
+            onClose = { closeQuickPie() })
+        root.addView(pie, FrameLayout.LayoutParams(MATCH, MATCH))
+        quickPie = pie
+        canvas.quickPieForwarder = { ev -> pie.onTouchEvent(ev) }
+        pie.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+    }
+
+    private fun closeQuickPie() {
+        quickPie?.let { root.removeView(it) }
+        quickPie = null
+        if (::canvas.isInitialized) canvas.quickPieForwarder = null
+    }
+
+    /** v8 step 7 — (re)build the minimap overlay for the current orientation
+     *  and the saved on/off setting. Portrait: bottom-left, above the bottom
+     *  pill. Landscape: the side opposite the tool strip. The view is sized
+     *  from the document's aspect ratio (112dp wide, at most 200dp tall). */
+    private fun updateMinimap() {
+        minimap?.let { ui.removeView(it) }
+        minimap = null
+        if (!prefs.minimapShown || !::canvas.isInitialized || doc == null) return
+        val d = doc!!
+        val w = dp(112)
+        val h = min(dp(200), dp(20) + (w * d.height.toFloat() / max(1, d.width)).toInt())
+        val mm = MinimapView(this, canvas)
+        val vertical = prefs.verticalMode
+        val gravity = if (vertical) Gravity.BOTTOM or Gravity.START
+            else Gravity.CENTER_VERTICAL or (if (prefs.leftHanded) Gravity.START else Gravity.END)
+        val lp = flp(w, h, gravity).apply {
+            if (vertical) { bottomMargin = dp(78); leftMargin = dp(10); rightMargin = dp(10) }
+            else { leftMargin = dp(10); rightMargin = dp(10) }
+        }
+        ui.addView(mm, lp)
+        mm.visibility = if (uiHidden) View.GONE else View.VISIBLE
+        minimap = mm
+        mm.refreshThumb()
+        // The portrait side column is centred on the same (left) edge: if the
+        // minimap reaches up into it, shrink the minimap so it sits below the
+        // column instead of overlapping it. The thumbnail letterboxes inside
+        // the smaller box, so it stays correct.
+        if (vertical) mm.post {
+            val m = minimap ?: return@post
+            if (m !== mm || !::sideBar.isInitialized || sideBar.visibility != View.VISIBLE) return@post
+            val loc = IntArray(2); m.getLocationOnScreen(loc)
+            val sloc = IntArray(2); sideBar.getLocationOnScreen(sloc)
+            val overlap = (sloc[1] + sideBar.height) - loc[1]
+            if (overlap > 0) {
+                val lp2 = m.layoutParams
+                val newH = (m.height - overlap - dp(8)).coerceAtLeast(dp(64))
+                if (newH < m.height) { lp2.height = newH; m.layoutParams = lp2 }
+            }
+        }
+    }
 
     override fun onStylusSeen() {
         if (prefs.spenSupported) return

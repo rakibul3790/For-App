@@ -365,7 +365,7 @@ class StrokeEngine(
 
     fun end() {
         // Rope mode always draws the final segment to the raw point, even with
-        // the strength slider at 0 (which would otherwise make stab 0).
+        // the stabilizer slider at 0 (which would otherwise make stab 0).
         if (brush.stabMode == 2 || stab > 0.01f) segment(sx, sy, sp, st, rx, ry, rp, rt, ro)
         // End taper: the last dabs were held back; draw them getting thinner towards the end.
         if (pending.isNotEmpty()) {

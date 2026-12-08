@@ -53,12 +53,28 @@ class Prefs(ctx: Context) {
         get() = fl("pressure_curve", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("pressure_curve", v).apply() }
     val gamma: Float get() = exp((pressureCurve - 0.5f) * 2.2f)
-    var twoFingerUndo: Boolean
-        get() = sp.getBoolean("two_finger_undo", true)
-        set(v) = putB("two_finger_undo", v)
-    var threeFingerRedo: Boolean
-        get() = sp.getBoolean("three_finger_redo", true)
-        set(v) = putB("three_finger_redo", v)
+    /** v8 step 7 — gesture shortcuts: an action id ("NONE", "QUICK" or a
+     *  QuickAction id). Two-finger tap defaults to Undo, three-finger tap to
+     *  Redo, long-press on the canvas to the Quick pie menu. */
+    var twoFingerAction: String
+        get() = str("gesture_two", "UNDO").let { if (GestureIds.isValid(it)) it else "UNDO" }
+        set(v) = put("gesture_two", v)
+    var threeFingerAction: String
+        get() = str("gesture_three", "REDO").let { if (GestureIds.isValid(it)) it else "REDO" }
+        set(v) = put("gesture_three", v)
+    var longPressAction: String
+        get() = str("gesture_long", "QUICK").let { if (GestureIds.isValid(it)) it else "QUICK" }
+        set(v) = put("gesture_long", v)
+    /** v8 step 7 — Quick pie menu: the ordered action ids, comma-separated. */
+    var quickPie: String
+        get() = str("quick_pie", QuickActions.DEFAULT_PIE.joinToString(",") { it.id })
+        set(v) = put("quick_pie", v)
+    fun quickPieActions(): List<QuickAction> =
+        QuickActions.fromIds(quickPie.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+    /** v8 step 7 — minimap on/off (toggle lives in the View panel). */
+    var minimapShown: Boolean
+        get() = sp.getBoolean("minimap_shown", true)
+        set(v) = putB("minimap_shown", v)
     var leftHanded: Boolean
         get() = sp.getBoolean("left_handed", false)
         set(v) = putB("left_handed", v)
