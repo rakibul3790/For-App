@@ -362,20 +362,32 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     }
 
     /** v8 step 3 — make [l] the Line Art layer: the old line art unlocks, this
-     *  layer locks and moves to the top, and the Colour layer under it becomes active. */
+     *  layer locks and moves to the top, and the Colour layer under it becomes active.
+     *  RECHECK 2 — one undo step now (mode + uid + both layers' locked flags
+     *  + the colour layer if one was created): undoing it used to leave the
+     *  new line art locked on top with the old one unlocked. */
     private fun setAsLineArt(l: Layer) {
-        doc.lineArtLayer()?.let { it.locked = false }
+        val oldArt = doc.lineArtLayer()
+        val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+        val colouring = ColouringEdit(doc.colouringMode, doc.lineArtUid)
+        val oldProps = oldArt?.let { PropsEdit(it, it.props()) }
+        val newProps = PropsEdit(l, l.props())
+        oldArt?.let { it.locked = false }
         doc.lineArtUid = l.uid
         l.locked = true
         doc.ensureLineArtOnTop()
         var colour = doc.colourLayer()
         if (colour == null) {
-            val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
             colour = doc.createLayer(a.getString(R.string.colour_layer))
             doc.layers.add(doc.layers.size - 1, colour)
-            doc.undo.push(e)
         }
         doc.activeIndex = doc.layers.indexOf(colour)
+        val items = ArrayList<UndoEntry>().apply {
+            add(stack); add(colouring)
+            if (oldProps != null) add(oldProps)
+            add(newProps)
+        }
+        doc.undo.push(GroupEdit(items))
         a.flash(a.getString(R.string.line_art_set, l.name))
         changed()
     }

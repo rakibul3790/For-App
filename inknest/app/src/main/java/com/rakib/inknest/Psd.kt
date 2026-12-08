@@ -67,7 +67,67 @@ object PsdWriter {
         val channels: List<Pair<IntArray, ByteArray>> // order: A, R, G, B
     )
 
-    private fun layerPixels(doc: Document, l: Layer): LayerData {
+    /** Applies [matrices] (4x5 colour matrices, Android 0..255 scale) to
+     *  premultiplied pixels in place, in order. A fully transparent pixel
+     *  stays transparent: the un-premultiply step after this zeroes it
+     *  again, whatever the matrix offsets say. */
+    private fun applyMatrices(px: IntArray, matrices: List<FloatArray>) {
+        for (m in matrices) {
+            for (i in px.indices) {
+                val p = px[i]
+                if (p == 0) continue
+                val a = p ushr 24
+                val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
+                val nr = (m[0] * r + m[1] * g + m[2] * b + m[3] * a + m[4]).toInt().coerceIn(0, 255)
+                val ng = (m[5] * r + m[6] * g + m[7] * b + m[8] * a + m[9]).toInt().coerceIn(0, 255)
+                val nb = (m[10] * r + m[11] * g + m[12] * b + m[13] * a + m[14]).toInt().coerceIn(0, 255)
+                val na = (m[15] * r + m[16] * g + m[17] * b + m[18] * a + m[19]).toInt().coerceIn(0, 255)
+                px[i] = (na shl 24) or (nr shl 16) or (ng shl 8) or nb
+            }
+        }
+    }
+
+    /** RECHECK 2 — the colour matrices an adjustment layer contributes to
+     *  each layer below it, in canvas order (lowest adjustment first — the
+     *  canvas wraps the lowest adjustment innermost). The test mirrors
+     *  Renderer.drawRangeWithAdjustments: hidden, disabled, identity and
+     *  clipping-run adjustments apply nothing. The adjustment layer itself
+     *  still exports as an empty layer (Photoshop keeps it); only the
+     *  effect is baked into the pixels below. */
+    private fun bakedMatrices(doc: Document): Array<List<FloatArray>> {
+        val n = doc.layers.size
+        val out = Array(n) { emptyList<FloatArray>() }
+        for (i in 0 until n) {
+            val list = ArrayList<FloatArray>()
+            for (j in i + 1 until n) {
+                val l = doc.layers[j]
+                val a = l.adjustment ?: continue
+                if (!l.visible || !a.enabled || a.isIdentity || !doc.shownInGroup(l) || l.clipping) continue
+                if (j + 1 < n && doc.layers[j + 1].clipping) continue
+                list.add(a.matrix(l.opacity).array)
+            }
+            out[i] = list
+        }
+        return out
+    }
+
+    /** True when [i] may carry baked adjustments. A layer inside a clipping
+     *  run is left alone: the canvas applies the matrix to the run's
+     *  composited result, and baking it into each member would count the
+     *  matrix offsets once per member instead of once. Those layers export
+     *  un-adjusted (the merged composite is still correct). Group
+     *  opacity/blend is likewise approximated: the matrix is baked
+     *  per-layer, while the canvas applies it to the group's composited
+     *  result — identical for normal groups, slightly off for a blended
+     *  group combined with an offset adjustment (brightness / warmth /
+     *  invert). */
+    private fun bakeable(doc: Document, i: Int): Boolean {
+        val l = doc.layers[i]
+        if (l.clipping) return false
+        return i + 1 >= doc.layers.size || !doc.layers[i + 1].clipping
+    }
+
+    private fun layerPixels(doc: Document, l: Layer, matrices: List<FloatArray> = emptyList()): LayerData {
         // v8 step 4 — a text layer has no tiles: render its text to a bitmap
         // instead of exporting an empty layer.
         val t = l.text
@@ -95,6 +155,9 @@ object PsdWriter {
             val px = IntArray(w * h)
             bmp.getPixels(px, 0, w, 0, 0, w, h)
             bmp.recycle()
+            // RECHECK 2 — bake the adjustments above this layer while the
+            // pixels are still premultiplied, exactly as the canvas does.
+            applyMatrices(px, matrices)
             for (i in px.indices) {
                 // Android bitmaps are premultiplied; PSD wants straight colour
                 val v = px[i]
@@ -144,17 +207,23 @@ object PsdWriter {
             val cw = minOf(TILE, w - ox); val ch = minOf(TILE, h - oy)
             for (y in 0 until ch) {
                 val so = y * TILE; val dO = (oy + y) * w + ox
-                for (x in 0 until cw) {
-                    // Android bitmaps are premultiplied; PSD wants straight colour
-                    val v = tilePx[so + x]
-                    val a = v ushr 24
-                    px[dO + x] = if (a == 0) 0 else if (a == 255) v else {
-                        val rr = minOf(255, ((v shr 16) and 255) * 255 / a)
-                        val gg = minOf(255, ((v shr 8) and 255) * 255 / a)
-                        val bb = minOf(255, (v and 255) * 255 / a)
-                        (a shl 24) or (rr shl 16) or (gg shl 8) or bb
-                    }
-                }
+                // Keep the pixels premultiplied for now: the adjustment bake
+                // below runs on premultiplied values, like the canvas.
+                for (x in 0 until cw) px[dO + x] = tilePx[so + x]
+            }
+        }
+        // RECHECK 2 — bake the adjustments above this layer while the
+        // pixels are still premultiplied, exactly as the canvas does.
+        applyMatrices(px, matrices)
+        for (i in px.indices) {
+            // Android bitmaps are premultiplied; PSD wants straight colour
+            val v = px[i]
+            val a = v ushr 24
+            px[i] = if (a == 0) 0 else if (a == 255) v else {
+                val rr = minOf(255, ((v shr 16) and 255) * 255 / a)
+                val gg = minOf(255, ((v shr 8) and 255) * 255 / a)
+                val bb = minOf(255, (v and 255) * 255 / a)
+                (a shl 24) or (rr shl 16) or (gg shl 8) or bb
             }
         }
         val ch = listOf(24, 16, 8, 0).map { encodeChannel(px, w, h, it) }
@@ -200,19 +269,25 @@ object PsdWriter {
                   val alphaLock: Boolean, val hidden: Boolean, val section: Int)
         val recs = ArrayList<Rec>()
         val all = doc.layers.asReversed()
+        // RECHECK 2 — adjustment layers bake into the layers below them.
+        val baked = bakedMatrices(doc)
+        fun matricesFor(revIdx: Int): List<FloatArray> {
+            val di = all.size - 1 - revIdx
+            return if (bakeable(doc, di)) baked[di] else emptyList()
+        }
         var i = 0
         while (i < all.size) {
             val g = doc.groupOf(all[i])
             if (g == null) {
                 val l = all[i]
-                recs += Rec(layerPixels(doc, l), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
+                recs += Rec(layerPixels(doc, l, matricesFor(i)), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
                 i++; continue
             }
             recs += Rec(null, g.name, if (g.blend == LayerBlend.NORMAL) "pass" else blendKey(g.blend), g.opacity, false, false,
                 !g.visible, if (g.collapsed) 2 else 1)
             while (i < all.size && all[i].group == g.uid) {
                 val l = all[i]
-                recs += Rec(layerPixels(doc, l), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
+                recs += Rec(layerPixels(doc, l, matricesFor(i)), l.name, blendKey(l.blend), l.opacity, l.clipping, l.alphaLock, !l.visible, -1)
                 i++
             }
             recs += Rec(null, "</Layer group>", "norm", 1f, false, false, false, 3)

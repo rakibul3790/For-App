@@ -447,8 +447,10 @@ object ProjectStore {
             if (meta == null || meta.width <= 0 || meta.height <= 0) { d.deleteRecursively(); return null }
             updateJson(d) { it.put("modified", System.currentTimeMillis()); it.put("trashed", false) }
             return id
-        } catch (e: Exception) {
-            d.deleteRecursively()
+        } catch (_: Throwable) {
+            // RECHECK 2 — an OutOfMemoryError (or any other Error) used to
+            // escape here and leave a half-extracted project folder behind.
+            try { d.deleteRecursively() } catch (_: Throwable) { }
             return null
         }
     }

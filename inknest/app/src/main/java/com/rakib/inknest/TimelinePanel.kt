@@ -33,6 +33,15 @@ class TimelinePanel(private val a: DrawActivity) {
     private var playBtn: TextView? = null
     private var thumbHolders = ArrayList<View>()
     private var closed = false
+    /** RECHECK 2 — the duration slider's host and the value it shows. The
+     *  slider is rebuilt whenever the selected frame changes (during
+     *  playback the selection moves on its own), so the number shown is
+     *  always the selected frame's duration, not the one the panel was
+     *  built with. [durDragging] stops a rebuild from yanking the slider
+     *  out from under a finger mid-drag. */
+    private var durRowHost: LinearLayout? = null
+    private var durMs = Timelapse.DEFAULT_FRAME_MS
+    private var durDragging = false
 
     init {
         view = a.panelCard(a.getString(R.string.timeline), a.panelMaxHeight(), emptyList(), { a.closePanel() }, body)
@@ -74,7 +83,7 @@ class TimelinePanel(private val a: DrawActivity) {
         if (selected >= frames.size) selected = (frames.size - 1).coerceAtLeast(0)
         body.removeAllViews()
         thumbHolders.clear()
-        preview = null; frameLabel = null; playBtn = null
+        preview = null; frameLabel = null; playBtn = null; durRowHost = null
         if (frames.isEmpty()) {
             body.addView(a.label(a.getString(R.string.timelapse_empty), 13f, C.TEXT2).apply { setPadding(0, a.dp(8), 0, 0) })
             return
@@ -99,15 +108,14 @@ class TimelinePanel(private val a: DrawActivity) {
         body.addView(pb, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
         playBtn = pb
 
-        // Per-frame duration for the selected frame.
-        val frame = frames[selected]
-        var durMs = tl?.frameDuration(frame) ?: Timelapse.DEFAULT_FRAME_MS
-        body.addView(a.sliderRow(a.getString(R.string.timeline_duration), 2000, durMs.coerceIn(Timelapse.MIN_FRAME_MS, 2000),
-            { "${it.coerceAtLeast(Timelapse.MIN_FRAME_MS)} ms" },
-            // RECHECK 1 — during playback a thumb tap changes the selection
-            // without rebuilding the slider: the duration must land on the
-            // frame selected now, not the one selected when the panel was built.
-            onStop = { tl?.setFrameDuration(frames.getOrNull(selected) ?: frame, durMs) }) { durMs = it.coerceAtLeast(Timelapse.MIN_FRAME_MS) })
+        // Per-frame duration for the selected frame. The row lives in its
+        // own host so it can be rebuilt when the selection moves (see
+        // refreshDurationRow): the value shown is always the selected
+        // frame's, even mid-playback.
+        val durHost = a.vbox()
+        durRowHost = durHost
+        body.addView(durHost, llp(MATCH, WRAP))
+        refreshDurationRow()
         body.addView(a.label(a.getString(R.string.timeline_duration_hint), 11f, C.TEXT2))
 
         // Thumbnail strip.
@@ -166,6 +174,31 @@ class TimelinePanel(private val a: DrawActivity) {
         frameLabel?.text = a.getString(R.string.timeline_frame_label, selected + 1, frames.size)
         highlightStrip()
         loadPreview(frames[selected], selected)
+        // RECHECK 2 — the selection moved (thumb tap or playback step):
+        // the duration slider must show this frame's value now.
+        refreshDurationRow()
+    }
+
+    /** Rebuilds the duration slider for the selected frame. Skipped while
+     *  the user is dragging it, so a playback step cannot yank the thumb
+     *  mid-drag; the value refreshes when the drag ends (onStop). */
+    private fun refreshDurationRow() {
+        val host = durRowHost ?: return
+        if (durDragging || frames.isEmpty()) return
+        val frame = frames.getOrNull(selected) ?: return
+        durMs = tl?.frameDuration(frame) ?: Timelapse.DEFAULT_FRAME_MS
+        host.removeAllViews()
+        host.addView(a.sliderRow(a.getString(R.string.timeline_duration), 2000, durMs.coerceIn(Timelapse.MIN_FRAME_MS, 2000),
+            { "${it.coerceAtLeast(Timelapse.MIN_FRAME_MS)} ms" },
+            onStart = { durDragging = true },
+            // RECHECK 1 — during playback a thumb tap changes the selection
+            // without rebuilding the slider: the duration must land on the
+            // frame selected now, not the one selected when the panel was built.
+            onStop = {
+                durDragging = false
+                tl?.setFrameDuration(frames.getOrNull(selected) ?: frame, durMs)
+                refreshDurationRow()
+            }) { durMs = it.coerceAtLeast(Timelapse.MIN_FRAME_MS) })
     }
 
     /** Decodes the frame small enough for the strip, off the main thread. */

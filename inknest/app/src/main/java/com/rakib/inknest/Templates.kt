@@ -42,17 +42,30 @@ object Templates {
         }
     }
 
-    /** Draws [draw] (in document coordinates) into every tile of [layer]. */
+    /** Draws [draw] (in document coordinates) into every tile of [layer].
+     *  RECHECK 2 — a tile the template leaves blank is dropped again
+     *  instead of kept: the old version allocated a 256×256 bitmap for
+     *  every tile of the canvas (64 MB + hundreds of saved PNGs on a
+     *  4096×4096 canvas) even where the template draws nothing, e.g. the
+     *  corners of the Portrait guide. Tiles that already held paint are
+     *  never dropped — only tiles this call created. */
     private fun paintTiles(doc: Document, layer: Layer, draw: (Canvas) -> Unit) {
+        val probe = IntArray(TILE * TILE)
         for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
             val idx = ty * doc.cols + tx
+            val preExisting = layer.tiles[idx] != null
             val t = layer.tiles[idx] ?: Tile.blank().also { layer.tiles[idx] = it }
             val c = t.canvas
             c.save()
             c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
             draw(c)
             c.restore()
-            layer.dirty.add(idx)
+            if (preExisting) { layer.dirty.add(idx); continue }
+            t.bitmap.getPixels(probe, 0, TILE, 0, 0, TILE, TILE)
+            var touched = false
+            for (p in probe) if (p ushr 24 != 0) { touched = true; break }
+            if (touched) layer.dirty.add(idx)
+            else { layer.tiles[idx] = null; t.bitmap.recycle() }
         }
         layer.thumbDirty = true
     }

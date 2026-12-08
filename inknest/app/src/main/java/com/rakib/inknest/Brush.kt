@@ -678,14 +678,16 @@ class StrokeEngine(
 
 /** Small stroke previews for the brush list. */
 object BrushPreview {
-    // Bounded LRU: evicted previews are recycled. (Every distinct brush used to keep a
-    // bitmap for the app's whole lifetime.)
+    // Bounded LRU: evicted previews are dropped, never recycled. (Every
+    // distinct brush used to keep a bitmap for the app's whole lifetime.)
+    // RECHECK 2 — recycling an evicted preview while an ImageView still
+    // displayed it crashed the draw ("trying to use a recycled bitmap"):
+    // the cache hands the same Bitmap object to every row showing it, so a
+    // bitmap is only safe to recycle once nothing displays it — which the
+    // cache cannot know. Dropping the reference lets the GC reclaim the
+    // pixels; the cache stays bounded at 24 small previews.
     private val cache = object : LinkedHashMap<String, Bitmap>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean {
-            val evict = size > 24
-            if (evict) try { eldest?.value?.recycle() } catch (_: Throwable) { }
-            return evict
-        }
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 24
     }
 
     fun get(b: Brush, w: Int, h: Int): Bitmap {
@@ -694,11 +696,14 @@ object BrushPreview {
         val bmp = render(b, w, h)
         synchronized(cache) {
             // Another thread may have rendered the same preview meanwhile.
+            // That bitmap was never displayed, so recycling it is safe.
             cache[key]?.let { try { bmp.recycle() } catch (_: Throwable) { }; return it }
             val it = cache.entries.iterator()
             while (it.hasNext()) {
                 val e = it.next()
-                if (e.key.startsWith(b.id + "{")) { try { e.value.recycle() } catch (_: Throwable) { }; it.remove() }
+                // RECHECK 2 — the old preview for this brush's previous
+                // settings may still be on screen: drop it, do not recycle it.
+                if (e.key.startsWith(b.id + "{")) it.remove()
             }
             cache[key] = bmp
             return bmp

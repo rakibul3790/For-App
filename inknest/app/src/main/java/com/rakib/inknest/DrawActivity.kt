@@ -2293,7 +2293,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** v8 step 3 — turns Colouring Mode on or off for this project (persisted in
      *  the project file). Turning it on locks the top layer as the Line Art and
      *  makes sure a Colour layer sits under it; turning it off unlocks the line
-     *  art again and the app behaves exactly as before. */
+     *  art again and the app behaves exactly as before.
+     *  RECHECK 2 — the switch is one undo step now (mode + line-art uid +
+     *  the line art's locked flag + the colour layer if one was created):
+     *  undoing it used to leave the mode on with a uid pointing nowhere. */
     fun setColouringMode(on: Boolean) {
         val d = doc ?: return
         if (on == d.colouringMode) { updateColourChip(); return }
@@ -2305,16 +2308,31 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val needsColour = d.colourLayer()?.isAdjustment ?: true
             if (needsColour && d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
             val top = d.layers.last()
+            val stack = LayerStack(ArrayList(d.layers), d.activeIndex)
+            val colouring = ColouringEdit(d.colouringMode, d.lineArtUid)
+            val topProps = PropsEdit(top, top.props())
+            val oldUid = d.lineArtUid
             d.lineArtUid = top.uid
             top.locked = true
             d.colouringMode = true
-            val colour = ensureColourLayer() ?: return
+            val colour = ensureColourLayer(pushUndo = false) ?: run {
+                // Nothing was created and the mode is half-on: put it all back.
+                d.colouringMode = false; d.lineArtUid = oldUid
+                top.locked = false
+                return
+            }
             d.activeIndex = d.layers.indexOf(colour)
+            d.undo.push(GroupEdit(listOf(stack, colouring, topProps)))
             selectTool(CanvasView.Tool.FILL, openIfSame = false)
             flash(getString(R.string.colouring_on))
         } else {
+            val art = d.lineArtLayer()
+            val colouring = ColouringEdit(d.colouringMode, d.lineArtUid)
+            val artProps = art?.let { PropsEdit(it, it.props()) }
             d.colouringMode = false
-            d.lineArtLayer()?.let { it.locked = false }
+            art?.let { it.locked = false }
+            if (artProps != null) d.undo.push(GroupEdit(listOf(colouring, artProps)))
+            else d.undo.push(colouring)
             flash(getString(R.string.colouring_off))
         }
         d.ensureLineArtOnTop()
@@ -2328,14 +2346,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  no line art at all, or the layer limit is reached. RECHECK 1 — an
      *  adjustment layer under the line art is not a colour layer (it holds no
      *  pixels): a blank one is created instead of painting onto it. */
-    private fun ensureColourLayer(): Layer? {
+    /** RECHECK 2 — [pushUndo] false lets setColouringMode fold the layer
+     *  creation into its own single undo step instead of pushing a second
+     *  one (the fill path still pushes its own, as before). */
+    private fun ensureColourLayer(pushUndo: Boolean = true): Layer? {
         val d = doc ?: return null
         d.colourLayer()?.let { if (!it.isAdjustment) return it }
         if (d.lineArtLayer() == null || d.layers.size >= d.maxLayers()) return null
         val e = LayerStack(ArrayList(d.layers), d.activeIndex)
         val colour = d.createLayer(getString(R.string.colour_layer))
         d.layers.add(d.layers.size - 1, colour)
-        d.undo.push(e)
+        if (pushUndo) d.undo.push(e)
         return colour
     }
 
@@ -2362,7 +2383,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                         runOnUiThread {
                             if (res?.mask != null) {
                                 val e = FloodFill.apply(d, target, res.mask, c)
-                                if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); recordFrame(); scheduleSave() }
+                                // RECHECK 2 — the fill changed pixels but never
+                                // refreshed the minimap (only strokes and
+                                // afterDocChange did), so the thumbnail stayed
+                                // pre-fill until the next stroke.
+                                if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); minimap?.refreshThumb(); recordFrame(); scheduleSave() }
                             } else if (res?.tappedLine == true) flash(getString(R.string.colouring_tap_inside))
                             else toast(getString(R.string.err_memory))
                             canvas.inputEnabled = true
@@ -2386,7 +2411,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             runOnUiThread {
                 if (mask != null) {
                     val e = FloodFill.apply(d, layer, mask, c)
-                    if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); recordFrame(); scheduleSave() }
+                    // RECHECK 2 — see the colouring fill above: refresh the
+                    // minimap, or its thumbnail stays pre-fill.
+                    if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); minimap?.refreshThumb(); recordFrame(); scheduleSave() }
                 } else toast(getString(R.string.err_memory))
                 canvas.inputEnabled = true
                 showBusy(false)
@@ -2761,6 +2788,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // pushes one undo step holding the pre-edit settings; closing the panel
         // keeps the values (there is nothing to "apply" — they are the layer).
         if (layer.isAdjustment) {
+            // RECHECK 2 — showPanel("adjust") does not clear the preview
+            // (the raster Adjust panel needs it), so opening the editor for
+            // an adjustment layer while a raster-layer preview was live left
+            // that preview stuck on the raster layer. Clear it first: the
+            // adjustment layer shows its effect live through the canvas.
+            clearAdjustPreview()
             fun cur(): AdjData = layer.adjustment ?: AdjData().also { layer.adjustment = it }
             val start = cur().copy()
             var pushed = false
@@ -2942,7 +2975,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** Applies the picked filter to the active layer's pixels (worker thread,
      *  one undo step). The layer is rendered tile-by-tile into one bitmap —
      *  so a blur never shows seams at tile borders — filtered, then written
-     *  back. Layers over ~16 MP are refused instead of risking an OOM. */
+     *  back. Layers over ~8 MP are refused instead of risking an OOM:
+     *  RECHECK 2 — the old 16 MP cap still peaked near 320 MB for a blur
+     *  (three w×h arrays plus bitmaps); the filters now use at most two
+     *  arrays, and 8 MP keeps the peak near 160 MB. */
     private fun applyFilter(d: Document, layer: Layer) {
         if (layer.isAdjustment || layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
         val amount = filterAmount()
@@ -2960,7 +2996,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val bx = tx0 * TILE; val by = ty0 * TILE
         val bw = min(d.width - bx, (tx1 - tx0 + 1) * TILE)
         val bh = min(d.height - by, (ty1 - ty0 + 1) * TILE)
-        if (bw.toLong() * bh > 16_000_000L) { toast(getString(R.string.filter_too_large)); return }
+        if (bw.toLong() * bh > 8_000_000L) { toast(getString(R.string.filter_too_large)); return }
         val kind = filterKind
         showBusy(true)
         // The worker rewrites tile bitmaps while the UI thread draws them — suspend canvas

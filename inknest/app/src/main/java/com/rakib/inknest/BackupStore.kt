@@ -55,7 +55,10 @@ object BackupStore {
         return out.sortedByDescending { it.time }
     }
 
-    /** Writes one versioned backup of a project. Returns the backup file, or null on failure. */
+    /** Writes one versioned backup of a project. Returns the backup file, or null on failure.
+     *  RECHECK 2 — catches Throwable, not just Exception: an OutOfMemoryError
+     *  while exporting used to escape backupAllNow and abort the remaining
+     *  projects (autoBackup already wrapped it). */
     fun backupNow(ctx: Context, dir: File, name: String): File? {
         return try {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(Date())
@@ -65,7 +68,7 @@ object BackupStore {
             if (!tmp.renameTo(dest)) { tmp.copyTo(dest, overwrite = true); tmp.delete() }
             prune(ctx, dir.name)
             dest
-        } catch (e: Exception) { null }
+        } catch (_: Throwable) { null }
     }
 
     private fun prune(ctx: Context, id: String) {
@@ -96,7 +99,9 @@ object BackupStore {
     }
 
     /** Restores a backup as a NEW project (the original is never overwritten).
-     *  Returns the restored project's name, or null on failure. */
+     *  Returns the restored project's name, or null on failure.
+     *  RECHECK 2 — catches Throwable, not just Exception: an OutOfMemoryError
+     *  while unzipping used to escape and leave a half-imported project. */
     fun restore(ctx: Context, backup: BackupInfo): String? {
         return try {
             val id = backup.file.inputStream().use { ProjectStore.importZip(ctx, it) } ?: return null
@@ -104,7 +109,7 @@ object BackupStore {
             val newName = meta.name + " " + ctx.getString(R.string.restored_suffix)
             ProjectStore.rename(ProjectStore.dir(ctx, id), newName)
             newName
-        } catch (e: Exception) { null }
+        } catch (_: Throwable) { null }
     }
 
     fun dirSize(f: File): Long {

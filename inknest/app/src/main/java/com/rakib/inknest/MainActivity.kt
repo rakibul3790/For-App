@@ -665,7 +665,10 @@ class MainActivity : BaseActivity() {
 
     private fun importProject(uri: Uri) {
         worker.execute {
-            val id = try { contentResolver.openInputStream(uri)?.use { ProjectStore.importZip(this, it) } } catch (e: Exception) { null }
+            // RECHECK 2 — pre-existing: only Exception was caught, so an
+            // OutOfMemoryError (or any other Error) while unzipping failed
+            // silently with no toast. Catch Throwable, like importPsd.
+            val id = try { contentResolver.openInputStream(uri)?.use { ProjectStore.importZip(this, it) } } catch (_: Throwable) { null }
             runOnUiThread {
                 if (id == null) toast(getString(R.string.err_import)) else { toast(getString(R.string.imported)); filter = ALL; refresh() }
             }

@@ -417,6 +417,14 @@ object PsdImport {
             val decoded = HashMap<Int, ByteArray>()
             for ((id, clen) in chanInfo) {
                 if (clen < 2) throw PsdException("Bad channel length")
+                // RECHECK 2 — a corrupt length used to allocate a ByteArray
+                // of that size before anything validated it (a 2 GB claim is
+                // an instant OOM, caught only by the caller's Throwable
+                // net). PackBits expands by at most ~1% and raw is exact,
+                // so anything past twice the pixels plus the row table
+                // cannot be real data for this layer.
+                val pw = meta.w.coerceAtLeast(0); val ph = meta.h.coerceAtLeast(0)
+                if (clen - 2 > 2L * ph + 2L * pw * ph + 1024) throw PsdException("Bad channel length")
                 val compression = r.u16()
                 val payload = r.payload(clen - 2)
                 // Only the colour/alpha channels are needed; the rest (masks)
@@ -440,6 +448,10 @@ object PsdImport {
                 else {
                     val counts = IntArray(h) { r.u16() }
                     val total = counts.sum()
+                    // RECHECK 2 — same corrupt-length guard as the layer
+                    // channels: a hostile row table could otherwise force a
+                    // ~256 MB packed allocation before anything validates it.
+                    if (total > 2L * w * h + 2L * h + 1024) return null
                     val packed = r.payload(total)
                     // Rebuild the payload shape decodeChannel expects.
                     val buf = ByteArray(h * 2 + total)
