@@ -17,14 +17,6 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-/**
- * v8 step 7 — the Quick pie menu and the gesture shortcuts.
- *
- * A QuickAction is one thing the pie (or a finger gesture) can do: pick a
- * tool, open a panel, or run a canvas command. The pie layout is the ordered
- * list of action ids stored in Prefs.quickPie; the "+ More" slice opens the
- * editor below, where actions are added to / removed from the pie.
- */
 enum class QuickAction(val id: String, val labelRes: Int, val shortRes: Int, val icon: Icon) {
     BRUSH("BRUSH", R.string.tool_brush, R.string.tool_brush, Icon.BRUSH),
     ERASER("ERASER", R.string.tool_eraser, R.string.tool_eraser, Icon.ERASER),

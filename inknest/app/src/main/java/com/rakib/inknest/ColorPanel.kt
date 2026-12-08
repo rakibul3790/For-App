@@ -111,9 +111,6 @@ class ColorPanel(private val a: DrawActivity) {
 
     // ------------------------------------------------------------ colour sets
 
-    /** v8 step 5 — the set storage lives in ColorSetStore now, shared with the
-     *  floating colour-set panel on the quick strip. These are thin delegates
-     *  so the panel code below reads unchanged. */
     private val store = ColorSetStore(
         a.prefs,
         a.getString(R.string.palette_basic), a.getString(R.string.palette_graphite),
@@ -274,10 +271,6 @@ class ColorPanel(private val a: DrawActivity) {
         val hsv = FloatArray(3); Color.colorToHSV(c, hsv)
         val rgb = intArrayOf(Color.red(c), Color.green(c), Color.blue(c))
         val box = a.vbox()
-        // SeekBars in order: hue, saturation, brightness, red, green, blue. sliderRow only
-        // calls onChange for user drags, so updating the other group's progress here moves
-        // its thumbs/labels without recursion — the old code left them showing stale values
-        // and the next drag jumped from the stale value.
         val bars = ArrayList<android.widget.SeekBar>()
         fun barOf(row: View): android.widget.SeekBar = (row as android.widget.LinearLayout).getChildAt(1) as android.widget.SeekBar
         fun setHsv() {

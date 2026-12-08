@@ -3,18 +3,6 @@ package com.rakib.inknest
 import android.graphics.Bitmap
 import kotlin.math.roundToInt
 
-/** v8 step 10 — pixel filters for the active layer (Filters panel): blur,
- *  sharpen and noise. They run on a plain Bitmap, so the panel previews them
- *  on a small render of the layer and Apply runs them on the layer's tiles
- *  (see DrawActivity.applyFilter). All of them keep the alpha channel as-is
- *  except blur, which blurs it like any other channel.
- *
- *  RECHECK 2 — memory: the old blur kept three w×h IntArrays alive at once
- *  (input, output, one scratch per pass) plus the source and result bitmaps,
- *  so a 16 MP layer peaked near 320 MB and could OOM. The blur now works
- *  in place with a single scratch array (two arrays total), sharpen reuses
- *  the input array for its output, and noise writes in place too. The
- *  Apply cap in DrawActivity is 8 MP on top of that. */
 object Filters {
     enum class Kind { BLUR, SHARPEN, NOISE }
 
@@ -89,11 +77,6 @@ object Filters {
         }
     }
 
-    /** Unsharp mask: out = src + amount * (src - blur(src, 2)). Alpha is kept.
-     *  RECHECK 2 — the old version blurred through a throwaway Bitmap (an
-     *  extra bitmap + getPixels) and wrote into a third array; the blur now
-     *  runs on a copy of the pixels and the result is written back into the
-     *  input array, so no extra bitmap or output array is allocated. */
     fun sharpen(src: Bitmap, amount: Float): Bitmap {
         if (amount <= 0f) return src.copy(Bitmap.Config.ARGB_8888, true)
         val w = src.width; val h = src.height
@@ -112,9 +95,6 @@ object Filters {
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, w, 0, 0, w, h) }
     }
 
-    /** Deterministic per-pixel noise (fixed seed, so the panel preview and
-     *  the applied result match): up to ±amount * 96 per colour channel.
-     *  RECHECK 2 — writes in place instead of into a second array. */
     fun noise(src: Bitmap, amount: Float, seed: Long = 12345L): Bitmap {
         if (amount <= 0f) return src.copy(Bitmap.Config.ARGB_8888, true)
         val w = src.width; val h = src.height

@@ -41,8 +41,6 @@ class MainActivity : BaseActivity() {
     private var filter = ALL
     private var pendingExport: ProjectStore.Meta? = null
     private val worker = Executors.newSingleThreadExecutor()
-    // v8 step 10 — gallery search + sorting: the last loaded list (so typing
-    // or re-sorting rebuilds the grid without another disk scan).
     private var sortMode = 0 // 0 = recently modified, 1 = name, 2 = size
     private var query = ""
     private var lastAll: List<ProjectStore.Meta> = emptyList()
@@ -130,16 +128,14 @@ class MainActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        // v8 step 2 — the theme may have changed in Settings: rebuild the gallery
-        // with the new palette instead of showing the old one.
+        // Language changed in Settings: rebuild this screen in the new language.
+        if (resources.configuration.locales[0].language != prefs.language) { recreate(); return }
         if (C.dark != prefs.darkMode) {
             C.applyTheme(prefs.darkMode)
             recreate()
             return
         }
         refresh()
-        // v8 step 8 — automatic backup: any project changed since its last backup
-        // gets a versioned copy in the backups folder (at most once an hour).
         worker.execute { try { BackupStore.autoBackup(this) } catch (_: Throwable) { } }
         CrashLog.pending(this)?.let { CrashLog.show(this, it) }
     }
@@ -329,9 +325,6 @@ class MainActivity : BaseActivity() {
 
     // ------------------------------------------------------------ menus
 
-    /** v8 step 1 — a corrupt project.json used to make the project vanish from the
-     *  gallery entirely. It now stays visible as damaged, with a chance to restore
-     *  it from project.json.bak or delete it. */
     private fun damagedMenu(m: ProjectStore.Meta) {
         val hasBak = ProjectStore.hasBackup(m.dir)
         val items = if (hasBak) arrayOf(getString(R.string.restore_from_backup), getString(R.string.delete_forever))
@@ -422,9 +415,6 @@ class MainActivity : BaseActivity() {
     }
 
     private fun importMenu() {
-        // v8 step 3 — "Import Colouring Page" starts a new project from a picture
-        // with the picture as a locked Line Art layer and a blank Colour layer under it.
-        // v8 step 9 — "Import PSD" reads a layered Photoshop file as a new project.
         val items = arrayOf(getString(R.string.import_image_canvas), getString(R.string.import_colouring_page), getString(R.string.import_project), getString(R.string.import_psd))
         dialogBuilder().setTitle(R.string.import_).setItems(items) { _, w ->
             when (w) {
@@ -475,7 +465,7 @@ class MainActivity : BaseActivity() {
         fun updateInfo() {
             val w = wEt.text.toString().toIntOrNull() ?: 0
             val h = hEt.text.toString().toIntOrNull() ?: 0
-            infoTv.text = if (w in 64..8192 && h in 64..8192 && w.toLong() * h <= 4096L * 4096L)
+            infoTv.text = if (w in 64..8192 && h in 64..8192 && w.toLong() * h <= Document.MAX_PIXELS)
                 getString(R.string.layers_estimate, Document.maxLayersFor(w, h)) else getString(R.string.size_invalid)
         }
 
@@ -508,9 +498,6 @@ class MainActivity : BaseActivity() {
         box.addView(sizeRow, llp(MATCH, WRAP))
         box.addView(infoTv)
 
-        // v8 step 10 — templates: ready starting points beyond the size presets.
-        // Picking one sets its canvas size; the content is painted when the
-        // project is created (see Templates.apply).
         box.addView(sectionTitle(getString(R.string.template_title)))
         var template = Templates.Kind.BLANK
         val templateOpts = listOf(
@@ -585,7 +572,7 @@ class MainActivity : BaseActivity() {
             dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val w = wEt.text.toString().toIntOrNull() ?: 0
                 val h = hEt.text.toString().toIntOrNull() ?: 0
-                if (w !in 64..8192 || h !in 64..8192 || w.toLong() * h > 4096L * 4096L) { toast(getString(R.string.size_invalid)); return@setOnClickListener }
+                if (w !in 64..8192 || h !in 64..8192 || w.toLong() * h > Document.MAX_PIXELS) { toast(getString(R.string.size_invalid)); return@setOnClickListener }
                 val n = nameEt.text.toString().trim().ifEmpty { getString(R.string.untitled) }
                 dlg.dismiss()
                 createCanvas(n, w, h, paperType, paperColor, folderSel, null, template = template)
@@ -611,17 +598,14 @@ class MainActivity : BaseActivity() {
                     val b = ImageUtil.decode(this, image, 4096)
                     if (b == null) null else {
                         var bw = b.width; var bh = b.height
-                        val bmp = if (bw.toLong() * bh > 4096L * 4096L) {
-                            val s = Math.sqrt(4096.0 * 4096.0 / (bw.toDouble() * bh))
+                        val bmp = if (bw.toLong() * bh > Document.MAX_PIXELS) {
+                            val s = Math.sqrt(Document.MAX_PIXELS.toDouble() / (bw.toDouble() * bh))
                             bw = max(64, (bw * s).toInt()); bh = max(64, (bh * s).toInt())
                             android.graphics.Bitmap.createScaledBitmap(b, bw, bh, true)
                         } else b
                         val d = Document(max(64, bw), max(64, bh))
                         d.paperType = paper; d.paperColor = paperColor
                         if (asColouringPage) {
-                            // v8 step 3 — the picture becomes a locked Line Art layer
-                            // on top (white background made transparent) with a blank
-                            // Colour layer under it, and Colouring Mode turns on.
                             val art = ImageUtil.toLineArt(bmp)
                             val lineArt = d.createLayer(getString(R.string.line_art))
                             ImageUtil.placeFit(d, lineArt, art)
@@ -647,8 +631,6 @@ class MainActivity : BaseActivity() {
                     val d = Document(w, h)
                     d.paperType = paper; d.paperColor = paperColor
                     d.layers.add(d.createLayer(getString(R.string.layer) + " 1"))
-                    // v8 step 10 — a picked template paints its starting content
-                    // into the new project (blank templates change nothing).
                     Templates.apply(d, template, getString(R.string.layer) + " 1", getString(R.string.colour_layer), getString(R.string.line_art))
                     ProjectStore.create(this, name, d, folder)
                 }
@@ -665,9 +647,6 @@ class MainActivity : BaseActivity() {
 
     private fun importProject(uri: Uri) {
         worker.execute {
-            // RECHECK 2 — pre-existing: only Exception was caught, so an
-            // OutOfMemoryError (or any other Error) while unzipping failed
-            // silently with no toast. Catch Throwable, like importPsd.
             val id = try { contentResolver.openInputStream(uri)?.use { ProjectStore.importZip(this, it) } } catch (_: Throwable) { null }
             runOnUiThread {
                 if (id == null) toast(getString(R.string.err_import)) else { toast(getString(R.string.imported)); filter = ALL; refresh() }
@@ -684,9 +663,6 @@ class MainActivity : BaseActivity() {
         return uri.lastPathSegment ?: ""
     }
 
-    /** v8 step 9 — reads a layered PSD file as a new project (8-bit RGB).
-     *  The file name becomes the project name; failures are reported with
-     *  the reason instead of a silent nothing. */
     private fun importPsd(uri: Uri) {
         val busy = FrameLayout(this).apply { setBackgroundColor(0x33000000); isClickable = true; addView(android.widget.ProgressBar(this@MainActivity), flp(WRAP, WRAP, Gravity.CENTER)) }
         (window.decorView as FrameLayout).addView(busy, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -703,10 +679,6 @@ class MainActivity : BaseActivity() {
                 layers = res.doc.layers.size
                 ProjectStore.create(this, name, res.doc, currentFolderForNew())
             } catch (e: PsdImport.PsdException) { err = e.message; null }
-            // RECHECK 1 — an OutOfMemoryError (or any other Error) while parsing
-            // used to escape here, killing the worker thread: the busy overlay
-            // stayed on screen forever with no message. Catch it like
-            // createCanvas does, so the overlay is removed and the user hears why.
             catch (e: Throwable) { err = e.message; null }
             runOnUiThread {
                 if (isFinishing || isDestroyed) { (window.decorView as FrameLayout).removeView(busy); return@runOnUiThread }

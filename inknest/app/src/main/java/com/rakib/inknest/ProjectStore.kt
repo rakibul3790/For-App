@@ -103,8 +103,6 @@ object ProjectStore {
             put("color", doc.paperColor); put("type", doc.paperType.name); put("visible", doc.paperVisible)
         })
         j.put("active", doc.activeIndex)
-        // v8 step 3 — colouring-book mode: optional fields, defaulting to off for
-        // old projects that were saved before this step existed.
         if (doc.colouringMode) {
             j.put("colouring", true)
             doc.lineArtUid?.let { j.put("lineArt", it) }
@@ -128,8 +126,6 @@ object ProjectStore {
                 put("warm", a.warmth.toDouble()); put("invert", a.invert)
                 put("gray", a.gray); put("enabled", a.enabled)
             }) }
-            // v8 step 5 — layer mask: optional, old files simply lack it.
-            // The mask tiles live in layers/<uid>/mask/<tile>.png.
             if (l.hasMask) {
                 put("mask", true)
                 put("maskVisible", l.maskVisible)
@@ -228,10 +224,6 @@ object ProjectStore {
             jt.writeText(json)
             if (!moveFile(jt, jsonFile)) throw java.io.IOException("Could not save project.json")
             File(dir, "layers").listFiles()?.forEach { if (it.isDirectory && it.name !in uids) it.deleteRecursively() }
-            // v8 step 5 — a layer whose mask was deleted must not keep stale mask
-            // files: the loader only reads mask tiles when project.json says the
-            // layer has a mask, but a later new mask on the same layer would
-            // otherwise resurrect the old paint.
             File(dir, "layers").listFiles()?.forEach { layerDir ->
                 if (layerDir.isDirectory && layerDir.name !in maskUids) File(layerDir, "mask").deleteRecursively()
             }
@@ -249,9 +241,6 @@ object ProjectStore {
     }
 
     fun load(dir: File): Loaded {
-        // v8 step 1 — fall back to project.json.bak when project.json is corrupt:
-        // a crash mid-save used to make the project unopenable even though the
-        // backup was fine.
         val j = readProjectJson(dir)?.first
             ?: throw IllegalStateException("Project file is unreadable (project.json and project.json.bak both failed)")
         // Reject files from a newer, unknown format instead of silently misreading them.
@@ -310,8 +299,6 @@ object ProjectStore {
                 val b = BitmapFactory.decodeFile(f.path, opts) ?: run { skippedTiles++; return@forEach }
                 if (b.width == TILE && b.height == TILE) l.tiles[idx] = Tile(b) else { b.recycle(); skippedTiles++ }
             }
-            // v8 step 5 — layer mask: absent in old files (no mask). A missing
-            // mask tile hides nothing.
             if (o.optBoolean("mask", false)) {
                 l.hasMask = true
                 l.maskVisible = o.optBoolean("maskVisible", true)
@@ -342,9 +329,6 @@ object ProjectStore {
         doc.fixGroups()
         if (doc.layers.isEmpty()) doc.layers.add(doc.createLayer("Layer 1"))
         doc.activeIndex = j.optInt("active", doc.layers.size - 1).coerceIn(0, doc.layers.size - 1)
-        // v8 step 3 — colouring-book mode: absent fields mean off (old projects).
-        // A stale line-art uid (layer gone) is dropped, the line art is re-locked
-        // and kept on top, and the active layer can never be the line art itself.
         doc.colouringMode = j.optBoolean("colouring", false)
         doc.lineArtUid = j.optString("lineArt", "").takeIf { it.isNotEmpty() }
         val lineArt = doc.lineArtLayer()
@@ -392,9 +376,6 @@ object ProjectStore {
         if (!ok) { d.deleteRecursively(); null } else id
     } catch (e: Exception) { null }
 
-    /** v8 step 8 — [includeTimelapse]: when true the recorded timelapse frames
-     *  travel inside the .inknest file too (off by default: they can be large).
-     *  Importing such a file restores the frames. */
     fun exportZip(dir: File, out: OutputStream, includeTimelapse: Boolean = false) {
         ZipOutputStream(out).use { zip ->
             val base = dir.canonicalFile
@@ -448,8 +429,6 @@ object ProjectStore {
             updateJson(d) { it.put("modified", System.currentTimeMillis()); it.put("trashed", false) }
             return id
         } catch (_: Throwable) {
-            // RECHECK 2 — an OutOfMemoryError (or any other Error) used to
-            // escape here and leave a half-extracted project folder behind.
             try { d.deleteRecursively() } catch (_: Throwable) { }
             return null
         }

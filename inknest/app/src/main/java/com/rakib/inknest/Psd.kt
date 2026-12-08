@@ -87,13 +87,6 @@ object PsdWriter {
         }
     }
 
-    /** RECHECK 2 — the colour matrices an adjustment layer contributes to
-     *  each layer below it, in canvas order (lowest adjustment first — the
-     *  canvas wraps the lowest adjustment innermost). The test mirrors
-     *  Renderer.drawRangeWithAdjustments: hidden, disabled, identity and
-     *  clipping-run adjustments apply nothing. The adjustment layer itself
-     *  still exports as an empty layer (Photoshop keeps it); only the
-     *  effect is baked into the pixels below. */
     private fun bakedMatrices(doc: Document): Array<List<FloatArray>> {
         val n = doc.layers.size
         val out = Array(n) { emptyList<FloatArray>() }
@@ -128,8 +121,6 @@ object PsdWriter {
     }
 
     private fun layerPixels(doc: Document, l: Layer, matrices: List<FloatArray> = emptyList()): LayerData {
-        // v8 step 4 — a text layer has no tiles: render its text to a bitmap
-        // instead of exporting an empty layer.
         val t = l.text
         if (t != null && t.text.isNotEmpty()) {
             val b = TextRender.bounds(t)
@@ -155,8 +146,6 @@ object PsdWriter {
             val px = IntArray(w * h)
             bmp.getPixels(px, 0, w, 0, 0, w, h)
             bmp.recycle()
-            // RECHECK 2 — bake the adjustments above this layer while the
-            // pixels are still premultiplied, exactly as the canvas does.
             applyMatrices(px, matrices)
             for (i in px.indices) {
                 // Android bitmaps are premultiplied; PSD wants straight colour
@@ -190,8 +179,6 @@ object PsdWriter {
         for (r in minR..maxR) for (c in minC..maxC) {
             val t = l.tiles[r * doc.cols + c] ?: continue
             t.bitmap.getPixels(tilePx, 0, TILE, 0, 0, TILE, TILE)
-            // v8 step 5 — a mask on the layer hides it where painted: multiply
-            // the alpha by (1 − mask alpha), the same as the canvas does.
             val mt = if (l.hasMask && l.maskVisible) l.maskTiles[r * doc.cols + c] else null
             if (mt != null) {
                 val mpx = IntArray(TILE * TILE)
@@ -212,8 +199,6 @@ object PsdWriter {
                 for (x in 0 until cw) px[dO + x] = tilePx[so + x]
             }
         }
-        // RECHECK 2 — bake the adjustments above this layer while the
-        // pixels are still premultiplied, exactly as the canvas does.
         applyMatrices(px, matrices)
         for (i in px.indices) {
             // Android bitmaps are premultiplied; PSD wants straight colour

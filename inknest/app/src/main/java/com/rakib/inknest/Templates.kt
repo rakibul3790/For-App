@@ -10,11 +10,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** v8 step 10 — starting-point templates for the New Canvas dialog. Each one
- *  paints its starting content straight into the new project's layer tiles
- *  (called on the worker thread, before ProjectStore.create saves it), so
- *  the template is ordinary paint the user can erase or draw over — not a
- *  special mode. Sizes are set by the dialog when a template is picked. */
 object Templates {
     enum class Kind { BLANK, COMIC, COLOURING, PORTRAIT }
 
@@ -42,13 +37,6 @@ object Templates {
         }
     }
 
-    /** Draws [draw] (in document coordinates) into every tile of [layer].
-     *  RECHECK 2 — a tile the template leaves blank is dropped again
-     *  instead of kept: the old version allocated a 256×256 bitmap for
-     *  every tile of the canvas (64 MB + hundreds of saved PNGs on a
-     *  4096×4096 canvas) even where the template draws nothing, e.g. the
-     *  corners of the Portrait guide. Tiles that already held paint are
-     *  never dropped — only tiles this call created. */
     private fun paintTiles(doc: Document, layer: Layer, draw: (Canvas) -> Unit) {
         val probe = IntArray(TILE * TILE)
         for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {

@@ -35,17 +35,11 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onTouchBegan()
         fun onColorPicked(color: Int)
         fun onFillAt(x: Int, y: Int)
-        /** v8 step 4 — a tap with the Text tool: empty canvas = new text here,
-         *  existing text = edit it (the activity hit-tests first). */
         fun onTextTap(x: Float, y: Float)
         fun onViewChanged()
         fun onUndoGesture()
         fun onRedoGesture()
-        /** v8 step 7 — a finger gesture (or the long-press) asked for an action
-         *  that is not Undo/Redo: an action id (a QuickAction id). */
         fun onGestureAction(action: String)
-        /** v8 step 7 — a finger held still on the canvas: open the Quick pie
-         *  menu at the touch point (view px). */
         fun onQuickMenuRequested(x: Float, y: Float)
         fun onStylusSeen()
         fun onLayerBlocked()
@@ -78,8 +72,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         private const val M_TEXT_TAP = 10
         /** v8 step 4 — Text tool: dragging an existing text layer to move it. */
         private const val M_TEXT_DRAG = 11
-        /** v8 step 7 — the Quick pie menu is open: the touch stream that opened
-         *  it is forwarded to the pie (drag to pick, release to select). */
         private const val M_QUICK = 12
         /** v8 step 10 — dragging a perspective grid's vanishing-point handle. */
         private const val M_VP = 13
@@ -100,16 +92,9 @@ class CanvasView(ctx: Context) : View(ctx) {
     var customGridEdit = false
         set(v) { field = v; invalidate() }
     var stylusButtonAction = "eraser"
-    /** v8 step 7 — configurable finger gestures: action ids ("NONE", "QUICK"
-     *  or a QuickAction id). Two-finger tap defaults to Undo, three-finger
-     *  tap to Redo, long-press on the canvas to the Quick pie menu. */
     var twoFingerAction = "UNDO"
     var threeFingerAction = "REDO"
     var longPressAction = "QUICK"
-    /** v8 step 7 — while the pie is open, the touch stream that opened it is
-     *  forwarded here (the pie view cannot receive it itself: the stream
-     *  belongs to the view that got ACTION_DOWN). Set by the activity when
-     *  the pie opens, cleared when it closes. */
     var quickPieForwarder: ((MotionEvent) -> Boolean)? = null
     var eyedropperArmed = false
     var quickShape = true
@@ -127,8 +112,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         private set
     /** v8 step 6 — selection feather in px for the next selection (from prefs). */
     var selFeather = 0
-    /** v8 step 6 — warp mode: dragging a corner of the floating selection moves
-     *  that corner alone (perspective warp) instead of move/scale/rotate. */
     var warpMode = false
         private set
     /** v8 step 6 — skew of the floating selection, -1..1 each way (Select panel). */
@@ -136,9 +119,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         private set
     var skewY = 0f
         private set
-    /** v8 step 6 — the matrix a skew is applied on top of; reset whenever a new
-     *  floating selection appears, it is committed/cancelled, or a warp drag
-     *  starts, so a skew always starts from the current placement. */
     private var skewAnchor: Matrix? = null
     private fun resetSkewAnchor() { skewAnchor = null }
     private fun clearSkew() { skewAnchor = null; skewX = 0f; skewY = 0f }
@@ -173,9 +153,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var anchorX = 0f
     private var anchorY = 0f
     private val holdCheck = Runnable { tryQuickShape() }
-    /** v8 step 7 — long-press on the canvas (finger, S Pen Only on): hold still
-     *  ~450 ms and the Quick pie menu opens instead of panning. Fires once,
-     *  only if the finger has not moved or lifted; any move cancels it. */
     private val longPressCheck = Runnable { fireLongPress() }
     private val lasso = android.graphics.Path()
     private var lassoN = 0
@@ -185,8 +162,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var selEY = 0f
     private var xKind = 0
     private val xStart = Matrix()
-    /** v8 step 6 — the warp corners when a warp drag started, so scale/rotate
-     *  always work from the drag start instead of compounding each move. */
     private val xWarpStart = FloatArray(8)
     private var xCx = 0f
     private var xCy = 0f
@@ -208,8 +183,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var guideSY = 0f
     private var guideEX = 0f
     private var guideEY = 0f
-    /** v8 step 10 — which vanishing point is being dragged (0 = VP1, 1 = VP2,
-     *  2 = VP3), or -1 when none. */
     private var vpDrag = -1
     private var strokeIsFinger = false
     private var strokeStart = 0L
@@ -235,8 +208,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var downX = 0f
     private var downY = 0f
 
-    /** v8 step 4 — the text layer being dragged, its pre-drag data (for undo /
-     *  cancel), and the last drag point in doc px. */
     private var textDragLayer: Layer? = null
     private var textDragStart: TextData? = null
     private var textDragDX = 0f
@@ -289,8 +260,6 @@ class CanvasView(ctx: Context) : View(ctx) {
      *  concurrent read + write of the same Bitmap is not thread-safe. */
     @Volatile var drawSuspended = false
 
-    /** Shared scratch for matrix reads: currentScale()/scaleOf()/rotationOf() used to allocate
-     *  a fresh FloatArray(9) on every call, several times per frame. UI thread only. */
     private val mVals = FloatArray(9)
 
     fun currentScale(): Float {
@@ -339,8 +308,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     /** v8 step 2 — current canvas rotation in degrees (-180..180], from atan2. */
     fun currentRotation(): Float = rotationOf(viewM)
 
-    /** v8 step 2 — set the zoom to an absolute scale, clamped to the same
-     *  range the pinch gesture allows (0.02x–64x). */
     fun setZoom(scale: Float) {
         val target = scale.coerceIn(0.02f, 64f)
         val f = target / currentScale()
@@ -348,19 +315,12 @@ class CanvasView(ctx: Context) : View(ctx) {
         changed()
     }
 
-    /** v8 step 2 — set the canvas rotation to an absolute angle in degrees.
-     *  The 90° snap still applies to the two-finger rotate gesture only.
-     *  Named setCanvasRotation (not setRotation): View already has a
-     *  setRotation() for the view itself, and hiding it would need an
-     *  override with different semantics. */
     fun setCanvasRotation(degrees: Float) {
         val r = rotationOf(viewM)
         viewM.postRotate(degrees - r, width / 2f, height / 2f)
         changed()
     }
 
-    /** v8 step 7 — the part of the document currently visible, in doc px
-     *  (for the minimap's viewport rectangle). */
     fun viewportDocRect(): RectF {
         val d = doc ?: return RectF()
         val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
@@ -369,9 +329,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         return r
     }
 
-    /** v8 step 7 — pan so the given doc point sits in the middle of the view
-     *  (minimap drag / tap). No clamping: like an ordinary pan, the paper
-     *  may be pushed partly off-screen. */
     fun centerOnDocPoint(docX: Float, docY: Float) {
         val p = floatArrayOf(docX, docY)
         viewM.mapPoints(p)
@@ -403,8 +360,6 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ drawing
 
-    /** Consecutive draw failures. One transient failure used to blank the canvas forever
-     *  (drawFailed was never reset); now it retries once a second after 3 in a row. */
     private var drawFailures = 0
     private val retryDraw = Runnable { drawFailures = 0; invalidate() }
 
@@ -442,18 +397,28 @@ class CanvasView(ctx: Context) : View(ctx) {
         floating?.let { fs -> c.save(); c.concat(fs.effM()); c.drawBitmap(fs.bmp, 0f, 0f, floatPaint); c.restore() }
         drawGuides(c, d)
         drawSelectionTools(c, s0)
-        // v8 step 4 — with the Text tool active, every text layer gets a dashed
-        // outline so the user can see what is tappable / draggable.
         if (tool == Tool.TEXT) drawTextOutlines(c, s0)
         c.restore()
         c.restore()
 
         drawFloatingFrame(c)
         if (symmetry) {
-            val a = floatArrayOf(dw / 2f, 0f, dw / 2f, dh)
-            viewM.mapPoints(a)
             axisPaint.strokeWidth = context.dp(1.5f).toFloat()
-            c.drawLine(a[0], a[1], a[2], a[3], axisPaint)
+            fun axis(x0: Float, y0: Float, x1: Float, y1: Float) {
+                val a = floatArrayOf(x0, y0, x1, y1); viewM.mapPoints(a); c.drawLine(a[0], a[1], a[2], a[3], axisPaint)
+            }
+            when (Symmetry.mode) {
+                Symmetry.HORIZONTAL -> axis(0f, dh / 2f, dw, dh / 2f)
+                Symmetry.QUAD -> { axis(dw / 2f, 0f, dw / 2f, dh); axis(0f, dh / 2f, dw, dh / 2f) }
+                Symmetry.RADIAL -> {
+                    val n = Symmetry.count.coerceIn(2, 12); val len = kotlin.math.hypot(dw, dh) / 2f
+                    for (k in 0 until n) {
+                        val t = Math.toRadians(360.0 * k / n - 90.0)
+                        axis(dw / 2f, dh / 2f, dw / 2f + (Math.cos(t) * len).toFloat(), dh / 2f + (Math.sin(t) * len).toFloat())
+                    }
+                }
+                else -> axis(dw / 2f, 0f, dw / 2f, dh)
+            }
         }
         val sc = currentScale()
         if (hovering && mode != M_DRAW && pointerStyle != "none" && pointerStyle != "system") drawPointer(c, sc)
@@ -522,8 +487,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         }
     }
 
-    /** v8 step 4 — dashed outlines around every visible text layer, drawn in
-     *  canvas coordinates while the Text tool is active. */
     private fun drawTextOutlines(c: Canvas, sc: Float) {
         val d = doc ?: return
         selPaint.strokeWidth = context.dp(1.6f) / sc
@@ -655,13 +618,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         }
     }
 
-    /** v8 step 1 — dirty-rect invalidation for strokes: redraw only the strip the
-     *  stroke just touched instead of the whole view on every motion event.
-     *  onDraw's canvas is clipped to the dirty rect, so everything outside it
-     *  is skipped. The radius is the brush size in doc px mapped to view px,
-     *  with room for scatter/taper; endStroke() still does a full invalidate,
-     *  so a missed pixel can never linger. Pan/zoom/lasso/shape keep the full
-     *  invalidate — the whole view genuinely changes there. */
     private var strokeRadiusDoc = 0f
     private val dirtyRect = RectF()
 
@@ -671,8 +627,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         invalidate(dirtyRect.left.toInt(), dirtyRect.top.toInt(), dirtyRect.right.toInt() + 1, dirtyRect.bottom.toInt() + 1)
     }
 
-    /** v8 step 1 — same idea for the stylus hover cursor: only the old and new
-     *  cursor circles need redrawing, not the whole view. */
     private fun invalidateHoverRegion(oldX: Float, oldY: Float) {
         val sc = currentScale()
         val b = listener?.brushFor(if (hoverEraser || tool == Tool.ERASER) ToolKind.ERASE else if (tool == Tool.SMUDGE) ToolKind.SMUDGE else ToolKind.PAINT)
@@ -715,8 +669,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         try {
             handleTouch(e)
         } catch (t: Throwable) {
-            // Roll the partial stroke back, exactly like cancelStroke(): the old code dropped
-            // the engine but left its already-mutated tiles in place with no undo entry.
             val s = stroke; val lq = liq
             stroke = null; liq = null; mode = M_NONE; snapped = false
             removeCallbacks(holdCheck)
@@ -741,9 +693,6 @@ class CanvasView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_UP -> onUp(e)
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPressCheck)
-                // v8 step 7 — a system cancel while the pie is open closes it:
-                // the pie never gets the rest of the stream, so it would
-                // otherwise stay open with no finger down.
                 if (mode == M_QUICK) quickPieForwarder?.invoke(e)
                 if (mode == M_DRAW) cancelStroke()
                 // A system cancel mid-transform must revert it: moveXform() mutates the
@@ -756,8 +705,6 @@ class CanvasView(ctx: Context) : View(ctx) {
                     textDragLayer?.let { l -> textDragStart?.let { s -> l.text = s; l.thumbDirty = true } }
                     textDragLayer = null; textDragStart = null
                 }
-                // v8 step 10 — a system cancel mid-drag drops the vanishing point:
-                // it is only saved on release, so nothing persists.
                 if (mode == M_VP) vpDrag = -1
                 mode = M_NONE; picking = false; invalidate()
             }
@@ -779,9 +726,6 @@ class CanvasView(ctx: Context) : View(ctx) {
             mode = M_IGNORE
             return
         }
-        // v8 step 10 — dragging a perspective grid's vanishing-point handle:
-        // a touch landing on a handle (pen or finger) moves that point instead
-        // of drawing or panning. The handles are drawn by Guides.draw.
         if (!customGridEdit && guides.type != GridType.NONE) {
             val d = doc
             val count = when (guides.type) {
@@ -807,8 +751,6 @@ class CanvasView(ctx: Context) : View(ctx) {
             requestUnbufferedDispatch(e)
             if (!customGridEdit && (tool == Tool.SELECT || tool == Tool.SHAPE)) {
                 val d = doc
-                // v8 step 10 — an adjustment layer holds no pixels: nothing can
-                // be selected, shaped or painted on it.
                 if (d != null && (d.active.locked || !d.active.visible || !d.shownInGroup(d.active) || d.active.isAdjustment)) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
                 val p = toDoc(e.x, e.y)
                 selSX = p[0]; selSY = p[1]; selEX = p[0]; selEY = p[1]
@@ -840,15 +782,11 @@ class CanvasView(ctx: Context) : View(ctx) {
                 }
                 tool == Tool.FILL && !eraserEnd && !(button && stylusButtonAction == "eraser") -> {
                     val dd = doc
-                    // v8 step 3 — colouring mode: tapping the locked Line Art layer
-                    // still fills — onFillAt redirects the fill to the colour layer.
                     if (dd != null && dd.colouringMode && dd.isLineArt(dd.active)) { mode = M_TAP; tapIsPick = false }
                     else if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active) || dd.active.isAdjustment)) { mode = M_IGNORE; listener?.onLayerBlocked() }
                     else { mode = M_TAP; tapIsPick = false }
                 }
                 tool == Tool.TEXT && !eraserEnd && !(button && stylusButtonAction == "eraser") -> {
-                    // v8 step 4 — Text tool: a tap on existing text drags it to move
-                    // it; a tap on empty canvas opens the text dialog on release.
                     val dd = doc
                     val p = toDoc(e.x, e.y)
                     val hit = dd?.let { TextRender.hit(it, p[0], p[1]) }
@@ -867,9 +805,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         } else {
             mode = M_PAN
             panId = e.getPointerId(0); panLastX = e.x; panLastY = e.y
-            // v8 step 7 — arm the long-press: hold still ~450 ms and the Quick
-            // pie menu (or the configured long-press action) fires instead of
-            // panning. Any move past a small slop cancels it (onMove).
             if (longPressAction != GestureIds.NONE) {
                 removeCallbacks(longPressCheck)
                 postDelayed(longPressCheck, 450)
@@ -877,11 +812,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         }
     }
 
-    /** v8 step 7 — the long-press fired: the finger is still down and has not
-     *  moved. Haptic, then open the pie (or run the configured action). With
-     *  the pie the rest of this touch stream goes to it (mode M_QUICK); with
-     *  any other action the finger stays a pan (mode M_PAN), so it can keep
-     *  moving the canvas after the action ran. */
     private fun fireLongPress() {
         if (mode != M_PAN) return
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -889,16 +819,10 @@ class CanvasView(ctx: Context) : View(ctx) {
             mode = M_QUICK
             listener?.onQuickMenuRequested(downX, downY)
         } else {
-            // RECHECK 3 — a non-pie action used to switch to M_QUICK with no
-            // pie open, so the finger could not pan for the rest of the
-            // touch. Stay in M_PAN: the action has run once and the finger
-            // keeps panning (the runnable already fired, so it cannot re-fire).
             dispatchGesture(longPressAction)
         }
     }
 
-    /** v8 step 7 — run a configured gesture action: Undo / Redo go through
-     *  the existing callbacks, anything else through onGestureAction. */
     private fun dispatchGesture(action: String) {
         when (action) {
             GestureIds.NONE -> {}
@@ -909,8 +833,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     }
 
     private fun onPointerDown(e: MotionEvent) {
-        // v8 step 7 — a second finger cancels a pending long-press, and while
-        // the pie is open extra fingers are ignored (the pie owns the choice).
         removeCallbacks(longPressCheck)
         if (mode == M_QUICK) return
         maxPointers = max(maxPointers, e.pointerCount)
@@ -950,8 +872,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         when (mode) {
             M_DRAW -> moveStroke(e)
             M_GESTURE -> moveGesture(e)
-            // v8 step 7 — the pie is open: forward the stream to it (drag to
-            // pick, release to select). The canvas itself does not pan.
             M_QUICK -> quickPieForwarder?.invoke(e)
             M_PAN -> {
                 val i = e.findPointerIndex(panId)
@@ -978,9 +898,6 @@ class CanvasView(ctx: Context) : View(ctx) {
                 }
             }
             M_GUIDE -> { val p = toDoc(e.x, e.y); guideEX = p[0]; guideEY = p[1]; invalidate() }
-            // v8 step 10 — dragging a vanishing point: VP1 / VP2 move along the
-            // horizon (dragging one up or down moves the horizon too); VP3 moves
-            // freely, including off the page (its handle stays clamped on it).
             M_VP -> {
                 val d = doc
                 if (d != null) {
@@ -1039,8 +956,6 @@ class CanvasView(ctx: Context) : View(ctx) {
                 // Never undo/redo while pixels are lifted into a floating selection: the
                 // undo would restore tiles underneath the cut and duplicate content on commit.
                 if (floating == null && !gestureMoved && dt < 400) {
-                    // v8 step 7 — two / three-finger taps run the configured
-                    // action instead of being hard-wired to Undo / Redo.
                     val action = if (maxPointers == 2) twoFingerAction
                         else if (maxPointers >= 3) threeFingerAction else GestureIds.NONE
                     dispatchGesture(action)
@@ -1053,9 +968,6 @@ class CanvasView(ctx: Context) : View(ctx) {
                     listener?.onFillAt(p[0].toInt(), p[1].toInt())
                 }
             }
-            // v8 step 4 — Text tool: a still tap opens the text dialog (new text
-            // on empty canvas, edit on existing text — the activity decides);
-            // a finished drag commits the move as one undo step.
             M_TEXT_TAP -> {
                 if (hypot(e.x - downX, e.y - downY) < context.dp(14)) {
                     val p = toDoc(e.x, e.y)
@@ -1092,9 +1004,6 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ selection & shapes
 
-    /** v8 step 6 — warp on/off. Turning it on snapshots the selection's current
-     *  corners as independently draggable points; turning it off bakes the warp
-     *  back into the plain matrix so move/scale/rotate work on it as usual. */
     fun setWarpMode(on: Boolean) {
         val fs = floating
         if (on == warpMode) return
@@ -1112,8 +1021,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    /** v8 step 6 — skew the floating selection about its centre, from the Select
-     *  panel sliders. A warp is baked first: skew works on the matrix. */
     fun setSelectionSkew(sx: Float, sy: Float) {
         val fs = floating ?: return
         if (fs.warpPts != null) setWarpMode(false)
@@ -1184,12 +1091,6 @@ class CanvasView(ctx: Context) : View(ctx) {
                 s.begin(pts[0], pts[1], 0.8f, 0f, 0f)
                 var k = 2
                 while (k + 1 < pts.size) { s.add(pts[k], pts[k + 1], 0.8f, 0f, 0f); k += 2 }
-                // RECHECK 4 — no extra closing segment: the point list already
-                // closes itself (ShapeGen.poly / regular / star / heart /
-                // round-rect all end on the start point). The old extra
-                // s.add(pts[2], pts[3]) re-traced the first edge and painted
-                // it twice — visibly darker with a semi-transparent or
-                // textured brush.
                 s.end()
                 if (s.touched) edits.add(s.edit)
             }
@@ -1229,8 +1130,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         mode = M_XFORM
         xStart.set(fs.m)
         fs.warpPts?.copyInto(xWarpStart)
-        // v8 step 6 — a warp drag starts from the current placement: any skew
-        // anchor from before is stale.
         if (warpMode && xKind >= 10) resetSkewAnchor()
         val c = floatArrayOf(fs.w / 2, fs.h / 2); fs.effM().mapPoints(c)
         xCx = c[0]; xCy = c[1]
@@ -1314,9 +1213,6 @@ class CanvasView(ctx: Context) : View(ctx) {
         floating = null
         warpMode = false
         clearSkew()
-        // Dragging a selection fully off-canvas and pressing Done used to delete those
-        // pixels: the cut had already happened, but stamp() painted nothing. Treat it as
-        // a cancel instead and put the pixels back.
         val stamped = try { SelectionOps.stamp(d, fs, fs.layer, fs.edit) } catch (t: Throwable) { listener?.onError("Placing selection", t); false }
         if (!stamped) fs.edit.swap(d)
         else if (!fs.edit.isEmpty) d.undo.push(fs.edit)
@@ -1416,8 +1312,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     private fun beginStroke(e: MotionEvent, pen: Boolean, eraser: Boolean) {
         val d = doc ?: return
         val layer = d.active
-        // v8 step 10 — an adjustment layer holds no pixels: no brush, smudge,
-        // eraser or liquify stroke can start on it.
         if (layer.locked || !layer.visible || !d.shownInGroup(layer) || layer.isAdjustment) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
         if (tool == Tool.LIQUIFY && !eraser) {
             strokeIsFinger = !pen
@@ -1433,10 +1327,6 @@ class CanvasView(ctx: Context) : View(ctx) {
             invalidate()
             return
         }
-        // v8 step 5 — painting on the active layer's mask: the brush paints the
-        // mask (black hides, white reveals) instead of the layer's pixels, with
-        // the brush size/opacity as-is. Only the Brush tool does this; eraser,
-        // smudge, fill and the rest keep working on the layer itself.
         val maskPainting = layer.hasMask && layer.maskActive && tool == Tool.BRUSH && !eraser
         val kind = when {
             maskPainting -> ToolKind.PAINT
@@ -1636,8 +1526,6 @@ class CanvasView(ctx: Context) : View(ctx) {
             val i = e.findPointerIndex(panId)
             if (i < 0) return
             val dx = e.getX(i) - panLastX; val dy = e.getY(i) - panLastY
-            // The old code never set gestureMoved here, so panning with the remaining finger
-            // after a two-finger gesture falsely fired two/three-finger undo/redo on lift.
             if (hypot(dx, dy) > context.dp(6)) gestureMoved = true
             viewM.postTranslate(dx, dy)
             panLastX = e.getX(i); panLastY = e.getY(i)

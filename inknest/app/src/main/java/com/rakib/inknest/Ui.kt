@@ -27,11 +27,6 @@ import android.widget.Toast
 import kotlin.math.min
 
 object C {
-    // Warm light palette (in the spirit of Claude's light desktop theme).
-    // v8 step 2 — these are vars, not consts: applyTheme() swaps the whole
-    // chrome palette for dark mode. Every view reads them when it is built,
-    // so a theme change rebuilds the bars/panels. The canvas PAPER is not
-    // part of the palette — it is a document property and stays as-is.
     var BG = 0xFFF6F5F0.toInt()          // app background
     var CANVAS_BG = 0xFFE7E4DB.toInt()   // around the paper
     var PANEL = 0xFAFFFEFB.toInt()       // floating bars and panels
@@ -49,9 +44,6 @@ object C {
     var RIPPLE = 0x1F000000              // pressed-state ripple
     var dark = false
 
-    /** v8 step 2 — swap the chrome palette between Light (default) and Dark.
-     *  The accent stays the same clay orange in both; the save-status dot
-     *  colours (green / amber / red) are fixed and stay readable on both. */
     fun applyTheme(isDark: Boolean) {
         dark = isDark
         if (isDark) {
@@ -278,9 +270,6 @@ fun Context.panelCard(title: String, maxH: Int, extras: List<View>, onClose: () 
                 if (card.translationY > card.height * 0.3f) {
                     card.animate().translationY(card.height.toFloat()).alpha(0f).setDuration(160).withEndAction { onClose() }.start()
                 } else {
-                    // A short drag used to leave the panel shifted forever (no snap-back),
-                    // so repeated small drags walked it down the screen.
-                    // Snap back fully opaque as well as back in place (see ACTION_DOWN).
                     card.animate().translationY(0f).alpha(1f).setDuration(120).start()
                 }
             }
@@ -433,8 +422,6 @@ class VSlider(ctx: Context) : View(ctx) {
             c.restore()
             fill.shader = null
         } else {
-            // Slimmer, softer opacity track: checkerboard (transparency) under a
-            // tint gradient that runs clear at the bottom to solid at the top.
             val tw = context.dp(12).toFloat()
             r.set(cx - tw / 2, top, cx + tw / 2, bottom)
             fill.shader = checkerShader()

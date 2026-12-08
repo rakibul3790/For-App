@@ -52,8 +52,6 @@ class SettingsActivity : BaseActivity() {
         sv.addView(body, FrameLayout.LayoutParams(MATCH, WRAP))
         root.addView(sv, llp(MATCH, 0, 1f))
         build()
-        // v8 step 8 — measure storage in the background: walking every project
-        // folder on the main thread would stall the settings screen.
         ProjectStore.io.execute {
             val info = try { BackupStore.storageInfo(this) } catch (_: Throwable) { null }
             runOnUiThread { if (!isFinishing && !isDestroyed && info != null) { storageInfo = info; build() } }
@@ -225,8 +223,6 @@ class SettingsActivity : BaseActivity() {
         // v8 step 8 — timelapse frames travel inside .inknest exports when this is on.
         switchRow(tl, Icon.FILE, getString(R.string.tl_include_frames), getString(R.string.tl_include_frames_hint), prefs.includeTimelapseInExport) { prefs.includeTimelapseInExport = it }
 
-        // Gestures — v8 step 7: each finger shortcut picks one action (nothing,
-        // the Quick menu, or a single action) instead of a fixed on/off.
         val ges = group(getString(R.string.gestures))
         fun gesturePicker(titleRes: Int, current: String, onPick: (String) -> Unit) {
             row(ges, Icon.GESTURE, getString(titleRes), null, valueText(QuickActions.gestureLabel(this, current))) {
@@ -246,9 +242,15 @@ class SettingsActivity : BaseActivity() {
 
         // Interface
         val ui = group(getString(R.string.interface_))
-        // v8 step 2 — dark mode: default Light, persisted. The activity recreates
-        // itself so every row rebuilds in the new palette; the drawing screen and
-        // the gallery pick the change up in their onResume().
+        row(ui, Icon.LANGUAGE, getString(R.string.language), getString(R.string.language_hint),
+            valueText(if (prefs.language == "bn") "বাংলা" else "English")) {
+            val opts = arrayOf("English", "বাংলা")
+            dialogBuilder().setTitle(R.string.language).setItems(opts) { _, w ->
+                val v = if (w == 1) "bn" else "en"
+                if (v != prefs.language) { prefs.language = v; recreate() }
+            }.show()
+        }
+        divider(ui)
         switchRow(ui, Icon.DARK, getString(R.string.dark_mode), getString(R.string.dark_mode_hint), prefs.darkMode) {
             prefs.darkMode = it
             C.applyTheme(it)
@@ -256,8 +258,6 @@ class SettingsActivity : BaseActivity() {
         }
         switchRow(ui, Icon.SWIPE, getString(R.string.left_handed), getString(R.string.left_handed_hint), prefs.leftHanded) { prefs.leftHanded = it }
         switchRow(ui, Icon.TUNE, getString(R.string.show_side_bar), getString(R.string.side_bar_hint), !prefs.sidebarHidden) { prefs.sidebarHidden = !it }
-        // Post-v8 — minimap on/off (off by default; the same toggle also lives
-        // in the drawing screen's View panel, and the minimap's own × hides it).
         switchRow(ui, Icon.CANVAS, getString(R.string.minimap), getString(R.string.minimap_hint), prefs.minimapShown) { prefs.minimapShown = it }
 
         // Files
@@ -270,9 +270,6 @@ class SettingsActivity : BaseActivity() {
         if (tree != null) row(files, Icon.CLOSE, getString(R.string.clear_export_folder), null, null) { prefs.exportTree = null; build() }
         row(files, Icon.INFO, getString(R.string.files), getString(R.string.export_folder_hint), null)
 
-        // v8 step 8 — Backup & storage. Backups are local, not Google Drive:
-        // this app has no Drive SDK, sign-in or OAuth client, so versioned
-        // .inknest copies live in a backups folder on the phone (newest 5 kept).
         val bk = group(getString(R.string.backup_section))
         val si = storageInfo
         val last = si?.lastBackup ?: 0L
@@ -323,8 +320,6 @@ class SettingsActivity : BaseActivity() {
         id.substringAfter(':').ifEmpty { id }
     } catch (e: Exception) { t }
 
-    /** v8 step 8 — pick a saved backup; it is restored as a NEW project so the
-     *  original is never overwritten. */
     private fun showRestoreDialog() {
         ProjectStore.io.execute {
             val list = try { BackupStore.listAllBackups(this) } catch (_: Throwable) { emptyList() }
@@ -355,9 +350,6 @@ class SettingsActivity : BaseActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode == REQ_SOUND && resultCode == RESULT_OK && uri != null) {
-            // The old code saved the URI even when takePersistableUriPermission failed, so
-            // the setting claimed "your own sound is used" while the file was unreadable
-            // after a restart and strokes stayed silent.
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 prefs.customSound = uri.toString()

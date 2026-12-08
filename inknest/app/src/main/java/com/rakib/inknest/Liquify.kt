@@ -29,8 +29,6 @@ class LiquifyEngine(
     private val r = radius.coerceIn(4f, 400f)
     private var lx = 0f
     private var ly = 0f
-    // Pooled dab buffers, grown to the largest region seen: dab() used to allocate two fresh
-    // full-region IntArrays (up to ~2.5 MB each at radius 400) on every move event.
     private var readBuf = IntArray(0)
     private var writeBuf = IntArray(0)
 
@@ -337,9 +335,6 @@ object QuickShape {
                         kind = Kind.RECT
                     }
                 }
-                // RECHECK 4 — close with the first vertex only: the old list
-                // repeated the first TWO vertices, so the snapped shape
-                // re-traced its first edge and painted it twice.
                 val out = FloatArray((px.size + 1) * 2)
                 for (k in 0 until px.size + 1) { out[k * 2] = px[k % px.size]; out[k * 2 + 1] = py[k % px.size] }
                 return Result(out, kind)
@@ -350,8 +345,6 @@ object QuickShape {
         val circle = min(ra, rb) / max(ra, rb) > 0.86f
         if (circle) { val rr = (ra + rb) / 2f; ra = rr; rb = rr }
         val steps = max(48, ((ra + rb) * 3.2f / 3f).toInt()).coerceAtMost(720)
-        // RECHECK 4 — steps + 1 points close the loop exactly: the old
-        // steps + 3 overshot a full turn by two steps and re-traced arc.
         val pts = FloatArray((steps + 1) * 2)
         val sdx = ax - ccx; val sdy = ay - ccy
         val start = kotlin.math.atan2((-sdx * s + sdy * c) / rb, (sdx * c + sdy * s) / ra)

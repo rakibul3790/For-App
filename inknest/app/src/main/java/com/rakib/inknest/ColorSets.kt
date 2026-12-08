@@ -1,10 +1,5 @@
 package com.rakib.inknest
 
-/** v8 step 5 — the user's colour sets, shared by the full Color Studio panel
- *  and the floating colour-set panel on the quick strip. User sets are stored
- *  as one JSON object (set name → colours) in prefs; built-in sets are never
- *  written. The set names come from strings, so a store is built per use
- *  (ColorPanel and DrawActivity each make one) instead of kept globally. */
 class ColorSetStore(
     private val prefs: Prefs,
     private val basicName: String,
@@ -30,9 +25,6 @@ class ColorSetStore(
         }
         try {
             val o = org.json.JSONObject(raw)
-            // Parse into a temporary map and only return it whole: the old code returned the
-            // partially-filled map on a mid-parse failure, and the next save then permanently
-            // deleted every set that had not been parsed yet.
             val parsed = LinkedHashMap<String, MutableList<Int>>()
             for (k in o.keys()) {
                 val arr = o.getJSONArray(k)

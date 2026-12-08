@@ -53,14 +53,6 @@ object Renderer {
         }
     }
 
-    /**
-     * Draws all visible layers, bottom to top, with opacity, blend modes and clipping masks.
-     * [referenceOnly]: if any layer is marked as reference, only those are drawn (used by fill).
-     * [includeHidden]: RECHECK 4 — flatten promises "Hidden layers are merged
-     * too" (both confirm strings say so), but the renderer skipped hidden
-     * layers and groups, so flattening silently deleted their pixels. Only
-     * flatten passes true; the canvas, export and merges keep the old behaviour.
-     */
     fun drawLayers(c: Canvas, doc: Document, vis: RectF, filter: Boolean, referenceOnly: Boolean = false, includeHidden: Boolean = false) {
         val p = Paint()
         val layers = doc.layers
@@ -71,16 +63,6 @@ object Renderer {
         drawRangeWithAdjustments(c, doc, 0, layers.size, vis, filter, p, includeHidden)
     }
 
-    /**
-     * v8 step 10 — adjustment layers: a visible, enabled adjustment layer
-     * with non-identity settings applies its colour matrix to every layer
-     * below it, without touching their pixels. The layers below are drawn
-     * inside a saveLayer whose paint carries the matrix (the layer's opacity
-     * fades the effect toward no change); layers above it draw normally on
-     * top. A layer inside a clipping run is never treated as an adjustment
-     * layer: splitting the run would break the clip, so it simply draws as
-     * an empty layer there.
-     */
     private fun drawRangeWithAdjustments(c: Canvas, doc: Document, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint, includeHidden: Boolean = false) {
         if (vis.isEmpty) { drawRange(c, doc, from, to, vis, filter, p, includeHidden); return }
         var adj = -1
@@ -163,12 +145,6 @@ object Renderer {
         val ty0 = floor(vis.top / TILE).toInt().coerceAtLeast(0)
         val ty1 = floor((vis.bottom - 0.001f) / TILE).toInt().coerceAtMost(doc.rows - 1)
         if (tx0 > tx1 || ty0 > ty1) return
-        // v8 step 5 — a layer mask hides the layer where the mask is painted:
-        // the layer is drawn into an offscreen buffer, the mask punches holes
-        // in it (DST_OUT removes where the mask is opaque), and the buffer is
-        // then composited with the layer's opacity/blend — the same saveLayer
-        // shape the clipping groups in drawRun use. Text on the layer is
-        // masked the same way. When the mask is hidden, the layer draws as-is.
         if (layer.hasMask && layer.maskVisible && layer.maskTiles.any { it != null }) {
             p.reset()
             p.isFilterBitmap = filter
@@ -201,8 +177,6 @@ object Renderer {
             val t = layer.tiles[ty * doc.cols + tx] ?: continue
             c.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
         }
-        // v8 step 4 — editable text is drawn from its stored data every frame,
-        // never baked into tiles, so it stays re-editable.
         layer.text?.let { TextRender.draw(c, it, alpha, mode) }
     }
 
@@ -253,8 +227,6 @@ object Renderer {
         }
         // v8 step 4 — text layers show their text in the thumbnail too.
         layer.text?.let { TextRender.draw(c, it) }
-        // v8 step 5 — the thumbnail shows the layer as masked (text included:
-        // it is drawn before the punch-out, like in drawTiles).
         if (layer.hasMask && layer.maskVisible) {
             val mp = Paint(Paint.FILTER_BITMAP_FLAG)
             mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
@@ -300,10 +272,6 @@ object Renderer {
 
 class FillMask(val bits: BooleanArray, val minX: Int, val minY: Int, val maxX: Int, val maxY: Int)
 
-/** v8 step 4 — editable text layers: paint, draw, bounds and hit-test helpers,
- *  shared by the canvas renderer, the layer thumbnails and the PSD export.
- *  Text is drawn from its stored data every time, never baked into tiles, and
- *  it is drawn after the layer's tiles inside the same opacity/blend handling. */
 object TextRender {
     fun paint(t: TextData): Paint {
         val base = when (t.font) {
@@ -386,8 +354,6 @@ object TextRender {
             val tile = target.tiles[idx] ?: Tile.blank().also { target.tiles[idx] = it }
             val mTile = if (maskLayer?.hasMask == true && maskLayer.maskVisible) maskLayer.maskTiles[idx] else null
             if (mTile != null) {
-                // RECHECK 1 — masked text: scratch bitmap, punch the mask out,
-                // then draw it in (never punch the target tile itself).
                 val tmp = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.ARGB_8888)
                 val tc = Canvas(tmp)
                 tc.save()
@@ -417,11 +383,6 @@ object FloodFill {
 
     class ColouringResult(val mask: FillMask?, val tappedLine: Boolean)
 
-    /** v8 step 3 — tap-to-fill inside line art. The line-art layer's opaque pixels
-     *  (alpha > 40) are barriers: the fill spreads only through non-barrier pixels
-     *  on [target], matching the seed colour within [tolerance] like the normal
-     *  fill. [gapClose] (0..3) dilates the barrier so small gaps in the line art
-     *  do not leak. Returns tappedLine when the tap landed on a line itself. */
     fun computeColouring(doc: Document, lineArt: Layer, target: Layer, sx: Int, sy: Int, tolerance: Float, expand: Int, gapClose: Int): ColouringResult? =
         try { computeColouringInner(doc, lineArt, target, sx, sy, tolerance, expand, gapClose) } catch (e: OutOfMemoryError) { null }
 
@@ -540,10 +501,30 @@ object FloodFill {
         return FillMask(bits, minX, minY, maxX, maxY)
     }
 
-    fun apply(doc: Document, layer: Layer, m: FillMask, color: Int): TileEdit? {
+    /** Gradient fill: 0 = solid, 1 = linear (top → bottom of the filled area), 2 = radial (from the tap). */
+    class Gradient(val kind: Int, val color2: Int, val cx: Int, val cy: Int)
+
+    private fun mix(c1: Int, c2: Int, t: Float): Int {
+        val u = t.coerceIn(0f, 1f)
+        fun ch(sh: Int) = (((c1 ushr sh) and 255) * (1 - u) + ((c2 ushr sh) and 255) * u).roundToInt().coerceIn(0, 255)
+        return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
+    fun apply(doc: Document, layer: Layer, m: FillMask, color: Int, grad: Gradient? = null): TileEdit? {
         val w = doc.width; val h = doc.height
         val edit = TileEdit(layer)
         val col = color or 0xFF000000.toInt()
+        val g = if (grad != null && grad.kind != 0) grad else null
+        val gh = max(1, m.maxY - m.minY).toFloat()
+        val gr = if (g == null) 1f else {
+            val dx = max(g.cx - m.minX, m.maxX - g.cx).toFloat(); val dy = max(g.cy - m.minY, m.maxY - g.cy).toFloat()
+            max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
+        }
+        fun colorAt(x: Int, y: Int): Int = when {
+            g == null -> col
+            g.kind == 1 -> mix(col, g.color2, (y - m.minY) / gh)
+            else -> { val dx = (x - g.cx).toFloat(); val dy = (y - g.cy).toFloat(); mix(col, g.color2, kotlin.math.sqrt(dx * dx + dy * dy) / gr) }
+        }
         val tp = IntArray(TILE * TILE)
         for (ty in m.minY / TILE..m.maxY / TILE) for (tx in m.minX / TILE..m.maxX / TILE) {
             val x0 = tx * TILE; val y0 = ty * TILE
@@ -565,10 +546,11 @@ object FloodFill {
                 for (x in x0 until xe) {
                     if (!m.bits[row + x]) continue
                     val li = (y - y0) * TILE + (x - x0)
+                    val pc = colorAt(x, y)
                     if (layer.alphaLock) {
                         if ((tp[li] ushr 24) == 0) continue
-                        tp[li] = (tp[li] and 0xFF000000.toInt()) or (col and 0x00FFFFFF)
-                    } else tp[li] = col
+                        tp[li] = (tp[li] and 0xFF000000.toInt()) or (pc and 0x00FFFFFF)
+                    } else tp[li] = pc
                 }
             }
             tile.bitmap.setPixels(tp, 0, TILE, 0, 0, TILE, TILE)
@@ -592,11 +574,6 @@ object ImageUtil {
         if (b.config != Bitmap.Config.ARGB_8888) { val c = b.copy(Bitmap.Config.ARGB_8888, true); b.recycle(); c } else b
     } catch (e: Throwable) { null }
 
-    /** v8 step 3 — turns a colouring-page picture into line art: near-white pixels
-     *  become transparent and dark pixels become opaque, keeping their colour.
-     *  A JPEG colouring page has an opaque white background, which would otherwise
-     *  be one solid barrier and block every tap-to-fill. Always returns a new
-     *  bitmap; the caller recycles [src]. */
     fun toLineArt(src: Bitmap): Bitmap {
         val w = src.width; val h = src.height
         val px = IntArray(w * h)

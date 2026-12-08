@@ -6,14 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/**
- * v8 step 8 — reference images live in the project folder, not just in memory:
- *   refs/ref_<time>_<n>.png  +  refs.json (one entry per image: file, opacity,
- *   flip, rotation, card position and size in dp).
- * refs.json and refs/ ride along in .inknest exports automatically (exportZip
- * includes everything except .tmp files and, unless asked, timelapse frames),
- * so references survive export/import as well as reopening the project.
- */
 object ReferenceStore {
     data class RefState(
         var file: String, var opacity: Float, var flipH: Boolean, var rotation: Int,

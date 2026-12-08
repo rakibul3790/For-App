@@ -6,16 +6,6 @@ import java.io.FileOutputStream
 import java.text.DateFormat
 import java.util.Date
 
-/**
- * v8 step 8 — local backup + storage.
- *
- * Cloud backup (Google Drive) is NOT wired up: the app has no Drive SDK, no
- * Google sign-in and no OAuth client configured, and adding one would need
- * account setup outside this codebase. Backups therefore live in a versioned
- * folder on the phone (files/backups/<project-id>/), one .inknest zip per
- * version, keeping the newest [KEEP_VERSIONS]. A backup is the same file the
- * manual .inknest export writes, so it opens with the normal import.
- */
 object BackupStore {
     /** Versions kept per project; older ones are deleted on the next backup. */
     const val KEEP_VERSIONS = 5
@@ -55,10 +45,6 @@ object BackupStore {
         return out.sortedByDescending { it.time }
     }
 
-    /** Writes one versioned backup of a project. Returns the backup file, or null on failure.
-     *  RECHECK 2 — catches Throwable, not just Exception: an OutOfMemoryError
-     *  while exporting used to escape backupAllNow and abort the remaining
-     *  projects (autoBackup already wrapped it). */
     fun backupNow(ctx: Context, dir: File, name: String): File? {
         return try {
             val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(Date())
@@ -98,18 +84,11 @@ object BackupStore {
         }
     }
 
-    /** Restores a backup as a NEW project (the original is never overwritten).
-     *  Returns the restored project's name, or null on failure.
-     *  RECHECK 2 — catches Throwable, not just Exception: an OutOfMemoryError
-     *  while unzipping used to escape and leave a half-imported project. */
     fun restore(ctx: Context, backup: BackupInfo): String? {
         return try {
             val id = backup.file.inputStream().use { ProjectStore.importZip(ctx, it) } ?: return null
             val meta = ProjectStore.readMeta(ProjectStore.dir(ctx, id)) ?: return null
             val base = meta.name + " " + ctx.getString(R.string.restored_suffix)
-            // RECHECK 3 — restoring the same backup twice used to yield two
-            // projects with the identical name ("… restored"): keep names
-            // unique ("… restored 2", "… restored 3", …).
             val taken = ProjectStore.list(ctx).map { it.name }.toSet()
             var newName = base
             var n = 2

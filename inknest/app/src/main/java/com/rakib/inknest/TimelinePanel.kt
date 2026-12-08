@@ -13,12 +13,6 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.max
 
-/**
- * v8 step 9 — animation timeline: the recorded timelapse frames as a
- * frame-by-frame animation. Thumbnails to pick a frame, play/pause preview,
- * per-frame duration, delete (trim) frames, and export with the per-frame
- * durations as an MP4 through the existing H.264 export path.
- */
 class TimelinePanel(private val a: DrawActivity) {
     val view: View
     private val body: LinearLayout = a.vbox()
@@ -33,12 +27,6 @@ class TimelinePanel(private val a: DrawActivity) {
     private var playBtn: TextView? = null
     private var thumbHolders = ArrayList<View>()
     private var closed = false
-    /** RECHECK 2 — the duration slider's host and the value it shows. The
-     *  slider is rebuilt whenever the selected frame changes (during
-     *  playback the selection moves on its own), so the number shown is
-     *  always the selected frame's duration, not the one the panel was
-     *  built with. [durDragging] stops a rebuild from yanking the slider
-     *  out from under a finger mid-drag. */
     private var durRowHost: LinearLayout? = null
     private var durMs = Timelapse.DEFAULT_FRAME_MS
     private var durDragging = false
@@ -174,8 +162,6 @@ class TimelinePanel(private val a: DrawActivity) {
         frameLabel?.text = a.getString(R.string.timeline_frame_label, selected + 1, frames.size)
         highlightStrip()
         loadPreview(frames[selected], selected)
-        // RECHECK 2 — the selection moved (thumb tap or playback step):
-        // the duration slider must show this frame's value now.
         refreshDurationRow()
     }
 
@@ -191,9 +177,6 @@ class TimelinePanel(private val a: DrawActivity) {
         host.addView(a.sliderRow(a.getString(R.string.timeline_duration), 2000, durMs.coerceIn(Timelapse.MIN_FRAME_MS, 2000),
             { "${it.coerceAtLeast(Timelapse.MIN_FRAME_MS)} ms" },
             onStart = { durDragging = true },
-            // RECHECK 1 — during playback a thumb tap changes the selection
-            // without rebuilding the slider: the duration must land on the
-            // frame selected now, not the one selected when the panel was built.
             onStop = {
                 durDragging = false
                 tl?.setFrameDuration(frames.getOrNull(selected) ?: frame, durMs)

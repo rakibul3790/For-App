@@ -30,8 +30,6 @@ object BrushImport {
     class Result(val brushes: List<Brush>, val category: String)
 
     fun guessCategory(name: String): String {
-        // Whole-word matching on the file name: substring matching used to file "open" and
-        // "sharpen" under Ink ("pen"), and "hair"/"chair"/"mistake" under Airbrush ("air"/"mist").
         val tokens = name.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
         fun has(vararg words: String) = words.any { it in tokens }
         return when {
@@ -200,8 +198,6 @@ object BrushImport {
             val params = o.optJSONObject("params") ?: return@let
             val id = newId()
             val dir = dirFor(ctx, id)
-            // An unchecked category would make the brush invisible: BrushPanel only lists
-            // the 10 known categories.
             val cat2 = o.optString("category", cat).takeIf { it in BrushLibrary.categories } ?: cat
             val b = Brush(id, o.optString("name", name), cat2, 30f, custom = true)
             b.load(params)
@@ -262,8 +258,6 @@ object Abr {
         fun s16(): Int { val v = (u8() shl 8) or u8(); return if (v >= 0x8000) v - 0x10000 else v }
         fun u16(): Int = (u8() shl 8) or u8()
         fun s32(): Int = (u8() shl 24) or (u8() shl 16) or (u8() shl 8) or u8()
-        /** Never move backwards or past the end: a negative length in the file used to make
-         *  the parser loop forever. */
         fun skip(n: Int) { if (n > 0) p = min(b.size, p + n) }
         fun left() = b.size - p
     }

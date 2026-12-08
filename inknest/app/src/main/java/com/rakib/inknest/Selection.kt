@@ -24,8 +24,6 @@ class FloatingSelection(val layer: Layer, val bmp: Bitmap, val edit: TileEdit, l
     val m = Matrix().apply { setTranslate(left.toFloat(), top.toFloat()) }
     val w: Float get() = bmp.width.toFloat()
     val h: Float get() = bmp.height.toFloat()
-    /** v8 step 6 — warp: the four corners in doc coordinates, dragged
-     *  independently in warp mode. Null when no warp is active. */
     var warpPts: FloatArray? = null
     private val warpM = Matrix()
     /** The transform to draw/stamp with: a true perspective warp (setPolyToPoly)
@@ -41,11 +39,6 @@ object SelectionOps {
     private val dstIn = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     private val dstOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
 
-    /** Lifts the pixels covered by [mask] (ARGB, alpha = selection) placed at (left, top).
-     *  [feather] (v8 step 6) blurs the mask first, so the lifted edge is soft; the
-     *  same blurred mask cuts the layer, so the lifted pixels match the hole.
-     *  Only layer.tiles are read/cut: text layers are vector (never lifted) and
-     *  layer masks are untouched, so a mask stays aligned to the layer grid. */
     private fun extract(doc: Document, layer: Layer, mask: Bitmap, left: Int, top: Int, feather: Int = 0): FloatingSelection? {
         val w = mask.width; val h = mask.height
         if (w <= 0 || h <= 0) return null
@@ -87,9 +80,6 @@ object SelectionOps {
     }
 
     private fun isEmpty(b: Bitmap): Boolean {
-        // Row-by-row with one reused row buffer, early-exiting on the first painted pixel.
-        // The old code ran a sparse pass and then unconditionally allocated a full-canvas
-        // IntArray (about 35 MB at A4 300 dpi) for a second full scan.
         val row = IntArray(b.width)
         for (y in 0 until b.height) {
             b.getPixels(row, 0, b.width, 0, y, b.width, 1)
@@ -148,8 +138,6 @@ object SelectionOps {
             val i = stack[--sp]
             val cx = i % w; val cy = i / w
             if (cx < minX) minX = cx; if (cx > maxX) maxX = cx; if (cy < minY) minY = cy; if (cy > maxY) maxY = cy
-            // 8-connected, and bridge 1px gaps so pencil grain stays one object.
-            // (A -2..+2 kernel used to bridge 2 px, merging two distinct objects 2 px apart.)
             for (dy in -1..1) for (dx in -1..1) {
                 if (dx == 0 && dy == 0) continue
                 val nx = cx + dx; val ny = cy + dy

@@ -30,8 +30,6 @@ object CrashLog {
     fun describe(ctx: Context, where: String, e: Throwable): String {
         val sw = StringWriter()
         e.printStackTrace(PrintWriter(sw))
-        // The real app version, not a hardcoded literal: every report used to claim "1.0",
-        // so fixed and unfixed crashes were indistinguishable.
         val ver = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
         return "InkNest $ver · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
             "$where\n\n$sw"

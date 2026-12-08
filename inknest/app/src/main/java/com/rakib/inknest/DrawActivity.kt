@@ -54,17 +54,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         const val REQ_COLOURING_PAGE = 20
     }
 
-    private var doc: Document? = null
-    private lateinit var dir: File
-    private var name = ""
-    private var folder = ""
-    private var created = 0L
+    internal var doc: Document? = null
+    internal lateinit var dir: File
+    internal var name = ""
+    internal var folder = ""
+    internal var created = 0L
 
-    private lateinit var root: FrameLayout
-    private lateinit var canvas: CanvasView
-    private lateinit var ui: FrameLayout
-    private lateinit var topBar: View
-    private lateinit var sideBar: View
+    internal lateinit var root: FrameLayout
+    internal lateinit var canvas: CanvasView
+    internal lateinit var ui: FrameLayout
+    internal lateinit var topBar: View
+    internal lateinit var sideBar: View
     /** Landscape only: the zone the mini strip is anchored in. Anchored below
      *  the top bar (top = 76dp) down to the window bottom, so the strip is
      *  positioned at LAYOUT time from the zone's measured height — never from
@@ -72,106 +72,80 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  height when buildChrome() runs before the window has rotated. The
      *  two-column strip is TOP-anchored in it (its top starts just under
      *  the undo button); fitStripToZone() keeps it inside the zone. */
-    private lateinit var sideStripZone: FrameLayout
-    private lateinit var bottomBar: View
-    private lateinit var panelHost: FrameLayout
-    private lateinit var sideTab: IconButton
-    private lateinit var spenBtn: IconButton
-    private lateinit var spenDivider: View
-    private lateinit var layersBtn: IconButton
-    private lateinit var gridBtn: IconButton
-    private lateinit var refBtn: IconButton
-    private lateinit var customBar: LinearLayout
-    private lateinit var selBar: View
+    internal lateinit var sideStripZone: FrameLayout
+    internal lateinit var bottomBar: View
+    internal lateinit var panelHost: FrameLayout
+    internal lateinit var sideTab: IconButton
+    internal lateinit var spenBtn: IconButton
+    internal lateinit var spenDivider: View
+    internal lateinit var layersBtn: IconButton
+    internal lateinit var gridBtn: IconButton
+    internal lateinit var refBtn: IconButton
+    internal lateinit var customBar: LinearLayout
+    internal lateinit var selBar: View
     /** v8 step 6 — the Warp toggle in the selection bar (IconButton.isOn state). */
-    private var warpBtn: IconButton? = null
-    private var topTab: IconButton? = null
-    private var timelapse: Timelapse? = null
-    private var busyText: TextView? = null
-    private lateinit var sound: StrokeSound
-    private var lastTapTool: CanvasView.Tool? = null
-    private var lastTapTime = 0L
-    private lateinit var colorDot: ColorDot
-    private lateinit var sizeSlider: VSlider
-    private lateinit var opacitySlider: VSlider
+    internal var warpBtn: IconButton? = null
+    internal var topTab: IconButton? = null
+    internal var timelapse: Timelapse? = null
+    internal var busyText: TextView? = null
+    internal lateinit var sound: StrokeSound
+    internal var lastTapTool: CanvasView.Tool? = null
+    internal var lastTapTime = 0L
+    internal lateinit var colorDot: ColorDot
+    internal lateinit var sizeSlider: VSlider
+    internal lateinit var opacitySlider: VSlider
     /** Live value chips of the redesigned slider groups ("12 px", "85%"). */
-    private lateinit var sizeText: TextView
-    private lateinit var opacityText: TextView
+    internal lateinit var sizeText: TextView
+    internal lateinit var opacityText: TextView
     /** Caption of the opacity group — "Opacity", or "Strength" for Smudge/Liquify.
      *  Null in the compact landscape strip, which has no captions. */
-    private var opacityCaption: TextView? = null
+    internal var opacityCaption: TextView? = null
     // True while a side column/strip with size/opacity sliders is showing; guards
     // syncSliders()/updateSizeText().
-    private var sideSlidersActive = false
-    /** v6 — the floating colour-set panel (landscape strip) + its scrim,
-     *  if currently shown. Both are added to `ui` and removed on hide. */
-    private var colorSetPanel: View? = null
-    private var colorSetScrim: View? = null
-    /** Throttle (ms) for the top-bar re-layout request in reconcileTopBar(). */
-    private var lastTopBarTopFixAt = 0L
-    /** Post-v8 — the top bar no longer carries a live zoom % (see updateZoomLabel:
-     *  it is a transient pill below the bar now). The rotation angle (landscape
-     *  bar) is unchanged. */
-    private var angleLabel: TextView? = null
-    /** Post-v8 — transient zoom % pill (top-right, just below the top bar) and
-     *  the last zoom % it showed, so panning does not re-show it. */
-    private lateinit var zoomToast: TextView
-    private val hideZoomToast = Runnable { if (::zoomToast.isInitialized) zoomToast.animate().alpha(0f).setDuration(250).start() }
-    private var lastZoomPct = -1
-    /** Post-v8 — throttles the transient "Saved" flash so autosaves while
-     *  drawing do not flash constantly (first save shows, then at most one
-     *  per 4 s). */
-    private var lastSavedFlashAt = 0L
+    internal var sideSlidersActive = false
+    internal var colorSetPanel: View? = null
+    internal var colorSetScrim: View? = null
+    internal var angleLabel: TextView? = null
+    internal lateinit var zoomToast: TextView
+    internal val hideZoomToast = Runnable { if (::zoomToast.isInitialized) zoomToast.animate().alpha(0f).setDuration(250).start() }
+    internal var lastZoomPct = -1
+    internal var lastSavedFlashAt = 0L
     /** v8 step 3 — the "Colouring Mode: On" chip under the top bar, or null before buildChrome(). */
-    private var colourChip: TextView? = null
+    internal var colourChip: TextView? = null
     /** Live zoom % / current layer shown in the View panel (also in Settings). */
-    private var viewZoomValue: TextView? = null
-    private var viewLayerValue: TextView? = null
-    /** CHECK 2 — the View panel's minimap switch, so the minimap's own × can
-     *  sync it (otherwise it keeps showing ON after the × hides the minimap).
-     *  Null while the View panel is closed. */
-    private var viewMinimapSwitch: Switch? = null
-    /** Guard while the switch above is being synced programmatically: setting
-     *  isChecked fires its listener, which must not re-run updateMinimap(). */
-    private var syncingMinimapSwitch = false
-    /** CHECK 2 — the left-handed setting buildChrome() last laid out with, so
-     *  onResume() can rebuild when Settings flipped it while this screen was
-     *  underneath. Null until the first buildChrome(). */
-    private var appliedLeftHanded: Boolean? = null
-    private lateinit var undoBtn: IconButton
-    private lateinit var redoBtn: IconButton
-    private lateinit var flashText: TextView
-    private lateinit var restoreBtn: IconButton
-    private var busyView: View? = null
-    private val tools = HashMap<CanvasView.Tool, IconButton>()
+    internal var viewZoomValue: TextView? = null
+    internal var viewLayerValue: TextView? = null
+    internal var viewMinimapSwitch: Switch? = null
+    internal var syncingMinimapSwitch = false
+    internal var appliedLeftHanded: Boolean? = null
+    internal lateinit var undoBtn: IconButton
+    internal lateinit var redoBtn: IconButton
+    internal lateinit var flashText: TextView
+    internal lateinit var restoreBtn: IconButton
+    internal var busyView: View? = null
+    internal val tools = HashMap<CanvasView.Tool, IconButton>()
 
-    private var openPanel = ""
-    /** v8 step 7 — the minimap overlay (null while hidden) and the Quick pie
-     *  menu overlay (null while closed). Both are rebuilt by buildChrome(). */
-    private var minimap: MinimapView? = null
-    private var quickPie: QuickPieView? = null
-    private var colorPanel: ColorPanel? = null
-    private var layersPanel: LayersPanel? = null
-    private var brushPanel: BrushPanel? = null
+    internal var openPanel = ""
+    internal var minimap: MinimapView? = null
+    internal var quickPie: QuickPieView? = null
+    internal var colorPanel: ColorPanel? = null
+    internal var layersPanel: LayersPanel? = null
+    internal var brushPanel: BrushPanel? = null
     /** v8 step 9 — the animation timeline panel (null while closed). */
-    private var timelinePanel: TimelinePanel? = null
+    internal var timelinePanel: TimelinePanel? = null
     /** v8 step 8 — one floating window per reference image (was a single window). */
-    private val references = ArrayList<ReferenceWindow>()
+    internal val references = ArrayList<ReferenceWindow>()
     /** A failed timelapse capture is toasted once per drawing session, not per frame. */
-    private var tlErrorShown = false
-    private var uiHidden = false
+    internal var tlErrorShown = false
+    internal var uiHidden = false
 
-    private val handler = Handler(Looper.getMainLooper())
-    private val saveTask = Runnable { saveNow() }
-    private val hideFlash = Runnable { flashText.animate().alpha(0f).setDuration(250).start() }
-    private val worker = Executors.newSingleThreadExecutor()
+    internal val handler = Handler(Looper.getMainLooper())
+    internal val saveTask = Runnable { saveNow() }
+    internal val hideFlash = Runnable { flashText.animate().alpha(0f).setDuration(250).start() }
+    internal val worker = Executors.newSingleThreadExecutor()
 
-    /** Post-v8 — save state is no longer shown permanently in the top bar
-     *  (the dot + "Saved" text are gone). A completed save flashes "Saved"
-     *  briefly instead; see setSaveStatus(). The bar is rebuilt by
-     *  buildChrome(), so the stored state is re-applied there. */
-    private enum class SaveState { SAVED, SAVING, ERROR }
-    private var saveState = SaveState.SAVED
+    internal enum class SaveState { SAVED, SAVING, ERROR }
+    internal var saveState = SaveState.SAVED
 
     var color: Int = 0
         private set
@@ -180,9 +154,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Portrait first: a project always opens upright. Set the orientation BEFORE the
-        // async project load (buildChrome used to set it only after loading, so the first
-        // layout pass ran in the phone's physical orientation and then jumped).
         requestedOrientation = if (prefs.verticalMode) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val id = intent.getStringExtra("id")
@@ -223,7 +194,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         handler.removeCallbacks(saveTask)
         handler.removeCallbacks(hideFlash)
         handler.removeCallbacks(hideZoomToast)
-        worker.shutdownNow()
+        // shutdown(), not shutdownNow(): a PSD / video export still running finishes
+        // instead of being killed mid-write and leaving a broken file behind.
+        worker.shutdown()
         ProjectStore.saveErrorListener = null
         ProjectStore.saveDoneListener = null
         if (::sound.isInitialized) try { sound.release() } catch (_: Throwable) { }
@@ -234,11 +207,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onResume() {
         super.onResume()
+        // Language changed in Settings: rebuild this screen in the new language.
+        if (resources.configuration.locales[0].language != prefs.language) { recreate(); return }
         // Immersive mode was only set once in onCreate: every time the user swiped the bars
         // back, or the app returned from another screen, they stayed visible forever.
         hideSystemBars()
-        // v8 step 2 — the theme may have changed in Settings while this screen was
-        // underneath: rebuild the chrome with the new palette.
         if (::root.isInitialized && C.dark != prefs.darkMode) {
             C.applyTheme(prefs.darkMode)
             root.setBackgroundColor(C.BG)
@@ -246,27 +219,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             if (::canvas.isInitialized) canvas.invalidate()
         }
         applyCanvasSettings()
-        // Post-v8 CHECK 1 — the minimap toggle in Settings changes prefs while
-        // this screen is underneath: re-apply it on return, or the toggle
-        // looks dead until the next rotation/rebuild. Only rebuild when the
-        // on/off state actually changed, so a plain return costs nothing.
         if (::ui.isInitialized && doc != null && (minimap != null) != prefs.minimapShown) updateMinimap()
-        // CHECK 2 — left-handed and the sidebar toggle also live in Settings,
-        // and nothing re-applied them on return: a flipped left-handed setting
-        // left the whole layout mirrored-stale until the next rotation, and a
-        // flipped sidebar toggle left the sidebar showing the old state.
-        // Rebuild the chrome when the handedness changed (buildChrome() also
-        // re-runs updateSidebar()), and always re-run updateSidebar() so a
-        // sidebar-only change lands immediately. Cheap: both are no-ops when
-        // nothing changed.
         if (::ui.isInitialized && doc != null) {
             if (appliedLeftHanded != null && appliedLeftHanded != prefs.leftHanded) buildChrome()
             updateSidebar()
         }
-        // P1: re-check the portrait top bar's position on every return — if
-        // anything ever displaced it (rotation, another activity), put it
-        // back at the top before the user sees it.
-        reconcileTopBar()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -275,7 +232,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Immersive full-screen, with the gesture area usable. */
-    private fun hideSystemBars() {
+    internal fun hideSystemBars() {
         try {
             window.insetsController?.let {
                 it.hide(WindowInsets.Type.systemBars())
@@ -287,6 +244,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (doc != null && ::ui.isInitialized) {
+            awaitingRotation = false
             try { ui.post { buildChrome(); pendingFlash?.let { if (System.currentTimeMillis() - pendingFlashAt < 5000) flash(it); pendingFlash = null } } } catch (e: Throwable) { reportError("Rotating the screen", e) }
         }
     }
@@ -306,10 +264,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     // Flash message that must survive the buildChrome() rebuild after a rotation:
     // toggleVertical() flashes, then onConfigurationChanged rebuilds the bars and the
     // flash view is recreated, so the message vanished.
-    private var pendingFlash: String? = null
-    private var pendingFlashAt = 0L
+    internal var pendingFlash: String? = null
+    internal var pendingFlashAt = 0L
 
-    private fun setup(l: ProjectStore.Loaded) {
+    internal fun setup(l: ProjectStore.Loaded) {
         val d = l.doc
         doc = d; name = l.name; folder = l.folder; created = l.created
         d.undo.onChange = { updateUndoButtons() }
@@ -331,14 +289,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         timelapse = Timelapse(dir)
         // v8 step 8 — a failed frame capture used to fail silently; tell the user once.
         timelapse?.captureErrorListener = { runOnUiThread { if (!tlErrorShown && !isFinishing && !isDestroyed) { tlErrorShown = true; toast(getString(R.string.tl_capture_failed)) } } }
-        // Autosave failures used to be swallowed (ProjectStore.save returns false and only
-        // logs); now the user actually hears about it instead of losing work silently.
         ProjectStore.saveErrorListener = { runOnUiThread { if (!isFinishing && !isDestroyed) { setSaveStatus(SaveState.ERROR); toast(getString(R.string.err_save)) } } }
         ProjectStore.saveDoneListener = { runOnUiThread { if (!isFinishing && !isDestroyed) setSaveStatus(SaveState.SAVED) } }
         buildChrome()
         selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
-        // v8 step 2 — double-tap hint, once: nothing in the app said double-tapping
-        // a tool opens its settings.
         if (!prefs.doubleTapHintShown) {
             prefs.doubleTapHintShown = true
             toast(getString(R.string.double_tap_hint))
@@ -348,21 +302,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Builds (or rebuilds) all the bars. Called again when the layout mode or screen size changes. */
-    private fun buildChrome() {
+    internal fun buildChrome() {
         val vertical = prefs.verticalMode
         // Like a video player's full-screen button: the whole app turns, artboard included
         requestedOrientation = if (vertical) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         closePanel()
         ui.removeAllViews()
-        // v6: the floating colour-set panel (if showing) was just removed
-        // with everything else — drop the stale references.
         colorSetPanel = null
         colorSetScrim = null
-        // v8 step 7 — the minimap and the pie are overlays; the pie is
-        // transient (a rebuild closes it) and lives on `root`, not `ui`, so
-        // remove it explicitly — ui.removeAllViews() would not reach it.
-        // The minimap lives on `ui` and is removed with everything else.
         quickPie?.let { root.removeView(it) }
         minimap = null
         quickPie = null
@@ -370,8 +318,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tools.clear()
         val keepTool = if (::canvas.isInitialized) canvas.tool else CanvasView.Tool.BRUSH
         val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
-        // CHECK 2 — remember which handedness this layout was built for, so
-        // onResume() can rebuild if Settings flipped it underneath us.
         appliedLeftHanded = prefs.leftHanded
 
         if (vertical) {
@@ -379,16 +325,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             // The pen tools stay at the bottom here.
             topTab = null
             topBar = buildTopBar(compact = false)
-            // v5 P1: exact 56dp height — a WRAP bar measured full-height on the
-            // phone; an exact height bypasses child measurement entirely.
             ui.addView(topBar, flp(MATCH, dp(56), Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(10); rightMargin = dp(10) })
             bottomBar = buildBottomBar(embedded = false)
             ui.addView(bottomBar, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
         } else {
-            // LANDSCAPE (rotate button): ONE single row on top — Undo, Redo, rotate,
-            // pen tools, Grid, Layers, View, Export, ⋮, hide. The tools flex into
-            // the free middle that used to sit empty under the project name; there
-            // is no second tools row any more.
             topBar = buildLandscapeBar()
             ui.addView(topBar, flp(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(8); leftMargin = dp(8); rightMargin = dp(8) })
             topTab = IconButton(this, Icon.ARROW_DOWN, null, 20).onClick { setTopHidden(false) }
@@ -407,24 +347,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (vertical) {
             ui.addView(sideBar, flp(dp(58), WRAP, Gravity.CENTER_VERTICAL or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8) })
         } else {
-            // Landscape: the strip lives inside a zone anchored BELOW the top
-            // bar (top = 76dp, the same space belowTop() reports) down to the
-            // window bottom, and is centred in that zone at LAYOUT time. WHEN
-            // buildChrome() runs no longer matters: toggleVertical() rebuilds
-            // before the window rotates, so a build-time displayMetrics read
-            // still saw the portrait height and parked the strip ~327dp down,
-            // off the bottom of the ~411dp landscape window. The zone's
-            // measured height is always the real landscape height.
             sideStripZone = FrameLayout(this)
             // No clipping: the strip slides ±140dp in updateSidebar(), and the
             // zone is only 124dp wide — clipping would cut the animation off
             // at the zone edge instead of letting it slide off-screen.
             sideStripZone.clipChildren = false
             ui.addView(sideStripZone, flp(dp(124), MATCH, Gravity.TOP or sideEdge).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(76); bottomMargin = dp(8) })
-            // P2: the two-column strip is ~124dp wide. It is TOP-anchored in
-            // the zone (not centred): its top starts just under the undo
-            // button, as the user asked — centring a ~200dp strip in a
-            // ~327dp zone would leave a ~63dp gap below the bar.
             sideStripZone.addView(sideBar, flp(dp(124), WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             // Size the sliders from the zone's measured height once laid out;
             // if the strip is taller than the zone, shrink them so the colour
@@ -432,8 +360,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             sideStripZone.post { fitStripToZone() }
         }
         sideTab = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 18).onClick { setSidebarHidden(false) }
-        // P2: in landscape the minimized strip is a small ROUND button on the
-        // edge (see mockup B4); portrait keeps the tall tab.
         sideTab.background = rounded(C.PANEL, dp(if (vertical) 14 else 20).toFloat(), C.STROKE, 1)
         sideTab.elevation = dp(5).toFloat()
         sideTab.setPadding(0, 0, 0, 0)
@@ -452,8 +378,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         ui.addView(flashText, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = below + dp(4) })
 
-        // Post-v8 — transient zoom % pill: top-right corner, JUST BELOW the
-        // top bar (never inside it). Hidden until the zoom % changes.
         zoomToast = label("", 12f, 0xFFFFFFFF.toInt(), true).apply {
             background = rounded(0xEE2A2824.toInt(), dp(16).toFloat())
             setPadding(dp(12), dp(6), dp(12), dp(6)); alpha = 0f
@@ -478,9 +402,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         selBar.visibility = if (canvas.floating != null) View.VISIBLE else View.GONE
         ui.addView(selBar, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = below; leftMargin = dp(10); rightMargin = dp(10) })
 
-        // v8 step 3 — Colouring Mode status chip under the top bar (mockup A8).
-        // Tapping it turns the mode off again. Portrait: top-left. Landscape:
-        // the side strip owns one edge, so the chip goes on the opposite edge.
         colourChip = label(getString(R.string.colouring_mode_on), 12f, 0xFF1E8E3E.toInt(), true).apply {
             background = rounded(0xFFE9F7EE.toInt(), dp(9).toFloat(), 0xFF9ED6AE.toInt(), 1)
             setPadding(dp(10), dp(5), dp(10), dp(5))
@@ -496,13 +417,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         restoreBtn.visibility = View.GONE
         ui.addView(restoreBtn, flp(dp(44), dp(44), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
 
-        // v8 step 7 — the minimap overlay (mockup A8: bottom-left above the
-        // bottom pill; B8: right side in landscape).
         updateMinimap()
 
-        // CHECK 3 — re-clamp every reference after re-adding it: a rotation
-        // to a narrower window can otherwise leave a card fully off-screen
-        // with no way to drag it back (see ReferenceWindow.reclamp()).
         for (w in references) { ui.addView(w.card); w.reclamp() }
 
         applyCanvasSettings()
@@ -512,144 +428,28 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         updateUndoButtons()
         updateSidebar()
         updateTopBar()
-        // Post-v8 — seed the transient zoom pill's last-seen % so the rebuild
-        // itself does not flash it; it only appears on a real zoom change.
         lastZoomPct = (canvas.currentScale() * 100).roundToInt()
         onViewChanged()
 
-        // P1 — PORTRAIT TOP-BAR GUARD (the e899354 self-heal, extended): the
-        // bar was seen stuck mid-screen in screenshot 19784 even after that
-        // one-shot post{} heal, because the heal only checked topBar.top —
-        // and the bar was in fact rendering FULL-HEIGHT, covering the whole
-        // canvas. Pixel evidence: every sample of that screenshot reads
-        // RGB ≈ (254,253,249), the bar's panel colour, while CanvasView
-        // always paints (231,228,219) behind the paper and fitToScreen()
-        // caps the paper at 80% of the height, so beige bands MUST show —
-        // and the bar's hbox content then sat at the vertical centre of its
-        // full-height body, ~52%. A full-height TOP bar has the correct top,
-        // so the old check passed and never fired. The exact writer that
-        // inflates the bar's height could NOT be proven from static code
-        // (no layout-params / translation / alpha write on topBar anywhere
-        // in the repo sets a full height), so reconcileTopBar() now enforces
-        // the bar's correct state on EVERY layout pass (plus a post{} and an
-        // onResume() call) — gravity TOP, WRAP height, no translation or
-        // fade, correct top — and caps the height to 56dp if WRAP alone
-        // still leaves it too tall. It logs whenever it corrects, so the
-        // trigger can be read from logcat if it ever fires.
-        if (vertical) {
-            topBar.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                if (v === topBar && prefs.verticalMode) reconcileTopBar()
-            }
-            topBar.post { reconcileTopBar() }
-        }
 
-        // CHECK 2 — a rebuild (rotation, theme change, orientation toggle)
-        // must not resurrect hidden UI. buildChrome() creates the restore
-        // button, the portrait bottom pill and the zoom pill visible by
-        // default, and only the top bar / sidebar / minimap re-apply
-        // uiHidden on their own — so re-apply it here. Without this, hiding
-        // the UI then rotating left the bottom pill back on screen, the
-        // restore button gone (Back was the only way back), and a pinch-zoom
-        // popping the zoom pill over the hidden UI.
         if (uiHidden) {
             restoreBtn.visibility = View.VISIBLE
             bottomBar.visibility = View.GONE
             if (::zoomToast.isInitialized) zoomToast.visibility = View.GONE
-            // CHECK 3 — buildChrome() creates these two visible from their
-            // own state (custom-grid edit mode / floating selection), so a
-            // rebuild with hidden UI resurrected them too.
             customBar.visibility = View.GONE
             selBar.visibility = View.GONE
             for (w in references) w.card.visibility = View.GONE
         }
     }
 
-    /** P1 — portrait top-bar guard. Enforces the bar's correct state on
-     *  EVERY layout pass (called from the layout-change listener attached
-     *  in buildChrome(), from a post{}, and from onResume()), because the
-     *  bar has repeatedly been seen stuck mid-screen / full-height and the
-     *  exact writer that inflates it is still unproven (see the comment in
-     *  buildChrome()). Correct state: Gravity.TOP, WRAP height (capped to
-     *  an exact 56dp if WRAP still measures too tall), width MATCH, 8dp /
-     *  10dp margins, no translationY, fully opaque, top at ui.paddingTop +
-     *  8dp. Corrections are logged with the values that were wrong, so
-     *  logcat shows the trigger if it ever fires again. The bar's content
-     *  is fixed-height (~50dp: 42dp buttons + padding), so the 56dp cap
-     *  can never clip it. This function is a no-op in landscape. */
-    private fun reconcileTopBar() {
-        if (!prefs.verticalMode) return
-        if (!::topBar.isInitialized || topBar.parent == null) return
-        if (topBar.visibility != View.VISIBLE) return
-        if (topBar.height <= 0) return // not laid out yet — the listener runs again after layout
-        val lp = topBar.layoutParams as? FrameLayout.LayoutParams ?: return
-        var changed = false
-        var reason = ""
-        if ((lp.gravity and Gravity.VERTICAL_GRAVITY_MASK) != Gravity.TOP) {
-            lp.gravity = Gravity.TOP
-            changed = true
-            reason += "gravity "
-        }
-        if (lp.width != MATCH) {
-            lp.width = MATCH
-            changed = true
-            reason += "width "
-        }
-        if (lp.height != WRAP && lp.height != dp(56)) {
-            lp.height = WRAP
-            changed = true
-            reason += "height-param "
-        } else if (topBar.height > dp(80) && lp.height == WRAP) {
-            // WRAP params but the bar still measures too tall — a child is
-            // measuring full-height. Cap it to an exact bar height so it
-            // can never cover the canvas again.
-            lp.height = dp(56)
-            changed = true
-            reason += "height-cap "
-        }
-        if (lp.topMargin != dp(8) || lp.leftMargin != dp(10) || lp.rightMargin != dp(10)) {
-            lp.topMargin = dp(8)
-            lp.leftMargin = dp(10)
-            lp.rightMargin = dp(10)
-            changed = true
-            reason += "margins "
-        }
-        if (topBar.translationY != 0f) {
-            topBar.translationY = 0f
-            changed = true
-            reason += "translationY "
-        }
-        if (topBar.alpha != 1f) {
-            topBar.alpha = 1f
-            changed = true
-            reason += "alpha "
-        }
-        if (changed) {
-            topBar.animate().cancel()
-            topBar.layoutParams = lp
-            topBar.requestLayout()
-            Log.w("InkNest", "topBar reconciled (" + reason + "): top=" + topBar.top + "px height=" + topBar.height + "px translationY=" + topBar.translationY + " gravity=" + lp.gravity + " lpHeight=" + lp.height + " uiPadTop=" + ui.paddingTop + " uiH=" + ui.height)
-            return
-        }
-        // Params are all correct but the layout still put the bar elsewhere:
-        // ask for one more layout pass (throttled so it cannot loop).
-        if (topBar.top != ui.paddingTop + dp(8)) {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastTopBarTopFixAt > 1000) {
-                lastTopBarTopFixAt = now
-                topBar.requestLayout()
-                Log.w("InkNest", "topBar top wrong with correct params: top=" + topBar.top + "px expected=" + (ui.paddingTop + dp(8)) + "px height=" + topBar.height + "px — requesting layout")
-            }
-        }
-    }
-
     /** Space taken by the bar(s) at the top, so notices sit just under them. */
-    private fun belowTop(): Int = when {
+    internal fun belowTop(): Int = when {
         prefs.verticalMode -> dp(76)
         prefs.topBarHidden -> dp(36)
         else -> dp(76) // landscape is a single row now, same height as portrait
     }
 
-    private fun setTopHidden(h: Boolean) {
+    internal fun setTopHidden(h: Boolean) {
         prefs.topBarHidden = h
         updateTopBar()
         val below = belowTop()
@@ -659,9 +459,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             lp.topMargin = if (v === flashText) below + dp(4) else below
             v.layoutParams = lp
         }
-        // Post-v8 CHECK 1 — the zoom pill's spot also depends on the Colouring
-        // Mode chip (landscape): positionZoomToast() puts it below the chip
-        // instead of on top of it.
         positionZoomToast()
         // v8 step 3 — the Colouring Mode chip sits just under the top bar too.
         colourChip?.let {
@@ -671,16 +468,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    private fun updateTopBar() {
+    internal fun updateTopBar() {
         if (!::topBar.isInitialized) return
         updateColourChip()
         if (prefs.verticalMode) {
-            // Portrait has no topTab and no slide animation, so reconcile the bar
-            // to a clean state here. Before this, nothing ever touched the
-            // portrait bar's animation state: updateTopBar() returned at the
-            // `topTab ?: return` line and setUiHidden() only set visibility —
-            // so a bar left mid-animation (alpha 0 / shifted) stayed wrong
-            // forever, and nothing could ever re-anchor it to the top.
             topBar.animate().cancel()
             topBar.translationY = 0f
             topBar.alpha = 1f
@@ -705,17 +496,31 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tab.visibility = if (!uiHidden && prefs.topBarHidden) View.VISIBLE else View.GONE
     }
 
-    private fun toggleVertical() {
+    /** Set while waiting for the window to actually turn after the rotate button. */
+    internal var awaitingRotation = false
+
+    internal fun toggleVertical() {
         prefs.verticalMode = !prefs.verticalMode
         prefs.topBarHidden = false
         closePanel()
-        buildChrome()
         val msg = getString(if (prefs.verticalMode) R.string.vertical_on else R.string.vertical_off)
         pendingFlash = msg; pendingFlashAt = System.currentTimeMillis()
-        flash(msg)
+        val wantPortrait = prefs.verticalMode
+        val isPortrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        requestedOrientation = if (wantPortrait) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (wantPortrait == isPortrait) {
+            // Already the right way round: no rotation will come, build now.
+            buildChrome(); flash(msg); pendingFlash = null
+        } else {
+            // The bars are built once, after the window has turned (onConfigurationChanged).
+            // Building now as well made every rotation build everything twice.
+            awaitingRotation = true
+            handler.postDelayed({ if (awaitingRotation) { awaitingRotation = false; buildChrome(); pendingFlash?.let { flash(it) }; pendingFlash = null } }, 1500)
+        }
     }
 
-    private fun panelWidth(): Int {
+    internal fun panelWidth(): Int {
         val dm = resources.displayMetrics
         val wDp = dm.widthPixels / dm.density
         return dp(min(380f, wDp - 20f))
@@ -734,6 +539,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.threeFingerAction = prefs.threeFingerAction
         canvas.longPressAction = prefs.longPressAction
         canvas.quickShape = prefs.quickShape
+        Symmetry.mode = prefs.symMode.coerceIn(1, 4); Symmetry.count = prefs.symCount.coerceIn(2, 12)
         canvas.liquifyMode = try { LiquifyMode.valueOf(prefs.liquifyMode) } catch (e: Exception) { LiquifyMode.PUSH }
         canvas.liquifySize = prefs.liquifySize
         canvas.liquifyStrength = prefs.liquifyStrength
@@ -759,14 +565,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     // ------------------------------------------------------------ bars
 
-    private fun topIcon(icon: Icon, tip: Int, onClick: () -> Unit): IconButton {
+    internal fun topIcon(icon: Icon, tip: Int, onClick: () -> Unit): IconButton {
         val b = IconButton(this, icon, null, 21).onClick(onClick)
         b.tooltipText = getString(tip)
         b.contentDescription = getString(tip)
         return b
     }
 
-    private fun buildTopBar(compact: Boolean): View {
+    internal fun buildTopBar(compact: Boolean): View {
         val bar = hbox()
         val bw = dp(38)
         if (!compact) {
@@ -779,21 +585,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(8) })
-        // Post-v8 — the save status (green dot + "Saved") and the zoom cluster
-        // ("− 72% +") are gone from the top bar. In their place: the screen-
-        // rotate button, which used to live only in the landscape bar and in
-        // the View panel.
         bar.addView(topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }, llp(bw, dp(42)))
 
-        // An empty flexible spacer keeps the right-hand icons aligned.
-        bar.addView(View(this), llp(0, WRAP, 1f))
+        // Spacer with a fixed 1px height. A plain View with WRAP height measures as tall as
+        // its parent allows — that is what made this bar grow to full screen height.
+        bar.addView(View(this), llp(0, 1, 1f))
 
-        // v8 step 2 — dark-mode toggle and share (mockup A8). Layers, View and
-        // Export left this bar long ago: they are buttons at the top of the
-        // More panel, and rotate is now the button next to Undo/Redo.
-        val darkBtn = topIcon(Icon.DARK, R.string.dark_mode) { toggleDarkMode() }
-        darkBtn.isOn = prefs.darkMode
-        bar.addView(darkBtn, llp(bw, dp(42)))
+        layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
+        bar.addView(layersBtn, llp(bw, dp(42)))
+        bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
+        bar.addView(topIcon(Icon.FILE, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
+        // Dark mode moved to the More panel (and Settings) so the bar fits 360dp phones.
         bar.addView(topIcon(Icon.EXPORT, R.string.share) { shareImage() }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
         return bar
@@ -803,15 +605,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  the portrait bottom pill and the landscape single-row top bar, so both stay
      *  in sync. The scroller flexes to the space it is given and only scrolls when
      *  the window is too narrow for all 10 buttons. */
-    private fun buildToolsScroll(): HorizontalScrollView {
+    internal fun buildToolsScroll(): HorizontalScrollView {
         val row = hbox()
         fun tool(t: CanvasView.Tool, icon: Icon, label: Int) {
             val b = IconButton(this, icon, null, 23)
             b.contentDescription = getString(label)
             b.tooltipText = getString(label)
             b.onClick { toolTapped(t) }
-            // v8 step 7 — long-press opens the tool's settings too: the
-            // double-tap was undiscoverable, so both gestures now work.
             b.setOnLongClickListener { openToolSettings(t); true }
             tools[t] = b
             row.addView(b, llp(dp(44), dp(44)))
@@ -840,7 +640,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     /** Landscape top bar: ONE single row — Undo, Redo, rotate, pen tools, Grid,
      *  Layers, View, Export, ⋮, hide. The tools take the free middle (weight 1),
      *  so the empty gap the user circled in green is gone. */
-    private fun buildLandscapeBar(): View {
+    internal fun buildLandscapeBar(): View {
         val bar = hbox()
         bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
         bar.elevation = dp(6).toFloat()
@@ -851,16 +651,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        // Post-v8 — the save status and the zoom cluster are gone from this bar
-        // too (same as portrait); the rotate button below stays.
         val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
         // P3: stateless, same as the portrait bar — neutral on page open.
         bar.addView(rot, llp(bw, dp(42)))
         bar.addView(buildToolsScroll(), llp(0, dp(44), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
-        // v8 step 2 — the rotation angle (mockup B8, "15°"). The tools scroller
-        // flexes, so on a narrow window it scrolls a little instead of pushing
-        // this off the bar. The dark toggle is not here — Settings and the
-        // portrait bar have it, and this row is already full.
         bar.addView(buildAngleControl(), llp(WRAP, WRAP).apply { leftMargin = dp(4) })
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
         gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
@@ -869,11 +663,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
         bar.addView(layersBtn, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
-        // CHECK 3 — Export used to share the exact same EXPORT glyph as
-        // Share, so the bar showed two identical icons side by side. Export
-        // (save to a file) now uses the existing FILE document icon, while
-        // Share keeps the arrow-out-of-box glyph — both from Icons.kt, no
-        // new artwork needed.
         bar.addView(topIcon(Icon.FILE, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.EXPORT, R.string.share) { shareImage() }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
@@ -889,7 +678,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  caption to save height; the chip value ("12 px" / "85%") says what it is.
      *  Assigns the size/opacity slider + chip fields, so callers must wire the
      *  sliders afterwards (see wireSliders()). */
-    private fun sliderGroup(kind: VSlider.Kind, sliderH: Float, compact: Boolean): LinearLayout {
+    internal fun sliderGroup(kind: VSlider.Kind, sliderH: Float, compact: Boolean): LinearLayout {
         val g = vbox()
         g.gravity = Gravity.CENTER_HORIZONTAL
         val caption: TextView? = if (compact) null else label(
@@ -916,7 +705,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return g
     }
 
-    private fun buildSideBar(): View {
+    internal fun buildSideBar(): View {
         val dm = resources.displayMetrics
         val hDp = dm.heightPixels / dm.density
         val sizeH = (hDp * 0.19f).coerceIn(80f, 170f)
@@ -956,27 +745,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return v
     }
 
-    /** Landscape side strip — TWO-LINE (two-column) system (see mockup B7).
-     *  One vertical line made the sliders short and cramped and the strip too
-     *  tall (~305dp); two columns side by side make it roomy: left column
-     *  S Pen + Size (chip + slider), right column eyedropper + Opacity
-     *  (chip + slider); below them a row with the main colour dot (tap opens
-     *  the colour wheel + settings) + a palette button that opens the
-     *  floating colour-set panel. v7: the 3 square quick swatches were
-     *  removed — the row was 132dp wide in a 112dp pill and stuck out past
-     *  the edges; now the row is ~57dp and sits perfectly inside. The
-     *  S / M / L size presets were removed in v6. Still a rounded pill,
-     *  sitting on the left just below the undo button (inside sideStripZone,
-     *  TOP-anchored at layout time). The minimize button is a › circle on
-     *  the strip's RIGHT edge at mid-height — not at the bottom; tapping it
-     *  collapses the strip to the small round button on the edge (sideTab),
-     *  tapping that restores it. Sliders are built at 130dp (v7 — longer,
-     *  so the strip is taller and everything aligns inside);
-     *  fitStripToZone() shrinks them from the zone's MEASURED height if the
-     *  strip would otherwise be taller than its zone. Nothing here reads
-     *  displayMetrics: buildChrome() can run before the window has rotated,
-     *  when the metrics still describe the portrait window. */
-    private fun buildMiniSideBar(): View {
+    internal fun buildMiniSideBar(): View {
         // Container: pill + minimize button on the strip's inner edge. The
         // pill is 112dp; the 28dp button straddles its edge (16dp overlap,
         // 12dp sticking out), so the container is 124dp wide.
@@ -1000,11 +769,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         spenBtn.tooltipText = getString(R.string.spen_only)
         spenBtn.isOn = prefs.spenOnly
-        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.INVISIBLE
+        // No S Pen: hide the button completely (GONE) and move the eyedropper down to the
+        // colour row, so no empty gap is left at the top of the strip.
+        spenBtn.visibility = if (prefs.spenSupported) View.VISIBLE else View.GONE
         leftCol.addView(spenBtn, llp(dp(36), dp(36)))
         leftCol.addView(sliderGroup(VSlider.Kind.SIZE, 130f, compact = true))
         val rightCol = vbox().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        rightCol.addView(IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }, llp(dp(36), dp(36)))
+        val pickerBtn = IconButton(this, Icon.PICKER, null, 20).onClick { armEyedropper() }.apply { tooltipText = getString(R.string.eyedropper) }
+        if (prefs.spenSupported) rightCol.addView(pickerBtn, llp(dp(36), dp(36)))
         rightCol.addView(sliderGroup(VSlider.Kind.OPACITY, 130f, compact = true))
         cols.addView(leftCol, llp(0, WRAP, 1f))
         cols.addView(rightCol, llp(0, WRAP, 1f))
@@ -1013,25 +785,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         spenDivider = View(this).apply { setBackgroundColor(C.STROKE); visibility = spenBtn.visibility }
         pill.addView(spenDivider, llp(dp(28), 1).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(4); bottomMargin = dp(5) })
 
-        // Colour row (v7): ONLY the main colour dot + the palette button.
-        // The 3 square quick swatches were removed — the row was 132dp wide
-        // in a 112dp pill, so the dot and the palette button stuck out past
-        // the edges. Now the row is ~57dp and sits perfectly inside. The
-        // main dot opens the colour wheel + settings (togglePanel("color"));
-        // the palette button opens the floating colour-set panel.
         val colorRow = hbox().apply { gravity = Gravity.CENTER }
         colorDot = ColorDot(this)
         colorDot.color = color
         colorDot.contentDescription = getString(R.string.color_studio)
         colorDot.setOnClickListener { togglePanel("color") }
         colorRow.addView(colorDot, llp(dp(28), dp(28)))
-        // Palette button: opens the floating colour-set panel (hidden by
-        // default). The panel lets the user pick a colour — v6's colour-set
-        // feature, now the only extra button in this row.
         val paletteBtn = IconButton(this, Icon.PALETTE, null, 18).onClick { toggleColorSetPanel() }
         paletteBtn.background = rounded(C.SURFACE2, dp(6).toFloat())
         paletteBtn.tooltipText = getString(R.string.color_studio)
         colorRow.addView(paletteBtn, llp(dp(24), dp(24)).apply { leftMargin = dp(8) })
+        if (!prefs.spenSupported) colorRow.addView(pickerBtn, llp(dp(28), dp(28)).apply { leftMargin = dp(4) })
         pill.addView(colorRow, llp(MATCH, WRAP).apply { topMargin = dp(2) })
 
         // Pill toward the screen edge, minimize button on the strip's inner
@@ -1039,10 +803,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val pillGravity = (if (prefs.leftHanded) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
         val minGravity = (if (prefs.leftHanded) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
         container.addView(pill, flp(dp(112), WRAP, pillGravity))
-        // Minimize on the strip's inner edge, mid-height (not at the bottom):
-        // › collapses the strip; the small round button on the edge restores it.
-        // v5 P2b: BIG and clearly visible — 36dp with a clay-orange ring, so it
-        // can never be missed or read as part of the pill.
         val minBtn = IconButton(this, if (prefs.leftHanded) Icon.CHEVRON_LEFT else Icon.CHEVRON_RIGHT, null, 20).onClick { setSidebarHidden(true) }
         minBtn.background = rounded(C.PANEL, dp(18).toFloat(), C.ACCENT, dp(2))
         minBtn.elevation = dp(6).toFloat()
@@ -1061,7 +821,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  MEASURED heights, never from displayMetrics. Only shrinks, never
      *  grows; idempotent, so it is safe to call again whenever the sidebar
      *  is shown. No-op in portrait. */
-    private fun fitStripToZone() {
+    internal fun fitStripToZone() {
         if (prefs.verticalMode) return
         if (!::sideStripZone.isInitialized || !::sideBar.isInitialized) return
         if (!::sizeSlider.isInitialized || !::opacitySlider.isInitialized) return
@@ -1087,7 +847,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         Log.i("InkNest", "fitStripToZone: zone=${(zoneHpx / density).toInt()}dp strip was ${(stripHpx / density).toInt()}dp, sliders ${curShPx.toInt()}px -> ${newShPx.toInt()}px")
     }
 
-    private fun wireSliders() {
+    internal fun wireSliders() {
         sizeSlider.onChange = onChange@{ p ->
             if (canvas.tool == CanvasView.Tool.LIQUIFY) {
                 canvas.liquifySize = sliderToSize(p, 400f).coerceAtLeast(4f)
@@ -1124,7 +884,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Bottom tool bar: always one rounded pill. Tools (and Reference) scroll inside it; Grid stays fixed at the end. */
-    private fun buildBottomBar(embedded: Boolean): View {
+    internal fun buildBottomBar(embedded: Boolean): View {
         val pill = hbox()
         if (!embedded) {
             pill.background = rounded(C.PANEL, dp(30).toFloat(), C.STROKE, 1)
@@ -1150,7 +910,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return pill
     }
 
-    private fun buildSelectionBar(): View {
+    internal fun buildSelectionBar(): View {
         val bar = hbox()
         bar.background = rounded(C.PANEL, dp(24).toFloat(), C.STROKE, 1)
         bar.elevation = dp(8).toFloat()
@@ -1182,16 +942,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** v8 step 6 — Warp toggle in the selection bar, kept in sync with the canvas. */
-    private fun toggleWarp() {
+    internal fun toggleWarp() {
         canvas.setWarpMode(!canvas.warpMode)
         syncWarpButton()
     }
 
-    private fun syncWarpButton() {
+    internal fun syncWarpButton() {
         warpBtn?.isOn = canvas.warpMode
     }
 
-    private fun toolTapped(t: CanvasView.Tool) {
+    internal fun toolTapped(t: CanvasView.Tool) {
         val now = android.os.SystemClock.uptimeMillis()
         if (t == lastTapTool && now - lastTapTime < 380) {
             // double tap: straight to the settings
@@ -1203,9 +963,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         selectTool(t, openIfSame = true)
     }
 
-    /** v8 step 7 — open a tool's settings panel (double-tap or long-press on
-     *  the tool button). Selects the tool first if another one is active. */
-    private fun openToolSettings(t: CanvasView.Tool) {
+    internal fun openToolSettings(t: CanvasView.Tool) {
         if (canvas.tool != t) selectTool(t, openIfSame = false)
         when (t) {
             CanvasView.Tool.BRUSH, CanvasView.Tool.SMUDGE, CanvasView.Tool.ERASER -> showPanel("brush", brushSettings = true)
@@ -1213,21 +971,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    private fun ownPanel(t: CanvasView.Tool): String = when (t) {
+    internal fun ownPanel(t: CanvasView.Tool): String = when (t) {
         CanvasView.Tool.FILL -> "fill"; CanvasView.Tool.LIQUIFY -> "liquify"
         CanvasView.Tool.SELECT -> "select"; CanvasView.Tool.SHAPE -> "shapes"
         CanvasView.Tool.TEXT -> "text"
         else -> "brush"
     }
 
-    private fun updateGridButton() {
+    internal fun updateGridButton() {
         if (::gridBtn.isInitialized) gridBtn.isOn = canvas.guides.type != GridType.NONE || openPanel == "grid"
         if (::refBtn.isInitialized) refBtn.isOn = references.isNotEmpty()
         if (::layersBtn.isInitialized) layersBtn.isOn = openPanel == "layers"
     }
 
     /** Side bar: hidden by the user stays hidden; otherwise it steps aside while a panel is open. */
-    private fun updateSidebar() {
+    internal fun updateSidebar() {
         if (!::sideBar.isInitialized) return
         val panel = openPanel.isNotEmpty()
         val show = !uiHidden && !panel && !prefs.sidebarHidden
@@ -1257,24 +1015,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         sideTab.visibility = if (tab) View.VISIBLE else View.GONE
     }
 
-    private fun setSidebarHidden(h: Boolean) {
+    internal fun setSidebarHidden(h: Boolean) {
         prefs.sidebarHidden = h
         updateSidebar()
     }
 
-    private fun setUiHidden(h: Boolean) {
+    internal fun setUiHidden(h: Boolean) {
         uiHidden = h
         val vis = if (h) View.GONE else View.VISIBLE
         if (!prefs.verticalMode) { topBar.visibility = if (h || prefs.topBarHidden) View.GONE else View.VISIBLE; updateTopBar() }
         else { bottomBar.visibility = vis; updateTopBar() } // updateTopBar() now reconciles the portrait bar too (visibility + translation + alpha)
         if (h) closePanel()
-        // CHECK 3 — the rest of the floating interface hid with the chrome,
-        // but these did not: an in-flight "Saved" flash lingered up to
-        // 2.5 s over the hidden UI, the selection bar stayed up while a
-        // selection was floating, the custom-grid bar stayed up in
-        // custom-grid edit mode, and the floating colour-set panel (with
-        // its full-screen scrim, added above even the restore button)
-        // stayed up with the strip's palette panel open.
         if (h) {
             if (::flashText.isInitialized) {
                 flashText.animate().cancel(); flashText.alpha = 0f
@@ -1290,14 +1041,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         for (w in references) w.card.visibility = vis
         // v8 step 7 — the minimap hides with the rest of the interface.
         minimap?.visibility = vis
-        // Post-v8 CHECK 1 — the zoom pill is part of the interface too: it
-        // must not pop up over a hidden UI when the user pinch-zooms.
         if (::zoomToast.isInitialized) zoomToast.visibility = vis
         restoreBtn.visibility = if (h) View.VISIBLE else View.GONE
         updateSidebar()
     }
 
-    private fun setCustomGridEdit(on: Boolean) {
+    internal fun setCustomGridEdit(on: Boolean) {
         canvas.customGridEdit = on
         customBar.visibility = if (on) View.VISIBLE else View.GONE
         if (on) { closePanel(); flash(getString(R.string.custom_grid_hint)) }
@@ -1306,15 +1055,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     // ------------------------------------------------------------ tools & brushes
 
-    private fun activeKind(): ToolKind = when (canvas.tool) {
+    internal fun activeKind(): ToolKind = when (canvas.tool) {
         CanvasView.Tool.SMUDGE -> ToolKind.SMUDGE
         CanvasView.Tool.ERASER -> ToolKind.ERASE
         else -> ToolKind.PAINT
     }
 
-    // A stale stored brush id (brush deleted after a reset/import) used to crash here with
-    // "!!" — both the stored id and the built-in default can be missing, so fall back to a
-    // constructed default brush instead of ever crashing.
     override fun brushFor(tool: ToolKind): Brush {
         BrushLibrary.byId(prefs.toolBrush(tool))?.let { return it }
         val def = BrushLibrary.byId(BrushLibrary.defaultFor(tool))
@@ -1322,19 +1068,19 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return Brush(BrushLibrary.defaultFor(tool), "Brush", "sketch", 5f)
     }
 
-    private fun currentBrush(): Brush = brushFor(activeKind())
+    internal fun currentBrush(): Brush = brushFor(activeKind())
 
-    private fun sliderToSize(v: Float, maxSize: Float): Float = maxSize.toDouble().pow(v.toDouble()).toFloat().coerceIn(1f, maxSize)
-    private fun sizeToSlider(s: Float, maxSize: Float): Float = (ln(max(1f, s).toDouble()) / ln(maxSize.toDouble())).toFloat()
+    internal fun sliderToSize(v: Float, maxSize: Float): Float = maxSize.toDouble().pow(v.toDouble()).toFloat().coerceIn(1f, maxSize)
+    internal fun sizeToSlider(s: Float, maxSize: Float): Float = (ln(max(1f, s).toDouble()) / ln(maxSize.toDouble())).toFloat()
 
-    private fun updateSizeText() {
+    internal fun updateSizeText() {
         if (!sideSlidersActive || !::sizeText.isInitialized) return
         val s = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
         val num = if (s < 10f) String.format(Locale.US, "%.1f", s) else s.roundToInt().toString()
         sizeText.text = "$num px"
     }
 
-    private fun syncSliders() {
+    internal fun syncSliders() {
         if (!sideSlidersActive || !::sizeSlider.isInitialized || !::opacitySlider.isInitialized) return
         if (canvas.tool == CanvasView.Tool.LIQUIFY) {
             sizeSlider.value = sizeToSlider(canvas.liquifySize, 400f)
@@ -1359,7 +1105,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.invalidate()
     }
 
-    private fun selectTool(t: CanvasView.Tool, openIfSame: Boolean) {
+    internal fun selectTool(t: CanvasView.Tool, openIfSame: Boolean) {
         val same = canvas.tool == t
         canvas.tool = t
         for ((k, b) in tools) b.isOn = k == t
@@ -1385,25 +1131,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     // ------------------------------------------------------------ v6: floating colour-set panel
-    /** The floating colour-set panel (landscape strip): a small rounded
-     *  panel showing the user's colour sets, hidden by default. The palette
-     *  button in the strip toggles it. Tapping a colour sets it as the current
-     *  colour, then hides the panel. Tapping outside the panel (the scrim)
-     *  or the × hides it. v8 step 5: the fixed 12 colours are gone — the panel
-     *  now shows the user's sets from ColorSetStore (same as Color Studio),
-     *  with a set picker, add-current and long-press remove. */
-    private fun toggleColorSetPanel() {
+    internal fun toggleColorSetPanel() {
         if (colorSetPanel != null) hideColorSetPanel() else showColorSetPanel()
     }
 
     /** The user's colour sets, shared with the full Color Studio panel. */
-    private fun colorSets() = ColorSetStore(
+    internal fun colorSets() = ColorSetStore(
         prefs,
         getString(R.string.palette_basic), getString(R.string.palette_graphite),
         getString(R.string.palette_skin), getString(R.string.palette_mine)
     )
 
-    private fun showColorSetPanel() {
+    internal fun showColorSetPanel() {
         if (!::ui.isInitialized || colorSetPanel != null) return
         // Scrim: full-screen transparent layer that hides the panel on tap.
         val scrim = View(this).apply {
@@ -1434,7 +1173,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  set's name, a scrollable row of sets to pick from, the set's colours
      *  (tap to use, long-press to remove from your own sets), "+ Add current"
      *  and a link to the full Colour Studio for rename / delete / new set. */
-    private fun refreshColorSetPanel() {
+    internal fun refreshColorSetPanel() {
         val panel = colorSetPanel as? LinearLayout ?: return
         panel.removeAllViews()
         val store = colorSets()
@@ -1512,17 +1251,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         ).apply { setPadding(0, dp(6), 0, 0) }, llp(MATCH, WRAP))
     }
 
-    private fun hideColorSetPanel() {
+    internal fun hideColorSetPanel() {
         colorSetPanel?.let { ui.removeView(it) }
         colorSetScrim?.let { ui.removeView(it) }
         colorSetPanel = null
         colorSetScrim = null
     }
 
-    /** Pick a colour from the floating colour-set panel: set it as the
-     *  current colour, then hide the panel. (v7: the quick-square set was
-     *  removed, so there is no quick set to update any more.) */
-    private fun pickColorFromSet(c: Int) {
+    internal fun pickColorFromSet(c: Int) {
         setColor(c)
         hideColorSetPanel()
     }
@@ -1595,18 +1331,36 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         updateSidebar(); updateGridButton()
     }
 
-    private fun card(title: Int, content: View, extras: List<View> = emptyList()): View =
+    internal fun card(title: Int, content: View, extras: List<View> = emptyList()): View =
         panelCard(getString(title), panelMaxHeight(), extras, { closePanel() }, content)
 
-    private fun fillPanel(): View {
+    /** The gradient for a fill at (x, y), or null for a solid fill. */
+    internal fun fillGradient(x: Int, y: Int, c: Int): FloodFill.Gradient? {
+        val kind = prefs.fillGradient
+        if (kind == 0) return null
+        val end = when (prefs.fillGradEnd) {
+            1 -> 0xFFFFFFFF.toInt()
+            2 -> prefs.history.firstOrNull { (it or 0xFF000000.toInt()) != (c or 0xFF000000.toInt()) } ?: 0xFFFFFFFF.toInt()
+            else -> c and 0x00FFFFFF
+        }
+        return FloodFill.Gradient(kind, end, x, y)
+    }
+
+    internal fun fillPanel(): View {
         val c = vbox()
         c.addView(label(getString(R.string.fill_hint), 12f, C.TEXT2))
+        c.addView(label(getString(R.string.fill_style), 13f).apply { setPadding(0, dp(6), 0, dp(4)) })
+        val styles = listOf(0 to R.string.fill_solid, 1 to R.string.fill_linear, 2 to R.string.fill_radial)
+        c.addView(buttonGrid(3, styles.map { (v, res) -> chip(getString(res), prefs.fillGradient == v) { prefs.fillGradient = v; showPanel("fill") } }))
+        if (prefs.fillGradient != 0) {
+            c.addView(label(getString(R.string.fill_grad_end), 13f).apply { setPadding(0, dp(6), 0, dp(4)) })
+            val ends = listOf(0 to R.string.fill_end_clear, 1 to R.string.fill_end_white, 2 to R.string.fill_end_prev)
+            c.addView(buttonGrid(3, ends.map { (v, res) -> chip(getString(res), prefs.fillGradEnd == v) { prefs.fillGradEnd = v; showPanel("fill") } }))
+            c.addView(label(getString(R.string.fill_grad_hint), 11f, C.TEXT2))
+        }
         c.addView(sliderRow(getString(R.string.fill_tolerance), 100, (prefs.fillTolerance * 100).roundToInt(), { "$it%" }) { prefs.fillTolerance = it / 100f })
         c.addView(sliderRow(getString(R.string.fill_expand), 6, prefs.fillExpand, { "${it}px" }) { prefs.fillExpand = it })
         c.addView(switchRow(getString(R.string.fill_sample_all), prefs.fillSampleAll) { prefs.fillSampleAll = it })
-        // v8 step 3 — Gap Detection only applies to the colouring-mode fill,
-        // where the line art is the barrier: it closes small gaps in the lines
-        // so colour cannot leak out.
         if (doc?.colouringMode == true) {
             c.addView(label(getString(R.string.gap_detection), 13f).apply { setPadding(0, dp(8), 0, dp(4)) })
             val gaps = listOf(0 to R.string.gap_off, 1 to R.string.gap_small, 2 to R.string.gap_medium, 3 to R.string.gap_large)
@@ -1619,11 +1373,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.tool_fill, c)
     }
 
-    /** v8 step 4 — Text tool settings: font family, Bold / Italic, size and the
-     *  colour new text is placed in (the current brush colour). These are the
-     *  defaults for the next text; the edit dialog carries the same controls
-     *  for one specific text. */
-    private fun textPanel(): View {
+    internal fun textPanel(): View {
         val c = vbox()
         c.addView(label(getString(R.string.text_hint), 12f, C.TEXT2))
         c.addView(sectionTitle(getString(R.string.text_font)))
@@ -1651,7 +1401,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.tool_text, c)
     }
 
-    private fun liquifyPanel(): View {
+    internal fun liquifyPanel(): View {
         val c = vbox()
         c.addView(label(getString(R.string.liquify_hint), 12f, C.TEXT2))
         c.addView(sectionTitle(getString(R.string.liquify_mode)))
@@ -1676,7 +1426,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.tool_liquify, c)
     }
 
-    private fun selectPanel(): View {
+    internal fun selectPanel(): View {
         val c = vbox()
         c.addView(label(getString(R.string.select_hint), 12f, C.TEXT2))
         val modes = listOf(
@@ -1710,7 +1460,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.tool_select, c)
     }
 
-    private fun shapesPanel(): View {
+    internal fun shapesPanel(): View {
         val c = vbox()
         // At the very top: grow evenly from every side (regular) or follow the drag freely
         c.addView(switchRow(getString(R.string.shape_uniform), canvas.shapeUniform) {
@@ -1749,8 +1499,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 }
                 v.addView(iv, FrameLayout.LayoutParams(MATCH, MATCH))
                 v.setOnClickListener {
-                    // The full-size shape used to decode on the UI thread: a big saved shape
-                    // froze the panel for a second or more.
                     showBusy(true)
                     worker.execute {
                         val bm = try { android.graphics.BitmapFactory.decodeFile(f.path) } catch (_: Throwable) { null }
@@ -1788,7 +1536,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Icon above a label, highlighted when selected (same size for every tile). */
-    private fun tile(icon: Icon, text: String, selected: Boolean, onClick: () -> Unit): View {
+    internal fun tile(icon: Icon, text: String, selected: Boolean, onClick: () -> Unit): View {
         val v = vbox()
         v.gravity = Gravity.CENTER
         v.setPadding(dp(4), dp(8), dp(4), dp(6))
@@ -1800,7 +1548,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return v
     }
 
-    private fun buttonGridTall(cols: Int, items: List<View>): LinearLayout {
+    internal fun buttonGridTall(cols: Int, items: List<View>): LinearLayout {
         val box = vbox()
         var row: LinearLayout? = null
         items.forEachIndexed { i, v ->
@@ -1812,7 +1560,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return box
     }
 
-    private fun gridName(t: GridType): String = getString(when (t) {
+    internal fun gridName(t: GridType): String = getString(when (t) {
         GridType.NONE -> R.string.grid_none; GridType.SQUARE -> R.string.grid_square; GridType.THIRDS -> R.string.grid_thirds
         GridType.GOLDEN -> R.string.grid_golden; GridType.DIAGONAL -> R.string.grid_diagonal; GridType.ISOMETRIC -> R.string.grid_isometric
         GridType.PERSPECTIVE_1 -> R.string.grid_persp1; GridType.PERSPECTIVE_2 -> R.string.grid_persp2; GridType.PERSPECTIVE_3 -> R.string.grid_persp3
@@ -1820,7 +1568,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         GridType.FACE -> R.string.grid_face; GridType.DIVISIONS -> R.string.grid_divisions; GridType.CUSTOM -> R.string.grid_custom
     })
 
-    private fun gridPanel(): View {
+    internal fun gridPanel(): View {
         val g = canvas.guides
         fun changed(rebuild: Boolean = false) { g.save(prefs); canvas.invalidate(); updateGridButton(); if (rebuild) showPanel("grid") }
         val c = vbox()
@@ -1914,12 +1662,20 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(sectionTitle(getString(R.string.drawing_helpers)))
         c.addView(switchRow(getString(R.string.quick_shape), canvas.quickShape) { canvas.quickShape = it; prefs.quickShape = it })
         c.addView(label(getString(R.string.quick_shape_hint), 11f, C.TEXT2))
-        c.addView(switchRow(getString(R.string.symmetry), canvas.symmetry) { canvas.symmetry = it })
+        c.addView(switchRow(getString(R.string.symmetry), canvas.symmetry) { canvas.symmetry = it; canvas.invalidate(); showPanel("grid") })
+        if (canvas.symmetry) {
+            val modes = listOf(Symmetry.VERTICAL to R.string.sym_vertical, Symmetry.HORIZONTAL to R.string.sym_horizontal,
+                Symmetry.QUAD to R.string.sym_quad, Symmetry.RADIAL to R.string.sym_radial)
+            c.addView(buttonGrid(4, modes.map { (v, res) -> chip(getString(res), Symmetry.mode == v) {
+                Symmetry.mode = v; prefs.symMode = v; canvas.invalidate(); showPanel("grid") } }))
+            if (Symmetry.mode == Symmetry.RADIAL) c.addView(sliderRow(getString(R.string.sym_count), 10, Symmetry.count - 2, { "${it + 2}" }) {
+                Symmetry.count = it + 2; prefs.symCount = Symmetry.count; canvas.invalidate() })
+        }
         c.addView(label(getString(R.string.symmetry_hint), 11f, C.TEXT2))
         return card(R.string.grid, c)
     }
 
-    private fun viewPanel(): View {
+    internal fun viewPanel(): View {
         val c = vbox()
         // Live project info (zoom % and current layer) — the top bar carries no text.
         fun liveRow(title: String, value: String): TextView {
@@ -1938,12 +1694,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(label(getString(R.string.vertical_mode_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.flip_canvas), canvas.flipped) { canvas.flip() })
         c.addView(label(getString(R.string.flip_hint), 11f, C.TEXT2))
-        // v8 step 7 — the minimap overlay: a small live overview of the whole
-        // canvas (bottom-left in portrait, right side in landscape).
-        // CHECK 2 — keep the Switch so updateMinimap() can sync it when the
-        // minimap's own × hides it (switchRow returns the row; the Switch is
-        // its second child). The guard skips the programmatic sync, which
-        // must not re-run updateMinimap().
         val minimapRow = switchRow(getString(R.string.minimap), prefs.minimapShown) {
             if (syncingMinimapSwitch) return@switchRow
             prefs.minimapShown = it; updateMinimap()
@@ -1953,9 +1703,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(label(getString(R.string.minimap_hint), 11f, C.TEXT2))
         c.addView(switchRow(getString(R.string.grayscale_check), canvas.grayscale) { canvas.setGray(it) })
         c.addView(label(getString(R.string.grayscale_hint), 11f, C.TEXT2))
-        // v8 step 2 — rotation slider + readout, the same control the top-bar angle
-        // button opens. Dragging sets the canvas rotation directly; Reset returns
-        // it to 0° (and rebuilds the panel so the slider thumb follows).
         c.addView(sectionTitle(getString(R.string.rotation_angle)))
         c.addView(sliderRow(getString(R.string.rotation_angle), 360, (canvas.currentRotation().roundToInt() + 180).coerceIn(0, 360), { "${it - 180}°" }) {
             canvas.setCanvasRotation((it - 180).toFloat())
@@ -1970,7 +1717,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return card(R.string.view, c)
     }
 
-    private fun exportPanel(): View {
+    internal fun exportPanel(): View {
         val c = vbox()
         c.addView(sectionTitle(getString(R.string.export_image)))
         c.addView(buttonGrid(2, listOf(
@@ -1989,8 +1736,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 actionButton(getString(R.string.tl_60s)) { exportTimelapse(60) },
                 actionButton(getString(R.string.tl_full)) { exportTimelapse(0) }
             )), llp(MATCH, WRAP).apply { topMargin = dp(6) })
-            // v8 step 9 — the animation timeline: review, trim and export the
-            // recorded frames with per-frame durations.
+            c.addView(actionButton(getString(R.string.tl_gif)) { exportTimelapseGif() }, llp(MATCH, WRAP).apply { topMargin = dp(6) })
             c.addView(actionButton(getString(R.string.timeline_open)) { showPanel("timeline") }, llp(MATCH, WRAP).apply { topMargin = dp(6) })
         }
         c.addView(switchRow(getString(R.string.record_timelapse), prefs.timelapseEnabled) { prefs.timelapseEnabled = it })
@@ -2022,7 +1768,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     )
 
-    private fun morePanel(d: Document): View {
+    internal fun morePanel(d: Document): View {
         val c = vbox()
         c.addView(sectionTitle(getString(R.string.project_name)))
         val row = hbox()
@@ -2039,6 +1785,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(label(getString(R.string.canvas_info, d.width, d.height, d.layers.size, d.maxLayers()), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
 
         // v8 step 3 — Colouring Book: mode switch + page import.
+        c.addView(switchRow(getString(R.string.dark_mode), prefs.darkMode) { if (it != prefs.darkMode) toggleDarkMode() })
         c.addView(sectionTitle(getString(R.string.colouring_book)))
         c.addView(switchRow(getString(R.string.colouring_mode), d.colouringMode) { setColouringMode(it) })
         c.addView(label(getString(R.string.colouring_hint), 12f, C.TEXT2))
@@ -2076,8 +1823,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
         c.addView(sectionTitle(getString(R.string.more)))
         c.addView(buttonGrid(2, listOf(
-            // v8 step 2 — Layers / View / Export moved here from the portrait top
-            // bar, which no longer has room for them next to zoom + share.
             actionButton(getString(R.string.layers)) { showPanel("layers") },
             actionButton(getString(R.string.view)) { showPanel("view") },
             actionButton(getString(R.string.export)) { showPanel("export") },
@@ -2086,16 +1831,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             actionButton(getString(R.string.import_image_layer)) { requestLayerImage() },
             actionButton(getString(R.string.settings)) { openSettings() }
         )))
-        // v8 step 2 — double-tap hint: nothing in the app said double-tapping a
-        // tool opens its settings. (The same tip also toasts once on first open.)
         c.addView(label(getString(R.string.double_tap_hint), 12f, C.TEXT2).apply { setPadding(0, dp(12), 0, 0) })
         return card(R.string.more, c)
     }
 
-    /** v8 step 7 — open Settings, passing the current project info along (the
-     *  top bar carries no project name / zoom text; Settings shows it instead).
-     *  Shared by the More panel and the Quick menu's Settings action. */
-    private fun openSettings() {
+    internal fun openSettings() {
         val d = doc ?: return
         startActivity(Intent(this, SettingsActivity::class.java).apply {
             putExtra("proj_name", name)
@@ -2110,9 +1850,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     fun redraw() { if (::canvas.isInitialized) canvas.invalidate() }
 
     fun afterDocChange() {
-        // v8 step 3 — a layer-stack change must never leave the Line Art below
-        // another layer; the invariant is re-enforced here (undo entries hold
-        // their own list copies, so this never corrupts undo).
         doc?.ensureLineArtOnTop()
         scheduleSave()
         updateUndoButtons()
@@ -2121,18 +1858,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         onViewChanged()
     }
 
-    private fun scheduleSave() {
+    internal fun scheduleSave() {
         handler.removeCallbacks(saveTask)
         handler.postDelayed(saveTask, 3000)
     }
 
-    private fun saveNow() {
+    internal fun saveNow() {
         val d = doc ?: return
         handler.removeCallbacks(saveTask)
-        // v8 step 1 — never defer a save while a selection is floating: commit it
-        // first so its pixels are in the tiles, then save right away. The old
-        // code re-scheduled the save instead, so work was at risk if the app
-        // was killed before the selection was placed.
         if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
         setSaveStatus(SaveState.SAVING)
         try { ProjectStore.save(dir, d, name, folder, created) } catch (e: Throwable) {
@@ -2141,12 +1874,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    /** Post-v8 — the save state is no longer shown permanently in the top
-     *  bar. A completed save flashes a transient "Saved" instead (throttled
-     *  so autosaves while drawing do not flash constantly); a failed save
-     *  flashes the error; "Saving" shows nothing. Safe to call before the
-     *  bars exist (flash() no-ops until buildChrome()). */
-    private fun setSaveStatus(state: SaveState) {
+    internal fun setSaveStatus(state: SaveState) {
         saveState = state
         when (state) {
             SaveState.SAVED -> {
@@ -2163,18 +1891,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     // ------------------------------------------------------------ v8 step 2: zoom, rotation, share, dark mode
 
-    /** Post-v8 — the top bar no longer carries a "− 100% +" zoom cluster.
-     *  The live zoom % is a transient pill at the top-right, just below the
-     *  top bar: it appears only when the zoom % actually changes (panning or
-     *  rotating does not show it), updates on zoom in/out, and fades away
-     *  after ~1.5 s. Called from onViewChanged() on every view change. */
-    private fun updateZoomLabel() {
+    internal fun updateZoomLabel() {
         if (!::canvas.isInitialized || !::zoomToast.isInitialized) return
         val pct = (canvas.currentScale() * 100).roundToInt()
         if (pct == lastZoomPct) return
         lastZoomPct = pct
-        // Post-v8 CHECK 1 — re-place the pill before showing it: the Colouring
-        // Mode chip may have appeared at the same spot since the last zoom.
         positionZoomToast()
         zoomToast.text = "$pct%"
         zoomToast.animate().cancel()
@@ -2183,12 +1904,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         handler.postDelayed(hideZoomToast, 1500)
     }
 
-    /** Post-v8 CHECK 1 — where the transient zoom % pill sits. Normally just
-     *  below the top bar, top-right. But in landscape (right-handed) the
-     *  Colouring Mode chip owns that exact spot while the mode is on, so the
-     *  pill drops below the chip instead of painting over it. Safe to call
-     *  before buildChrome() (no-ops until the pill exists). */
-    private fun positionZoomToast() {
+    internal fun positionZoomToast() {
         if (!::zoomToast.isInitialized) return
         val lp = zoomToast.layoutParams as? FrameLayout.LayoutParams ?: return
         val below = belowTop()
@@ -2202,10 +1918,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         zoomToast.layoutParams = lp
     }
 
-    /** The current canvas rotation angle (mockup B8, "15°"): tapping it opens
-     *  the rotation slider. Landscape bar only — the portrait bar has no room;
-     *  the same slider also lives in the View panel. */
-    private fun buildAngleControl(): View {
+    internal fun buildAngleControl(): View {
         angleLabel = label("", 12f, C.TEXT, true).apply {
             gravity = Gravity.CENTER
             background = rounded(C.SURFACE2, dp(14).toFloat())
@@ -2217,13 +1930,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return angleLabel!!
     }
 
-    private fun updateAngleLabel() {
+    internal fun updateAngleLabel() {
         if (!::canvas.isInitialized) return
         angleLabel?.text = "${canvas.currentRotation().roundToInt()}°"
     }
 
     /** Rotation slider dialog: angle readout in degrees, with a reset button. */
-    private fun showRotationDialog() {
+    internal fun showRotationDialog() {
         val c = vbox()
         c.setPadding(dp(8), dp(4), dp(8), dp(4))
         val start = canvas.currentRotation().roundToInt()
@@ -2241,7 +1954,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Flip the theme and rebuild the chrome with the new palette. */
-    private fun toggleDarkMode() {
+    internal fun toggleDarkMode() {
         prefs.darkMode = !prefs.darkMode
         C.applyTheme(prefs.darkMode)
         root.setBackgroundColor(C.BG)
@@ -2254,7 +1967,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  shares it via FileProvider. A blank canvas still renders its paper,
      *  so there is always an image — but a failed render toasts instead of
      *  crashing, and a floating selection is committed first. */
-    private fun shareImage() {
+    internal fun shareImage() {
         val d = doc ?: return
         if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
         showBusy(true)
@@ -2290,26 +2003,26 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    private fun updateUndoButtons() {
+    internal fun updateUndoButtons() {
         val d = doc ?: return
         if (!::undoBtn.isInitialized) return
         undoBtn.isEnabled = d.undo.canUndo
         redoBtn.isEnabled = d.undo.canRedo
     }
 
-    private fun doUndo() {
+    internal fun doUndo() {
         val d = doc ?: return
         if (canvas.floating != null) canvas.commitSelection()
         if (d.undo.undo()) { flash(getString(R.string.undo)); afterUndoRedo() }
     }
 
-    private fun doRedo() {
+    internal fun doRedo() {
         val d = doc ?: return
         if (canvas.floating != null) canvas.commitSelection()
         if (d.undo.redo()) { flash(getString(R.string.redo)); afterUndoRedo() }
     }
 
-    private fun afterUndoRedo() {
+    internal fun afterUndoRedo() {
         canvas.invalidate()
         layersPanel?.refresh()
         if (openPanel == "more") showPanel("more")
@@ -2320,14 +2033,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     fun flash(text: String) = flash(text, 1100)
 
-    /** A transient message in the middle under the top bar; it fades away by
-     *  itself after [durationMs]. Post-v8 the "Saved" notice uses 2500 ms. */
     fun flash(text: String, durationMs: Long) {
         if (!::flashText.isInitialized) return
-        // CHECK 3 — a flash (autosave "Saved" included) must never appear
-        // over a hidden UI: flashText is not part of the chrome that
-        // setUiHidden() hides, so an autosave while drawing full-screen
-        // used to paint "Saved" on top of the hidden interface.
         if (uiHidden) return
         flashText.text = text
         flashText.animate().cancel()
@@ -2336,12 +2043,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         handler.postDelayed(hideFlash, durationMs)
     }
 
-    private fun recordFrame() {
+    internal fun recordFrame() {
         val d = doc ?: return
         if (prefs.timelapseEnabled) timelapse?.capture(d)
     }
 
-    private fun showBusy(on: Boolean, text: String? = null) {
+    internal fun showBusy(on: Boolean, text: String? = null) {
         if (on) {
             if (busyView != null) { if (text != null) busyText?.text = text; return }
             val f = FrameLayout(this)
@@ -2363,7 +2070,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    private var errorShown = false
+    internal var errorShown = false
 
     /** Shows what went wrong (with Copy) instead of silently closing the app. */
     fun reportError(where: String, e: Throwable, fatal: Boolean = false) {
@@ -2373,8 +2080,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         errorShown = true
         val text = CrashLog.describe(this, where, e)
         try {
-            // errorShown used to be set once and never reset, so after the first error dialog
-            // every later error was silently swallowed. Reset it when the dialog goes away.
             CrashLog.show(this, text) { errorShown = false }
         } catch (_: Throwable) {
             errorShown = false
@@ -2405,38 +2110,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         colorPanel?.refresh()
     }
 
-    /** v8 step 3 — the Colouring Mode chip shows only while the mode is on and
-     *  the UI is visible. Safe to call before buildChrome() (chip is null). */
-    private fun updateColourChip() {
+    internal fun updateColourChip() {
         val chip = colourChip ?: return
         chip.visibility = if (doc?.colouringMode == true && !uiHidden) View.VISIBLE else View.GONE
-        // Post-v8 CHECK 1 — the chip appearing/vanishing at the top-right in
-        // landscape moves the zoom pill's spot (see positionZoomToast()).
         positionZoomToast()
     }
 
-    /** v8 step 3 — turns Colouring Mode on or off for this project (persisted in
-     *  the project file). Turning it on locks the top layer as the Line Art and
-     *  makes sure a Colour layer sits under it; turning it off unlocks the line
-     *  art again and the app behaves exactly as before.
-     *  RECHECK 2 — the switch is one undo step now (mode + line-art uid +
-     *  the line art's locked flag + the colour layer if one was created):
-     *  undoing it used to leave the mode on with a uid pointing nowhere. */
     fun setColouringMode(on: Boolean) {
         val d = doc ?: return
         if (on == d.colouringMode) { updateColourChip(); return }
         if (on) {
-            // RECHECK 1 — an adjustment layer directly under the line art
-            // holds no pixels, so it is not a colour layer: a blank one must
-            // be created instead of painting colour onto it. The layer limit
-            // has to count that case too, or the mode is left half-on.
             val needsColour = d.colourLayer()?.isAdjustment ?: true
             if (needsColour && d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
-            // RECHECK 4 — the top layer can be an adjustment layer (no
-            // pixels): it cannot be the Line Art, or fills would have no
-            // barrier and flood the whole canvas. Use the topmost layer that
-            // actually holds pixels; with none, refuse instead of turning
-            // the mode half-on. (d.layers.last() also threw when empty.)
             val top = d.layers.lastOrNull { !it.isAdjustment }
                 ?: run { toast(getString(R.string.line_art_no_pixels)); return }
             val stack = LayerStack(ArrayList(d.layers), d.activeIndex)
@@ -2472,15 +2157,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (openPanel == "more") showPanel("more")
     }
 
-    /** The colour layer for colouring mode: the layer directly below the line art,
-     *  creating a blank one when there is none. Null only when the document has
-     *  no line art at all, or the layer limit is reached. RECHECK 1 — an
-     *  adjustment layer under the line art is not a colour layer (it holds no
-     *  pixels): a blank one is created instead of painting onto it. */
-    /** RECHECK 2 — [pushUndo] false lets setColouringMode fold the layer
-     *  creation into its own single undo step instead of pushing a second
-     *  one (the fill path still pushes its own, as before). */
-    private fun ensureColourLayer(pushUndo: Boolean = true): Layer? {
+    internal fun ensureColourLayer(pushUndo: Boolean = true): Layer? {
         val d = doc ?: return null
         d.colourLayer()?.let { if (!it.isAdjustment) return it }
         if (d.lineArtLayer() == null || d.layers.size >= d.maxLayers()) return null
@@ -2493,15 +2170,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     override fun onFillAt(x: Int, y: Int) {
         val d = doc ?: return
-        // v8 step 3 — colouring mode: the tap fills on the colour layer, bounded
-        // by the line art. No line art (stale state) falls through to the normal fill.
         if (d.colouringMode) {
             val lineArt = d.lineArtLayer()
             if (lineArt != null) {
                 val target = ensureColourLayer()
                 if (target != null) {
-                    // RECHECK 1 — never fill onto an adjustment layer (it holds
-                    // no pixels) or a locked colour layer.
                     if (target.isAdjustment || target.locked || !target.visible || !d.shownInGroup(target)) { onLayerBlocked(); return }
                     if (x !in 0 until d.width || y !in 0 until d.height) return
                     d.activeIndex = d.layers.indexOf(target)
@@ -2513,11 +2186,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                         val res = try { FloodFill.computeColouring(d, lineArt, target, x, y, tol, exp, gap) } catch (e: Throwable) { null }
                         runOnUiThread {
                             if (res?.mask != null) {
-                                val e = FloodFill.apply(d, target, res.mask, c)
-                                // RECHECK 2 — the fill changed pixels but never
-                                // refreshed the minimap (only strokes and
-                                // afterDocChange did), so the thumbnail stayed
-                                // pre-fill until the next stroke.
+                                val e = FloodFill.apply(d, target, res.mask, c, fillGradient(x, y, c))
                                 if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); minimap?.refreshThumb(); recordFrame(); scheduleSave() }
                             } else if (res?.tappedLine == true) flash(getString(R.string.colouring_tap_inside))
                             else toast(getString(R.string.err_memory))
@@ -2541,9 +2210,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val mask = try { FloodFill.compute(d, layer, x, y, tol, exp, all) } catch (e: Throwable) { null }
             runOnUiThread {
                 if (mask != null) {
-                    val e = FloodFill.apply(d, layer, mask, c)
-                    // RECHECK 2 — see the colouring fill above: refresh the
-                    // minimap, or its thumbnail stays pre-fill.
+                    val e = FloodFill.apply(d, layer, mask, c, fillGradient(x, y, c))
                     if (e != null) { d.undo.push(e); layersPanel?.refreshThumbs(); minimap?.refreshThumb(); recordFrame(); scheduleSave() }
                 } else toast(getString(R.string.err_memory))
                 canvas.inputEnabled = true
@@ -2576,19 +2243,19 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Layer name for a text layer, from its first line. */
-    private fun textLayerName(text: String): String {
+    internal fun textLayerName(text: String): String {
         val first = text.lineSequence().firstOrNull()?.trim().orEmpty()
         val short = if (first.length > 24) first.take(24) + "…" else first
         return getString(R.string.text_layer_name, short)
     }
 
     /** Remember the last used font / size / style as the defaults for the next text. */
-    private fun rememberTextDefaults(t: TextData) {
+    internal fun rememberTextDefaults(t: TextData) {
         prefs.textFont = t.font; prefs.textSize = t.size; prefs.textBold = t.bold; prefs.textItalic = t.italic
     }
 
     /** Adds a new text layer above the active layer, with one undo step. */
-    private fun addTextLayer(data: TextData) {
+    internal fun addTextLayer(data: TextData) {
         val d = doc ?: return
         if (d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
         rememberTextDefaults(data)
@@ -2608,7 +2275,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  [layer] is null for a new text (placed at [initial]'s position); otherwise
      *  it edits that layer's text in place. An edit that empties the text
      *  removes the text from the layer instead of leaving a blank one. */
-    private fun showTextDialog(layer: Layer?, initial: TextData) {
+    internal fun showTextDialog(layer: Layer?, initial: TextData) {
         val d = doc ?: return
         val box = vbox()
         box.setPadding(dp(20), dp(8), dp(20), 0)
@@ -2708,8 +2375,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     override fun onViewChanged() {
-        // v8 step 2 — the top-bar zoom % and rotation angle are live: they update
-        // as the user pinches / rotates, not only when a panel opens.
         updateZoomLabel()
         updateAngleLabel()
         // v8 step 7 — the minimap's viewport rectangle follows every pan/zoom.
@@ -2725,15 +2390,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onUndoGesture() = doUndo()
     override fun onRedoGesture() = doRedo()
 
-    /** v8 step 7 — a finger gesture (or the long-press) asked for an action
-     *  that is not Undo/Redo. Runs it, or ignores an unknown id. */
     override fun onGestureAction(action: String) {
         val a = QuickAction.byId(action) ?: return
         runQuickAction(a)
     }
 
     /** v8 step 7 — run one QuickAction (pie selection or gesture shortcut). */
-    private fun runQuickAction(a: QuickAction) {
+    internal fun runQuickAction(a: QuickAction) {
         when (a) {
             QuickAction.BRUSH -> selectTool(CanvasView.Tool.BRUSH, openIfSame = false)
             QuickAction.ERASER -> selectTool(CanvasView.Tool.ERASER, openIfSame = false)
@@ -2755,10 +2418,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    /** v8 step 7 — the canvas asked for the Quick pie menu at (x, y). The pie
-     *  is added to `root` (not `ui`: `ui` has window-inset padding, `root`
-     *  shares the canvas's coordinates, so the forwarded touch stream lines
-     *  up). The canvas forwards the rest of this touch stream to the pie. */
     override fun onQuickMenuRequested(x: Float, y: Float) {
         if (quickPie != null || !::root.isInitialized) return
         val pie = QuickPieView(this, prefs.quickPieActions(), x, y,
@@ -2771,26 +2430,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         pie.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
     }
 
-    private fun closeQuickPie() {
+    internal fun closeQuickPie() {
         quickPie?.let { root.removeView(it) }
         quickPie = null
         if (::canvas.isInitialized) canvas.quickPieForwarder = null
     }
 
-    /** Post-v8 — (re)build the minimap overlay for the current orientation
-     *  and the saved on/off setting. OFF by default (Prefs.minimapShown).
-     *  Default spot — portrait: bottom-left, above the bottom pill;
-     *  landscape: the side opposite the tool strip — unless Rakib dragged it
-     *  somewhere else, in which case the saved position (a fraction of the
-     *  screen, Prefs.minimapX/Y) is restored. The view is sized from the
-     *  document's aspect ratio (112dp wide, at most 200dp tall). Its × hides
-     *  it (same as turning its toggle off); dragging its caption strip moves
-     *  it and persists the new spot. */
-    private fun updateMinimap() {
-        // CHECK 2 — the View panel's minimap switch shows the state from when
-        // the panel was built: sync it here, so the minimap's own × (which
-        // calls this with minimapShown=false) does not leave the switch
-        // showing ON until the panel is rebuilt.
+    internal fun updateMinimap() {
         viewMinimapSwitch?.let { sw ->
             if (sw.isChecked != prefs.minimapShown) {
                 syncingMinimapSwitch = true
@@ -2803,9 +2449,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (!prefs.minimapShown || !::canvas.isInitialized || doc == null) return
         val d = doc!!
         val w = dp(112)
-        // RECHECK 3 — an ultra-wide document used to shrink the minimap below
-        // its 20dp caption (negative content height): the thumbnail rect went
-        // empty and taps mapped to the wrong place. Keep a usable minimum.
         val h = min(dp(200), dp(20) + (w * d.height.toFloat() / max(1, d.width)).toInt()).coerceAtLeast(dp(48))
         val mm = MinimapView(this, canvas)
         mm.onClose = { prefs.minimapShown = false; updateMinimap() }
@@ -2819,18 +2462,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             if (!hasPos && vertical) { bottomMargin = dp(78); leftMargin = dp(10); rightMargin = dp(10) }
             else if (!hasPos) { leftMargin = dp(10); rightMargin = dp(10) }
         }
-        // CHECK 3 — the minimap used to be added last, so it drew ABOVE an
-        // open panel: in portrait the panel is ~380dp wide (nearly full
-        // width) and the minimap sits bottom-left in the same band, so it
-        // covered the panel's left side and swallowed its touches. Insert
-        // it just below panelHost instead — everything else keeps its
-        // order (top bar / side bar above it, reference cards above all).
         val panelIdx = if (::panelHost.isInitialized) ui.indexOfChild(panelHost) else -1
         if (panelIdx >= 0) ui.addView(mm, panelIdx, lp) else ui.addView(mm, lp)
-        // CHECK 2 — with a saved position the view starts at the top-left
-        // (TOP|START, zero margins) until the post{} below lands it: keep it
-        // INVISIBLE until then so it never flashes one frame in the corner
-        // on reopen / rotation.
         mm.visibility = if (uiHidden) View.GONE else if (hasPos) View.INVISIBLE else View.VISIBLE
         minimap = mm
         mm.refreshThumb()
@@ -2881,8 +2514,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onLayerBlocked() = flash(getString(R.string.layer_blocked))
 
     override fun onSelectionChanged(active: Boolean) {
-        // CHECK 3 — a selection can still be made with the UI hidden (the
-        // canvas stays touchable); the bar must not pop up over it.
         selBar.visibility = if (active && !uiHidden) View.VISIBLE else View.GONE
         syncWarpButton()
         if (active) { closePanel(); flash(getString(R.string.sel_move_hint)) }
@@ -2897,8 +2528,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         flash(getString(R.string.custom_grid_info, canvas.guides.custom.size))
     }
 
-    /** v8 step 10 — a vanishing-point drag finished: save the new points
-     *  (no toast: the drag itself is the feedback). */
     override fun onVpChanged() {
         canvas.guides.save(prefs)
         canvas.invalidate()
@@ -2927,348 +2556,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_REF)
     }
 
-    // ------------------------------------------------------------ adjustments
-
-    private val adj = FloatArray(5) // hue, saturation, brightness, contrast, warmth (-1..1)
-    private var adjInvert = false
-    private var adjGray = false
-    private var adjLayer: Layer? = null
-
-    // v8 step 10 — Filters panel state (session-only): the picked filter and
-    // its amount. Blur is a radius in px (0..16); sharpen / noise are 0..100%.
-    private var filterKind = Filters.Kind.BLUR
-    private var filterBlur = 4
-    private var filterSharp = 50
-    private var filterNoise = 30
-
-    // v8 step 10 — the matrix is built by AdjData so the destructive Adjust
-    // panel and the non-destructive adjustment layers can never drift apart.
-    private fun adjustMatrix(): android.graphics.ColorMatrix =
-        AdjData.build(adj[0], adj[1], adj[2], adj[3], adj[4], adjInvert, adjGray)
-
-    private fun adjustIsIdentity() = adj.all { it == 0f } && !adjInvert && !adjGray
-
-    private fun updateAdjustPreview() {
-        val l = adjLayer ?: return
-        l.previewFilter = if (adjustIsIdentity()) null else android.graphics.ColorMatrixColorFilter(adjustMatrix())
-        canvas.invalidate()
-    }
-
-    private fun clearAdjustPreview() {
-        adjLayer?.let { it.previewFilter = null; it.thumbDirty = true }
-        adjLayer = null
-        for (i in adj.indices) adj[i] = 0f
-        adjInvert = false; adjGray = false
-        if (::canvas.isInitialized) canvas.invalidate()
-    }
-
-    private fun adjustPanel(d: Document): View {
-        val layer = d.layers.getOrNull(d.activeIndex)
-        val c = vbox()
-        if (layer == null) return card(R.string.adjustments, c)
-        // v8 step 10 — an adjustment layer is edited, not painted on: the same
-        // five sliders write straight into its stored settings, live, and the
-        // canvas shows the effect on the layers below at once. The first change
-        // pushes one undo step holding the pre-edit settings; closing the panel
-        // keeps the values (there is nothing to "apply" — they are the layer).
-        if (layer.isAdjustment) {
-            // RECHECK 2 — showPanel("adjust") does not clear the preview
-            // (the raster Adjust panel needs it), so opening the editor for
-            // an adjustment layer while a raster-layer preview was live left
-            // that preview stuck on the raster layer. Clear it first: the
-            // adjustment layer shows its effect live through the canvas.
-            clearAdjustPreview()
-            fun cur(): AdjData = layer.adjustment ?: AdjData().also { layer.adjustment = it }
-            val start = cur().copy()
-            var pushed = false
-            fun touch() {
-                if (!pushed) { d.undo.push(AdjEdit(layer, start)); pushed = true }
-                afterDocChange(); redraw()
-            }
-            c.addView(label(getString(R.string.adj_layer_hint, layer.name), 12f, C.TEXT2))
-            val names = intArrayOf(R.string.adj_hue, R.string.adj_saturation, R.string.adj_brightness, R.string.adj_contrast, R.string.adj_warmth)
-            for (i in 0 until 5) {
-                val a = cur()
-                val startVal = when (i) { 0 -> a.hue; 1 -> a.saturation; 2 -> a.brightness; 3 -> a.contrast; else -> a.warmth }
-                c.addView(sliderRow(getString(names[i]), 200, ((startVal + 1f) * 100f).roundToInt(), { v -> String.format(Locale.US, "%+d", v - 100) }) { v ->
-                    val nv = (v - 100) / 100f
-                    val ad = cur()
-                    when (i) { 0 -> ad.hue = nv; 1 -> ad.saturation = nv; 2 -> ad.brightness = nv; 3 -> ad.contrast = nv; else -> ad.warmth = nv }
-                    touch()
-                })
-            }
-            c.addView(switchRow(getString(R.string.adj_invert), cur().invert) { cur().invert = it; touch() })
-            c.addView(switchRow(getString(R.string.adj_gray), cur().gray) { cur().gray = it; touch() })
-            c.addView(switchRow(getString(R.string.adj_enabled), cur().enabled) { cur().enabled = it; touch() })
-            c.addView(buttonGrid(2, listOf(
-                actionButton(getString(R.string.reset)) {
-                    if (!pushed) { d.undo.push(AdjEdit(layer, start)); pushed = true }
-                    layer.adjustment = AdjData()
-                    afterDocChange(); redraw(); showPanel("adjust")
-                },
-                actionButton(getString(R.string.done), primary = true) { closePanel() }
-            )), llp(MATCH, WRAP).apply { topMargin = dp(8) })
-            return card(R.string.adjustments, c)
-        }
-        if (adjLayer !== layer) { clearAdjustPreview(); adjLayer = layer }
-        c.addView(label(getString(R.string.adjust_hint, layer.name), 12f, C.TEXT2))
-        val names = intArrayOf(R.string.adj_hue, R.string.adj_saturation, R.string.adj_brightness, R.string.adj_contrast, R.string.adj_warmth)
-        for (i in 0 until 5) {
-            c.addView(sliderRow(getString(names[i]), 200, ((adj[i] + 1f) * 100f).roundToInt(), { v -> String.format(Locale.US, "%+d", v - 100) }) { v ->
-                adj[i] = (v - 100) / 100f
-                updateAdjustPreview()
-            })
-        }
-        c.addView(switchRow(getString(R.string.adj_invert), adjInvert) { adjInvert = it; updateAdjustPreview() })
-        c.addView(switchRow(getString(R.string.adj_gray), adjGray) { adjGray = it; updateAdjustPreview() })
-        c.addView(buttonGrid(2, listOf(
-            actionButton(getString(R.string.reset)) { clearAdjustPreview(); adjLayer = layer; showPanel("adjust") },
-            actionButton(getString(R.string.apply), primary = true) { applyAdjustment(d, layer) }
-        )), llp(MATCH, WRAP).apply { topMargin = dp(8) })
-        return card(R.string.adjustments, c)
-    }
-
-    private fun applyAdjustment(d: Document, layer: Layer) {
-        if (adjustIsIdentity()) { closePanel(); return }
-        if (layer.locked) { onLayerBlocked(); return }
-        val filter = android.graphics.ColorMatrixColorFilter(adjustMatrix())
-        showBusy(true)
-        // The worker rewrites tile bitmaps while the UI thread draws them — suspend canvas
-        // drawing until it finishes, or the two threads race on the same Bitmaps.
-        canvas.drawSuspended = true
-        worker.execute {
-            val edit = TileEdit(layer)
-            var failed = false
-            try {
-                val p = android.graphics.Paint().apply { colorFilter = filter; xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC) }
-                for (i in layer.tiles.indices) {
-                    val t = layer.tiles[i] ?: continue
-                    edit.record(i)
-                    val src = t.bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                    t.canvas.drawBitmap(src, 0f, 0f, p)
-                    src.recycle()
-                    t.bitmap.prepareToDraw()
-                    layer.dirty.add(i)
-                }
-                layer.thumbDirty = true
-            } catch (e: Throwable) { failed = true; runOnUiThread { reportError("Applying the adjustment", e) } }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                canvas.drawSuspended = false
-                showBusy(false)
-                if (failed) {
-                    // The old code pushed the half-applied edit and flashed "applied" anyway.
-                    // Restore the pre-adjustment tiles and say so.
-                    if (!edit.isEmpty) edit.swap(d)
-                    canvas.invalidate()
-                    toast(getString(R.string.adjust_failed))
-                    return@runOnUiThread
-                }
-                if (!edit.isEmpty) d.undo.push(edit)
-                clearAdjustPreview()
-                closePanel()
-                afterDocChange(); redraw()
-                flash(getString(R.string.adjust_applied))
-            }
-        }
-    }
-
-    // ------------------------------------------------------------ filters (v8 step 10)
-
-    private fun filterAmount(): Float = when (filterKind) {
-        Filters.Kind.BLUR -> filterBlur.toFloat()
-        Filters.Kind.SHARPEN -> filterSharp / 100f
-        Filters.Kind.NOISE -> filterNoise / 100f
-    }
-
-    /** Renders only [layer]'s tiles covering the rect (x0, y0, w, h) into a
-     *  new bitmap at [scale]. The layer's live text is deliberately left out:
-     *  filters apply to pixels, and text stays crisp and editable. */
-    private fun renderLayerRegion(d: Document, layer: Layer, x0: Int, y0: Int, w: Int, h: Int, scale: Float): Bitmap {
-        val bw = max(1, (w * scale).roundToInt())
-        val bh = max(1, (h * scale).roundToInt())
-        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        val cv = Canvas(bmp)
-        cv.scale(scale, scale)
-        cv.translate(-x0.toFloat(), -y0.toFloat())
-        val p = Paint(Paint.FILTER_BITMAP_FLAG)
-        val tx0 = (x0 / TILE).coerceAtLeast(0)
-        val tx1 = ((x0 + w - 1) / TILE).coerceAtMost(d.cols - 1)
-        val ty0 = (y0 / TILE).coerceAtLeast(0)
-        val ty1 = ((y0 + h - 1) / TILE).coerceAtMost(d.rows - 1)
-        for (ty in ty0..ty1) for (tx in tx0..tx1) {
-            val t = layer.tiles[ty * d.cols + tx] ?: continue
-            cv.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
-        }
-        return bmp
-    }
-
-    private fun filterPanel(d: Document): View {
-        val layer = d.layers.getOrNull(d.activeIndex)
-        val c = vbox()
-        if (layer == null) return card(R.string.filters, c)
-        c.addView(label(getString(R.string.filter_hint, layer.name), 12f, C.TEXT2))
-        val blocked = layer.isAdjustment || layer.locked || !layer.visible || !d.shownInGroup(layer)
-        if (blocked) {
-            c.addView(label(getString(R.string.layer_blocked), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
-            return card(R.string.filters, c)
-        }
-        val preview = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            background = rounded(C.SURFACE2, dp(10).toFloat(), C.STROKE, 1)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
-        c.addView(preview, llp(MATCH, dp(180)).apply { topMargin = dp(8) })
-        var previewBmp: Bitmap? = null
-        fun refreshPreview() {
-            previewBmp?.recycle(); previewBmp = null
-            if (layer.tiles.all { it == null }) { preview.setImageBitmap(null); return }
-            val s = min(1f, 320f / max(d.width, d.height))
-            val small = renderLayerRegion(d, layer, 0, 0, d.width, d.height, s)
-            previewBmp = try { Filters.apply(small, filterKind, filterAmount()) } catch (e: Throwable) { small }
-            if (previewBmp !== small) small.recycle()
-            preview.setImageBitmap(previewBmp)
-        }
-        val kindNames = listOf(
-            Filters.Kind.BLUR to R.string.filter_blur,
-            Filters.Kind.SHARPEN to R.string.filter_sharpen,
-            Filters.Kind.NOISE to R.string.filter_noise
-        )
-        c.addView(buttonGrid(3, kindNames.map { (k, res) ->
-            chip(getString(res), filterKind == k) { filterKind = k; showPanel("filter") }
-        }), llp(MATCH, WRAP).apply { topMargin = dp(8) })
-        when (filterKind) {
-            Filters.Kind.BLUR -> c.addView(sliderRow(getString(R.string.filter_blur), 16, filterBlur, { "${it}px" }) {
-                filterBlur = it; refreshPreview()
-            })
-            Filters.Kind.SHARPEN -> c.addView(sliderRow(getString(R.string.filter_sharpen), 100, filterSharp, { "$it%" }) {
-                filterSharp = it; refreshPreview()
-            })
-            Filters.Kind.NOISE -> c.addView(sliderRow(getString(R.string.filter_noise), 100, filterNoise, { "$it%" }) {
-                filterNoise = it; refreshPreview()
-            })
-        }
-        c.addView(buttonGrid(2, listOf(
-            actionButton(getString(R.string.reset)) { filterBlur = 4; filterSharp = 50; filterNoise = 30; showPanel("filter") },
-            actionButton(getString(R.string.apply), primary = true) { applyFilter(d, layer) }
-        )), llp(MATCH, WRAP).apply { topMargin = dp(8) })
-        refreshPreview()
-        return card(R.string.filters, c)
-    }
-
-    /** Applies the picked filter to the active layer's pixels (worker thread,
-     *  one undo step). The layer is rendered tile-by-tile into one bitmap —
-     *  so a blur never shows seams at tile borders — filtered, then written
-     *  back. Layers over ~8 MP are refused instead of risking an OOM:
-     *  RECHECK 2 — the old 16 MP cap still peaked near 320 MB for a blur
-     *  (three w×h arrays plus bitmaps); the filters now use at most two
-     *  arrays, and 8 MP keeps the peak near 160 MB. */
-    private fun applyFilter(d: Document, layer: Layer) {
-        if (layer.isAdjustment || layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
-        val amount = filterAmount()
-        if ((filterKind == Filters.Kind.BLUR && filterBlur == 0) || (filterKind != Filters.Kind.BLUR && amount <= 0f)) { closePanel(); return }
-        var tx0 = d.cols; var tx1 = -1; var ty0 = d.rows; var ty1 = -1
-        for (i in layer.tiles.indices) {
-            if (layer.tiles[i] == null) continue
-            val tx = i % d.cols; val ty = i / d.cols
-            if (tx < tx0) tx0 = tx
-            if (tx > tx1) tx1 = tx
-            if (ty < ty0) ty0 = ty
-            if (ty > ty1) ty1 = ty
-        }
-        if (tx1 < 0) { toast(getString(R.string.filter_empty)); return }
-        val bx = tx0 * TILE; val by = ty0 * TILE
-        val bw = min(d.width - bx, (tx1 - tx0 + 1) * TILE)
-        val bh = min(d.height - by, (ty1 - ty0 + 1) * TILE)
-        if (bw.toLong() * bh > 8_000_000L) { toast(getString(R.string.filter_too_large)); return }
-        val kind = filterKind
-        showBusy(true)
-        // The worker rewrites tile bitmaps while the UI thread draws them — suspend canvas
-        // drawing until it finishes, or the two threads race on the same Bitmaps.
-        canvas.drawSuspended = true
-        worker.execute {
-            val edit = TileEdit(layer)
-            var failed = false
-            try {
-                val src = renderLayerRegion(d, layer, bx, by, bw, bh, 1f)
-                val out = Filters.apply(src, kind, amount)
-                src.recycle()
-                val p = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
-                for (ty in ty0..ty1) for (tx in tx0..tx1) {
-                    val idx = ty * d.cols + tx
-                    edit.record(idx)
-                    val t = layer.tiles[idx] ?: Tile.blank().also { layer.tiles[idx] = it }
-                    t.canvas.drawBitmap(out, (bx - tx * TILE).toFloat(), (by - ty * TILE).toFloat(), p)
-                    layer.dirty.add(idx)
-                }
-                out.recycle()
-                layer.thumbDirty = true
-            } catch (e: Throwable) { failed = true; runOnUiThread { reportError("Applying the filter", e) } }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                canvas.drawSuspended = false
-                showBusy(false)
-                if (failed) {
-                    if (!edit.isEmpty) edit.swap(d)
-                    canvas.invalidate()
-                    toast(getString(R.string.filter_failed))
-                    return@runOnUiThread
-                }
-                if (!edit.isEmpty) d.undo.push(edit)
-                closePanel()
-                afterDocChange(); redraw()
-                flash(getString(R.string.filter_applied))
-            }
-        }
-    }
-
-    // ------------------------------------------------------------ timelapse
-
-    /** v8 step 9 — the timeline panel reads the recorder. */
-    fun tl(): Timelapse? = timelapse
-
-    private fun exportTimelapse(seconds: Int) {
-        val d = doc ?: return
-        val tl = timelapse ?: return
-        closePanel()
-        showBusy(true, getString(R.string.tl_making, 0))
-        worker.execute {
-            val ok = try {
-                tl.export(this, d, name, seconds, onProgress = { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } })
-            } catch (e: Throwable) { Log.e("InkNest", "timelapse", e); false }
-            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); if (!ok) tl.lastError?.let { Log.e("InkNest", "timelapse export failed", it) }; toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
-        }
-    }
-
-    /** v8 step 9 — export the animation timeline: the frames with their
-     *  per-frame durations, through the same H.264 export path. */
-    fun exportTimeline(durations: Map<String, Int>) {
-        val d = doc ?: return
-        val tl = timelapse ?: return
-        closePanel()
-        showBusy(true, getString(R.string.tl_making, 0))
-        worker.execute {
-            val ok = try {
-                tl.export(this, d, name, 0, { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } }, durations)
-            } catch (e: Throwable) { Log.e("InkNest", "timeline", e); false }
-            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); if (!ok) tl.lastError?.let { Log.e("InkNest", "timeline export failed", it) }; toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
-        }
-    }
-
-    // ------------------------------------------------------------ PSD export
-
-    private fun exportPsd(uri: Uri) {
-        val d = doc ?: return
-        if (canvas.floating != null) canvas.commitSelection()
-        showBusy(true)
-        worker.execute {
-            val ok = try {
-                contentResolver.openOutputStream(uri)?.use { out -> PsdWriter.write(d, java.io.BufferedOutputStream(out, 1 shl 16)) } != null
-            } catch (e: Throwable) { Log.e("InkNest", "psd", e); false }
-            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(if (ok) R.string.psd_saved else R.string.err_save)) } }
-        }
-    }
-
+    // adjustments / filters / timelapse / PSD: state here, code in DrawExtras.kt
+    internal fun canvasReady() = ::canvas.isInitialized
+    internal val adj = FloatArray(5) // hue, saturation, brightness, contrast, warmth (-1..1)
+    internal var adjInvert = false
+    internal var adjGray = false
+    internal var adjLayer: Layer? = null
+    internal var filterKind = Filters.Kind.BLUR
+    internal var filterBlur = 4
+    internal var filterSharp = 50
+    internal var filterNoise = 30
     // ------------------------------------------------------------ drawing sounds
 
     override fun onSoundStart(brush: Brush, kind: ToolKind) {
@@ -3284,104 +2581,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (::sound.isInitialized) sound.stop()
     }
 
-    // ------------------------------------------------------------ custom shapes
-
-    private fun shapesDir(): File = File(filesDir, "shapes").apply { mkdirs() }
-
-    private fun saveSelectionAsShape() {
-        val f = canvas.floating ?: return
-        val src = f.bmp
-        worker.execute {
-            try {
-                val maxSide = 512f
-                val sc = min(1f, maxSide / max(src.width, src.height))
-                val bm = if (sc < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * sc).roundToInt().coerceAtLeast(1), (src.height * sc).roundToInt().coerceAtLeast(1), true) else src
-                File(shapesDir(), "shape_${System.currentTimeMillis()}.png").outputStream().use { bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                if (bm !== src) bm.recycle()
-                runOnUiThread { flash(getString(R.string.shape_saved)) }
-            } catch (e: Throwable) { runOnUiThread { reportError("Saving the shape", e) } }
-        }
-    }
-
-    // ------------------------------------------------------------ brush import / export
-
-    fun importBrushMenu() {
-        val items = arrayOf(getString(R.string.import_brush_file), getString(R.string.import_brush_image), getString(R.string.import_pattern_image))
-        dialogBuilder().setTitle(R.string.import_brushes).setItems(items) { _, w ->
-            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            when (w) {
-                0 -> { i.type = "*/*"; i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); startActivityForResult(i, REQ_BRUSH_FILE) }
-                1 -> { i.type = "image/*"; startActivityForResult(i, REQ_BRUSH_IMAGE) }
-                else -> { i.type = "image/*"; startActivityForResult(i, REQ_PATTERN) }
-            }
-        }.show()
-    }
-
-    private var exportingBrush: Brush? = null
-
-    fun brushMenu(b: Brush, refresh: () -> Unit) {
-        val opts = mutableListOf(getString(R.string.export_brush))
-        if (b.custom) { opts += getString(R.string.rename); opts += getString(R.string.delete) }
-        dialogBuilder().setTitle(b.name).setItems(opts.toTypedArray()) { _, w ->
-            when (w) {
-                0 -> {
-                    exportingBrush = b
-                    val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, ImageUtil.safeName(b.name) + ".inkbrush")
-                    startActivityForResult(i, REQ_BRUSH_EXPORT)
-                }
-                1 -> askText(getString(R.string.rename), b.name) { n ->
-                    if (n.isNotBlank()) { b.name = n.trim(); BrushLibrary.saveCustomList(prefs); refresh() }
-                }
-                2 -> confirm(b.name, getString(R.string.delete_brush_q, b.name), getString(R.string.delete)) {
-                    BrushLibrary.removeCustom(prefs, b)
-                    for (k in ToolKind.values()) if (prefs.toolBrush(k) == b.id) prefs.setToolBrush(k, BrushLibrary.defaultFor(k))
-                    refresh(); onBrushChanged()
-                }
-            }
-        }.show()
-    }
-
-    private fun displayName(uri: Uri): String {
-        try {
-            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) return c.getString(0) ?: ""
-            }
-        } catch (_: Throwable) { }
-        return uri.lastPathSegment ?: "brush"
-    }
-
-    private fun runBrushImport(uris: List<Uri>, kind: Int) {
-        showBusy(true)
-        worker.execute {
-            val added = mutableListOf<Brush>()
-            var err: Throwable? = null
-            for (u in uris) {
-                try {
-                    val n = displayName(u)
-                    added += when (kind) {
-                        REQ_BRUSH_FILE -> BrushImport.importFile(this, u, n)
-                        REQ_PATTERN -> BrushImport.importPattern(this, u, n)
-                        else -> BrushImport.importImageBrush(this, u, n)
-                    }.brushes
-                } catch (e: Throwable) { err = e }
-            }
-            runOnUiThread {
-                showBusy(false)
-                if (added.isEmpty()) {
-                    toast(getString(R.string.import_brush_failed) + (err?.message?.let { "\n$it" } ?: ""))
-                    return@runOnUiThread
-                }
-                for (b in added) BrushLibrary.addCustom(prefs, b)
-                val cat = added.first().category
-                flash(getString(R.string.brushes_added, added.size, getString(BrushLibrary.categoryName(cat))))
-                if (openPanel != "brush") showPanel("brush")
-                brushPanel?.showCategory(cat)
-            }
-        }
-    }
-
-    private fun toggleReference() {
+    // custom shapes / brush import: state here, code in DrawExtras.kt
+    internal var exportingBrush: Brush? = null
+    internal fun toggleReference() {
         if (references.isEmpty()) { pickReferenceImage(); return }
         // v8 step 8 — the button adds another reference now; closing is per-window (×) or all at once here.
         val items = arrayOf(getString(R.string.ref_add), getString(R.string.ref_close_all))
@@ -3412,7 +2614,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     /** Re-opens the references saved with this project, each as its own window. */
-    private fun restoreReferences() {
+    internal fun restoreReferences() {
         worker.execute {
             val states = try { ReferenceStore.load(dir) } catch (_: Throwable) { emptyList() }
             if (states.isEmpty()) return@execute
@@ -3488,10 +2690,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_COLOURING_PAGE)
     }
 
-    /** v8 step 3 — "Import Colouring Page": the image becomes a locked Line Art
-     *  layer on top (white background made transparent) with a blank Colour layer
-     *  under it, and Colouring Mode turns on. */
-    private fun importColouringPage(uri: Uri) {
+    internal fun importColouringPage(uri: Uri) {
         val d = doc ?: return
         showBusy(true)
         worker.execute {
@@ -3502,13 +2701,6 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 showBusy(false)
                 if (isFinishing || isDestroyed) { art?.recycle(); return@runOnUiThread }
                 if (art == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
-                // RECHECK 1 — the undo entry must hold the pre-import state:
-                // the layer list, the colouring mode + line-art uid, and the
-                // old line art's locked flag. A plain LayerStack left the mode
-                // on (with a uid pointing at the removed layer) after undo,
-                // and the old line art unlocked. The old art is only unlocked
-                // once the new page is actually placed, so a failed placeFit
-                // leaves the previous state untouched.
                 val e = LayerStack(ArrayList(d.layers), d.activeIndex)
                 val colouringEdit = ColouringEdit(d.colouringMode, d.lineArtUid)
                 val oldArt = d.lineArtLayer()
@@ -3537,7 +2729,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    private fun importImageLayer(uri: Uri) {
+    internal fun importImageLayer(uri: Uri) {
         val d = doc ?: return
         showBusy(true)
         worker.execute {
@@ -3559,9 +2751,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    private fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    internal fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
-    private fun exportImage(jpg: Boolean, paper: Boolean) {
+    internal fun exportImage(jpg: Boolean, paper: Boolean) {
         val d = doc ?: return
         showBusy(true)
         val base = ImageUtil.safeName(name) + "_" + stamp()
@@ -3577,7 +2769,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    private fun exportProject() {
+    internal fun exportProject() {
         // exportPsd() commits a floating selection first; exportProject() didn't, so the
         // exported .inknest was missing the selection's pixels (and saveNow() deferred).
         if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
@@ -3595,7 +2787,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         } else pickExportLocation(fname)
     }
 
-    private fun pickExportLocation(fname: String) {
+    internal fun pickExportLocation(fname: String) {
         val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("application/octet-stream")

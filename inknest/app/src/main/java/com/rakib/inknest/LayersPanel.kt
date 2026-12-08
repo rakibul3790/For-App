@@ -61,9 +61,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         return l.thumb
     }
 
-    /** v8 step 5 — greyscale mask preview, rebuilt together with the layer
-     *  thumbnail (both are invalidated by thumbDirty). Call BEFORE thumbFor(),
-     *  which clears the flag. */
     private fun maskThumbFor(l: Layer): android.graphics.Bitmap? {
         if (l.thumbDirty || l.maskThumb == null) {
             l.maskThumb = try { Renderer.maskThumb(doc, l, a.dp(28)) } catch (e: Throwable) { null }
@@ -89,16 +86,12 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             if (g != null && !g.visible) row.alpha = 0.55f
             row.background = if (active) rounded(C.SURFACE2, a.dp(12).toFloat(), C.ACCENT, a.dp(1.5f)) else rounded(C.SURFACE, a.dp(12).toFloat())
             if (l.clipping) row.addView(ImageView(a).apply { setImageDrawable(IconDrawable(Icon.CLIP, C.TEXT2)) }, llp(a.dp(14), a.dp(14)).apply { rightMargin = a.dp(4) })
-            // v8 step 5 — the mask thumbnail is read before the layer thumbnail
-            // (thumbFor clears thumbDirty, which the mask preview shares).
             val mtBmp = if (l.hasMask) maskThumbFor(l) else null
             val th = ImageView(a)
             th.scaleType = ImageView.ScaleType.FIT_CENTER
             th.background = rounded(doc.paperColor or 0xFF000000.toInt(), a.dp(6).toFloat())
             th.setImageBitmap(thumbFor(l))
             row.addView(th, llp(a.dp(46), a.dp(46)))
-            // v8 step 5 — the mask thumbnail. Tapping it toggles "paint on mask":
-            // brush strokes then paint the mask instead of the layer.
             if (l.hasMask) {
                 val mt = ImageView(a)
                 mt.scaleType = ImageView.ScaleType.FIT_CENTER
@@ -194,8 +187,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
                     v.removeCallbacks(start)
                     if (dragging) finishDrag()
                     else if (!moved) {
-                        // v8 step 3 — the Line Art layer cannot be selected (or renamed)
-                        // while Colouring Mode is on: paint goes on the Colour layer.
                         if (doc.colouringMode && doc.isLineArt(doc.layers[layerIdx])) a.flash(a.getString(R.string.line_art_locked_hint))
                         else if (active) rename(doc.layers[layerIdx]) else { doc.activeIndex = layerIdx; refresh() }
                     }
@@ -253,9 +244,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         l.group = when {
             below.isNotEmpty() && below == above -> below
             l.group.isNotEmpty() && (below == l.group || above == l.group) -> l.group
-            // Single-member group: dropping on either side of its only member joins it.
-            // (Joining used to need two members to land between, so these groups could
-            // never gain a member by dragging.)
             below.isNotEmpty() && doc.groupRange(below)?.let { it.first == it.last } == true -> below
             above.isNotEmpty() && doc.groupRange(above)?.let { it.first == it.last } == true -> above
             else -> ""
@@ -276,9 +264,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             onStop = { opacityStart?.let { doc.undo.push(PropsEdit(l, it)) }; opacityStart = null; changed() }) {
             l.opacity = it / 100f; a.redraw()
         })
-        // v8 step 10 — an adjustment layer has no pixels of its own: no blend
-        // mode, alpha lock, clipping, reference or mask — only its settings,
-        // edited in the Adjustments panel. Its opacity fades the effect.
         if (l.isAdjustment) {
             props.addView(a.sectionTitle(a.getString(R.string.adjustment_layer)))
             val ad = l.adjustment ?: AdjData().also { l.adjustment = it }
@@ -314,9 +299,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             })
         }
         if (!l.isAdjustment) {
-            // v8 step 5 — layer mask (mockup D8): add one, then paint on it with
-            // the brush (black hides, white shows), hide/show it, apply it into
-            // the layer's alpha, or delete it.
             props.addView(a.sectionTitle(a.getString(R.string.mask)))
             if (!l.hasMask) {
                 props.addView(a.actionButton(a.getString(R.string.mask_add)) { addMask(l) }, llp(MATCH, WRAP).apply { topMargin = a.dp(4) })
@@ -340,9 +322,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
                 props.addView(a.buttonGrid(2, mbtns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
             }
         }
-        // v8 step 3 — pick a different layer as the Line Art. The line art itself
-        // shows a hint instead: it is locked and always on top while the mode is on.
-        // v8 step 10 — an adjustment layer can never be the line art (no pixels).
         if (doc.colouringMode && !doc.isLineArt(l) && !l.isAdjustment) {
             props.addView(a.actionButton(a.getString(R.string.set_as_line_art)) { setAsLineArt(l) }, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
         } else if (doc.colouringMode && doc.isLineArt(l)) {
@@ -361,11 +340,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         props.addView(a.buttonGrid(2, btns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
     }
 
-    /** v8 step 3 — make [l] the Line Art layer: the old line art unlocks, this
-     *  layer locks and moves to the top, and the Colour layer under it becomes active.
-     *  RECHECK 2 — one undo step now (mode + uid + both layers' locked flags
-     *  + the colour layer if one was created): undoing it used to leave the
-     *  new line art locked on top with the old one unlocked. */
     private fun setAsLineArt(l: Layer) {
         val oldArt = doc.lineArtLayer()
         val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
@@ -409,8 +383,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         changed()
     }
 
-    /** v8 step 10 — an adjustment layer above the active layer: no pixels, its
-     *  settings apply to everything below it. Opens the editor straight away. */
     private fun addAdjustmentLayer() {
         if (doc.layers.size >= doc.maxLayers()) { a.toast(a.getString(R.string.layer_limit, doc.maxLayers())); return }
         val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
@@ -452,8 +424,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val l = doc.active
         // v8 step 3 — the Line Art layer cannot be cleared while Colouring Mode is on.
         if (doc.colouringMode && doc.isLineArt(l)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
-        // v8 step 10 — clearing an adjustment layer resets its settings to
-        // defaults (undoable), it has no pixels to erase.
         if (l.isAdjustment) {
             val old = l.adjustment?.copy() ?: return
             l.adjustment = AdjData()
@@ -489,15 +459,9 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val top = doc.layers[i]
         // v8 step 3 — the Line Art layer cannot be merged away while Colouring Mode is on.
         if (doc.colouringMode && doc.isLineArt(top)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
-        // Merging a hidden layer used to delete it without merging anything: the pixel
-        // merge is skipped for invisible layers but the layer was removed regardless.
         if (!top.visible) { a.toast(a.getString(R.string.merge_hidden)); return }
         val base = doc.layers[i - 1]
-        // v8 step 10 — merging onto an adjustment layer would bake pixels into
-        // a layer that holds none: refuse instead of silently losing the merge.
         if (base.isAdjustment) { a.toast(a.getString(R.string.merge_onto_adjustment)); return }
-        // v8 step 10 — merging an adjustment layer down bakes its effect into
-        // the layer below (its matrix, faded by its opacity), then removes it.
         if (top.isAdjustment) {
             val adj = top.adjustment
             if (adj != null && adj.enabled && !adj.isIdentity) {
@@ -536,15 +500,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         p.alpha = (top.opacity * 255).roundToInt().coerceIn(0, 255)
         if (top.clipping) p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
         else if (top.blend != LayerBlend.NORMAL) p.blendMode = top.blend.mode
-        // v8 step 4 — a text layer merged down paints its text into the layer
-        // below first, so the merge does not silently lose the words.
-        // RECHECK 1 — the text is masked like the pixels below: a masked
-        // text layer must not bake unmasked words into the layer below.
         top.text?.let { TextRender.paintIntoTiles(doc, base, it, edit, top.opacity, top) }
         if (top.visible) {
-            // RECHECK 1 — a mask on the top layer hides its pixels where
-            // painted: punch the mask out of a copy of each tile before
-            // drawing it in, or the merge resurrects hidden pixels.
             val maskOn = top.hasMask && top.maskVisible
             for (k in top.tiles.indices) {
                 val t = top.tiles[k] ?: continue
@@ -659,10 +616,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         return try {
             val tmpDoc = Document(doc.width, doc.height)
             tmpDoc.layers.addAll(layers)
-            // RECHECK 1 — the temp document needs the real folders: without
-            // them a hidden folder's layers were baked into the merge anyway
-            // (flatten resurrected hidden pixels) and group opacity/blend
-            // were ignored, so the merged layer did not match the screen.
             tmpDoc.groups.putAll(doc.groups)
             val full = RectF(0f, 0f, TILE.toFloat(), TILE.toFloat())
             for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
@@ -721,9 +674,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         if (doc.layers.size <= 1) { a.toast(a.getString(R.string.nothing_to_flatten)); return }
         val msg = a.getString(if (doc.colouringMode) R.string.flatten_confirm_colouring else R.string.flatten_confirm)
         a.confirm(a.getString(R.string.flatten), msg, a.getString(R.string.flatten)) {
-            // RECHECK 4 — includeHidden: the confirm promises hidden layers
-            // are merged too, but drawLayers used to skip them, so flatten
-            // silently deleted their pixels.
             val merged = renderMerged(doc.layers.toList(), a.getString(R.string.flattened_layer), includeHidden = true)
                 ?: run { a.toast(a.getString(R.string.err_memory)); return@confirm }
             val stack = LayerStack(ArrayList(doc.layers), doc.activeIndex)
@@ -943,9 +893,6 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             val full = android.graphics.RectF(0f, 0f, TILE.toFloat(), TILE.toFloat())
             for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
                 val idx = ty * doc.cols + tx
-                // RECHECK 4 — a text-only layer has no tiles: the old check
-                // skipped those tiles and the merge silently lost the words
-                // (renderMerged already checks textCovers; this one did not).
                 if (members.none { it.tiles[idx] != null || (it.text != null && textCovers(it.text!!, tx, ty)) }) continue
                 val t = Tile.blank()
                 val c = t.canvas

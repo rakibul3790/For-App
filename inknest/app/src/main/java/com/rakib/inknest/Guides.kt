@@ -31,10 +31,6 @@ class Guides {
     var vp1x = 0.5f
     var vp2x = 0.9f
     var horizon = 0.42f
-    /** v8 step 10 — the third vanishing point (3-point perspective): the
-     *  verticals converge on it. Usually far above or below the page, so
-     *  [vp3y] is a fraction that may leave 0..1 (-2..2); the handle is drawn
-     *  clamped onto the canvas so it stays grabbable (see [vpPos]). */
     var vp3x = 0.5f
     var vp3y = -0.6f
     var lineColor = C.ACCENT
@@ -264,18 +260,6 @@ class Guides {
     }
 
     companion object {
-        // Bounded LRU of grid-type preview bitmaps for the chooser.
-        // Evicted previews are DROPPED, never recycled — the same crash
-        // class fixed for BrushPreview in RECHECK 2: the cache hands the
-        // same Bitmap object to the ImageViews showing it, so recycling an
-        // evicted bitmap while its ImageView still displays it crashes the
-        // next draw ("Canvas: trying to use a recycled bitmap"). The grid
-        // chooser shows all 13 grid types at once, so the old cap of 8
-        // recycled the first 5 previews the moment the panel opened —
-        // tapping Grid crashed the app on the ScrollView's next draw.
-        // Dropping the reference lets the GC reclaim the pixels once the
-        // panel is gone; the cache stays bounded (16 small previews, so
-        // all 13 types stay cached and CUSTOM variants have room).
         private val previews = object : LinkedHashMap<String, android.graphics.Bitmap>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, android.graphics.Bitmap>?): Boolean = size > 16
         }

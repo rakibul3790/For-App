@@ -13,13 +13,6 @@ import android.widget.FrameLayout
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * v8 step 7 — the minimap / navigator (mockup A8 item 5, B8 right side):
- * a small live overview of the whole canvas with the viewport drawn as an
- * accent rectangle. Drag (or tap) inside it to move the viewport; the
- * thumbnail refreshes whenever the picture changes, the rectangle on every
- * view change. It is an overlay — touches on it never reach the canvas.
- */
 @SuppressLint("ViewConstructor")
 class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
     private var thumb: Bitmap? = null
@@ -41,9 +34,6 @@ class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
         color = C.TEXT2; textSize = context.dp(11).toFloat()
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
-    /** Post-v8 fix round — the × that hides the minimap (top-right corner of
-     *  the caption strip) and the caption strip itself, which drags the whole
-     *  minimap to any position on screen. */
     private val closePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = C.TEXT2; textSize = context.dp(16).toFloat()
         typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -165,9 +155,6 @@ class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val d = canvas.doc ?: return true
-        // Post-v8: the caption strip is the minimap's own handle — its × hides
-        // it, dragging the strip moves the whole minimap. Touches on the
-        // thumbnail below still move the viewport, exactly as before.
         val captionH = context.dp(22).toFloat()
         val closeW = context.dp(28).toFloat()
         when (e.actionMasked) {

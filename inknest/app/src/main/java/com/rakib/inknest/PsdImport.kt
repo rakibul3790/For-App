@@ -9,18 +9,6 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * v8 step 9 — reads a layered Photoshop file (8-bit RGB) as a new project.
- * The reverse of [PsdWriter]: same blend-mode keys, same group dividers
- * ("lsct"), same clipping / alpha-lock / visibility flags.
- *
- * Supported: 8-bit RGB, layers, groups (nested groups are flattened into
- * the outer group), blend modes, opacity, visibility, clipping, alpha lock.
- * NOT supported: 16-bit, CMYK / greyscale / Lab, layer masks, effects,
- * adjustment layers, ICC profiles, PSB (large-document) files. Those files
- * are rejected with a message instead of importing half-wrong.
- * A file with no layers falls back to its flattened (merged) image.
- */
 object PsdImport {
 
     class PsdException(msg: String) : Exception(msg)
@@ -94,12 +82,6 @@ object PsdImport {
         val clipping: Boolean, val alphaLock: Boolean, val visible: Boolean,
         /** -1 = plain layer, 1/2 = group open, 3 = group close. */
         val section: Int,
-        /** RECHECK 3 — channel payloads as stored in the file (raw bytes or
-         *  PackBits), NOT decoded: decoding a 16 MP layer used to hold 4
-         *  decoded channel arrays + an IntArray + a Bitmap (~200 MB peak).
-         *  Channels are now decoded one horizontal band at a time while
-         *  composing (see composeIntoTiles), so the peak is the payloads
-         *  plus one small band. */
         val channels: Map<Int, ChannelData>
     ) {
         val w: Int get() = right - left
@@ -164,16 +146,6 @@ object PsdImport {
         return unpackRleBand(data.payload, h * 2, counts, w, y0, y1)
     }
 
-    /** Composes a layer into its tiles one horizontal band at a time
-     *  (straight alpha in the file, premultiplied for Android bitmaps —
-     *  the inverse of PsdWriter.layerPixels). Missing alpha = opaque,
-     *  missing colour = 0. RECHECK 3 — the old composeBitmap built the
-     *  whole layer as 4 decoded channel arrays + one IntArray + one
-     *  Bitmap (~200 MB peak for a full-canvas 16 MP layer). A band is at
-     *  most ~1M pixels, so the transient here is ~12 MB on top of the
-     *  stored payloads, whatever the layer size. The strip is drawn
-     *  through placeAt, so cropping to the canvas and tile mapping are
-     *  unchanged. */
     private fun composeIntoTiles(doc: Document, layer: Layer, raw: RawLayer) {
         val w = raw.w; val h = raw.h
         if (w <= 0 || h <= 0) return
@@ -247,7 +219,7 @@ object PsdImport {
         if (channels !in 3..4) throw PsdException("Unsupported channel count $channels")
         if (width !in 1..ProjectStore.MAX_DIM || height !in 1..ProjectStore.MAX_DIM)
             throw PsdException("Canvas size ${width}x$height is not supported")
-        if (width.toLong() * height > 4096L * 4096L)
+        if (width.toLong() * height > Document.MAX_PIXELS)
             throw PsdException("Canvas is too large (over 4096 x 4096 px)")
         val doc = Document(width, height)
 
@@ -365,7 +337,7 @@ object PsdImport {
             val top = r.i32(); val left = r.i32(); val bottom = r.i32(); val right = r.i32()
             // A layer rect far bigger than the canvas budget would blow up
             // memory when its channels are decoded (one IntArray per channel).
-            if ((right - left).toLong() * (bottom - top) > 4096L * 4096L)
+            if ((right - left).toLong() * (bottom - top) > Document.MAX_PIXELS)
                 throw PsdException("A layer is too large")
             val chanCount = r.u16()
             if (chanCount > 8) throw PsdException("Too many channels in a layer")
@@ -438,14 +410,6 @@ object PsdImport {
             // records, in the same order. Keep them in a parallel list.
             pendingChannels.add(chanInfo)
         }
-        // Channel image data, layer by layer, channel by channel.
-        // RECHECK 4 — the payloads of ALL layers are held until read()
-        // composes them one by one: a many-layer PSD used to grow without
-        // bound and OOM. Cap the stored total at a quarter of the heap and
-        // reject the file instead of crashing. (Interleaving the emit with
-        // the channel read would need the group tree first, which is only
-        // known after all records are read — a bigger refactor; the cap
-        // keeps the same behaviour for every file the app can hold.)
         val maxStoredBytes = Runtime.getRuntime().maxMemory() / 4
         var storedBytes = 0L
         val out = ArrayList<RawLayer>()
@@ -454,20 +418,10 @@ object PsdImport {
             val decoded = HashMap<Int, ChannelData>()
             for ((id, clen) in chanInfo) {
                 if (clen < 2) throw PsdException("Bad channel length")
-                // RECHECK 2 — a corrupt length used to allocate a ByteArray
-                // of that size before anything validated it (a 2 GB claim is
-                // an instant OOM, caught only by the caller's Throwable
-                // net). PackBits expands by at most ~1% and raw is exact,
-                // so anything past twice the pixels plus the row table
-                // cannot be real data for this layer.
                 val pw = meta.w.coerceAtLeast(0); val ph = meta.h.coerceAtLeast(0)
                 if (clen - 2 > 2L * ph + 2L * pw * ph + 1024) throw PsdException("Bad channel length")
                 val compression = r.u16()
                 val payload = r.payload(clen - 2)
-                // Only the colour/alpha channels are needed; the rest (masks)
-                // are consumed above and dropped. RECHECK 3 — the payload is
-                // stored as-is and decoded band by band while composing
-                // (composeIntoTiles), instead of decoded whole here.
                 if (id in -1..2) {
                     storedBytes += payload.size
                     if (storedBytes > maxStoredBytes) throw PsdException("PSD is too large to import")
@@ -493,9 +447,6 @@ object PsdImport {
                 else {
                     val counts = IntArray(h) { r.u16() }
                     val total = counts.sum()
-                    // RECHECK 2 — same corrupt-length guard as the layer
-                    // channels: a hostile row table could otherwise force a
-                    // ~256 MB packed allocation before anything validates it.
                     if (total > 2L * w * h + 2L * h + 1024) return null
                     val packed = r.payload(total)
                     // Rebuild the payload shape decodeBand expects (row table

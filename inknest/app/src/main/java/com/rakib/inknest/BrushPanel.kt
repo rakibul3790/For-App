@@ -20,9 +20,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
     val view: View
     private var category: String
     private val body: LinearLayout = a.vbox()
-    /** v8 step 9 — search text (kept across rebuilds) and the list container
-     *  that the search refills without rebuilding the search box itself
-     *  (rebuilding it on every keystroke would drop the keyboard focus). */
     private var query = ""
     private var listHost: LinearLayout? = null
 
@@ -52,12 +49,15 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         reset.tooltipText = a.getString(R.string.reset_brush)
         val imp = IconButton(a, Icon.IMPORT).onClick { a.importBrushMenu() }
         imp.tooltipText = a.getString(R.string.import_brushes)
+        // New brush = an editable copy of the current one (then tune it in its settings)
+        val add = IconButton(a, Icon.PLUS).onClick { a.duplicateBrush(a.brushFor(kind)) { rebuild() } }
+        add.tooltipText = a.getString(R.string.new_brush)
         val title = when (kind) {
             ToolKind.SMUDGE -> R.string.blend_studio
             ToolKind.ERASE -> R.string.eraser_studio
             else -> R.string.brush_studio
         }
-        view = a.panelCard(a.getString(title), a.panelMaxHeight(), listOf(imp, reset), { a.closePanel() }, body)
+        view = a.panelCard(a.getString(title), a.panelMaxHeight(), listOf(add, imp, reset), { a.closePanel() }, body)
         rebuild()
     }
 
@@ -99,9 +99,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
     // ------------------------------------------------------------ list page
 
     private fun buildList() {
-        // v8 step 9 — search box on top. It is built once per panel open;
-        // typing only refills the list below (see fillList), so the keyboard
-        // and focus survive every keystroke.
         val searchEt = EditText(a).apply {
             hint = a.getString(R.string.brush_search_hint)
             setSingleLine()
@@ -151,8 +148,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         val cur = a.brushFor(kind)
         val pw = a.dp(240); val ph = a.dp(34)
         val q = query.trim()
-        // v8 step 9 — search wins over the category: it looks through every
-        // category this tool can use. Favourites / Recent are pseudo-categories.
         val brushes: List<Brush> = when {
             q.isNotEmpty() -> BrushLibrary.all.filter { it.category in realCategories() && it.name.contains(q, ignoreCase = true) }
             category == FAV -> a.prefs.brushFavs.mapNotNull { BrushLibrary.byId(it) }.filter { it.category in realCategories() }
@@ -192,10 +187,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         texts.addView(nameRow, llp(MATCH, WRAP))
         val iv = ImageView(a)
         iv.scaleType = ImageView.ScaleType.FIT_START
-        // v8 step 1 — previews are lazy: a cache hit shows at once, a first miss
-        // renders on a worker thread and fills in when done, so the panel opens
-        // without jank. The row may be rebuilt meanwhile, so only set the bitmap
-        // if this ImageView is still on screen.
         val cached = BrushPreview.peek(b, pw, ph)
         if (cached != null) iv.setImageBitmap(cached)
         else BrushPreview.getAsync(b, pw, ph) { bmp ->
@@ -203,8 +194,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         }
         texts.addView(iv, llp(MATCH, ph))
         item.addView(texts, llp(0, WRAP, 1f))
-        // v8 step 9 — star to favourite (filled = favourite). Its own click
-        // listener consumes the tap, so starring never also selects the brush.
         val star = IconButton(a, Icon.STAR, null, 18).onClick { a.prefs.toggleBrushFav(b.id); fillList() }
         star.isOn = a.prefs.isBrushFav(b.id)
         item.addView(star, llp(a.dp(34), a.dp(34)))
@@ -257,9 +246,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         body.addView(a.sliderRow(a.getString(R.string.size), 1000, sizePos,
             { p -> fmtSize(b.maxSize.toDouble().pow(p / 1000.0).toFloat().coerceAtLeast(1f)) },
             onStop = { save() }) { p -> b.size = b.maxSize.toDouble().pow(p / 1000.0).toFloat().coerceAtLeast(1f) })
-        // v8 step 9 — quick sizes: small / medium / large around the brush's
-        // shipped size (the S/M/L presets whose dead code step 1 removed,
-        // brought back as a working version).
         body.addView(a.label(a.getString(R.string.quick_size), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
         val defSize = b.defaultSize()
         val quickSizes = listOf(
@@ -280,8 +266,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         }
 
         body.addView(a.sectionTitle(a.getString(R.string.stroke_shape)))
-        // v8 step 6 — tip shape: Round stays round; Nib is a flat ellipse with
-        // an angle and a roundness (only the Nib tip shows those two sliders).
         body.addView(a.label(a.getString(R.string.tip_shape), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
         val shapeRow = a.hbox()
         shapeRow.addView(a.chip(a.getString(R.string.tip_round), b.shape == TipShape.ROUND) { b.shape = TipShape.ROUND; save(); rebuild() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
@@ -294,8 +278,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         body.addView(a.sliderRow(a.getString(R.string.taper_start), 100, (b.taper * 100).roundToInt(), ::pct, onStop = { save() }) { b.taper = it / 100f })
         body.addView(a.sliderRow(a.getString(R.string.taper_end), 100, (b.taperEnd * 100).roundToInt(), ::pct, onStop = { save() }) { b.taperEnd = it / 100f })
         body.addView(a.label(a.getString(R.string.taper_hint), 11f, C.TEXT2))
-        // v8 step 6 — stabilizer mode: Off stamps the raw point, Smooth is the
-        // old exponential lerp, Rope only moves once the pointer is a rope-length away.
         body.addView(a.label(a.getString(R.string.stab_mode), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
         val stabRow = a.hbox()
         listOf(R.string.stab_off to 0, R.string.stab_smooth to 1, R.string.stab_rope to 2).forEach { (res, mode) ->
@@ -319,8 +301,6 @@ class BrushPanel(private val a: DrawActivity, private val kind: ToolKind) {
         }
         body.addView(a.sliderRow(a.getString(R.string.scatter), 100, (b.scatter * 100).roundToInt(), ::pct, onStop = { save() }) { b.scatter = it / 100f })
 
-        // v8 step 6 — dynamics (paint tool only: blend, velocity, wet paint and
-        // dual tip only affect normal paint strokes, never erase/smudge/mask).
         if (kind == ToolKind.PAINT) {
             body.addView(a.sectionTitle(a.getString(R.string.dynamics)))
             body.addView(a.label(a.getString(R.string.blend_mode), 13f).apply { setPadding(0, a.dp(6), 0, a.dp(4)) })

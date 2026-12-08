@@ -25,11 +25,10 @@ class Prefs(ctx: Context) {
         sp.getInt(k, d).coerceIn(min, max)
     } catch (_: ClassCastException) { d }
 
-    /** v8 step 1 — English only: the Bengali option was removed, so this always
-     *  returns "en" (an old stored "bn" is ignored, never applied). */
+    /** "en" (default) or "bn". */
     var language: String
-        get() = "en"
-        set(v) { if (v == "en") sp.edit().putString("lang", v).apply() }
+        get() = sp.getString("lang", "en").let { if (it == "bn") "bn" else "en" }
+        set(v) { sp.edit().putString("lang", if (v == "bn") "bn" else "en").apply() }
     /** v8 step 2 — dark theme: default Light, persisted. */
     var darkMode: Boolean
         get() = sp.getBoolean("dark_mode", false)
@@ -53,9 +52,6 @@ class Prefs(ctx: Context) {
         get() = fl("pressure_curve", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("pressure_curve", v).apply() }
     val gamma: Float get() = exp((pressureCurve - 0.5f) * 2.2f)
-    /** v8 step 7 — gesture shortcuts: an action id ("NONE", "QUICK" or a
-     *  QuickAction id). Two-finger tap defaults to Undo, three-finger tap to
-     *  Redo, long-press on the canvas to the Quick pie menu. */
     var twoFingerAction: String
         get() = str("gesture_two", "UNDO").let { if (GestureIds.isValid(it)) it else "UNDO" }
         set(v) = put("gesture_two", v)
@@ -71,14 +67,9 @@ class Prefs(ctx: Context) {
         set(v) = put("quick_pie", v)
     fun quickPieActions(): List<QuickAction> =
         QuickActions.fromIds(quickPie.split(",").map { it.trim() }.filter { it.isNotEmpty() })
-    /** Post-v8 fix round — minimap on/off (toggles live in the View panel and
-     *  in Settings → Interface; the minimap's own × hides it too). OFF by
-     *  default: a fresh start shows no minimap until Rakib turns it on. */
     var minimapShown: Boolean
         get() = sp.getBoolean("minimap_shown", false)
         set(v) = putB("minimap_shown", v)
-    /** Post-v8 fix round — the minimap's dragged position, as a fraction of
-     *  the drawing screen (0..1). -1 = never moved: use the default corner. */
     var minimapX: Float
         get() = fl("minimap_x", -1f, -1f, 1f)
         set(v) { sp.edit().putFloat("minimap_x", v).apply() }
@@ -124,8 +115,6 @@ class Prefs(ctx: Context) {
     var gridHorizon: Float
         get() = fl("grid_horizon", 0.42f, 0f, 1f)
         set(v) { sp.edit().putFloat("grid_horizon", v).apply() }
-    /** v8 step 10 — the third vanishing point (3-point perspective). Its
-     *  height may leave 0..1: above the page is negative, below it is over 1. */
     var gridVp3x: Float
         get() = fl("grid_vp3x", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("grid_vp3x", v).apply() }
@@ -152,8 +141,6 @@ class Prefs(ctx: Context) {
     var timelapseEnabled: Boolean
         get() = sp.getBoolean("timelapse_enabled", true)
         set(v) = putB("timelapse_enabled", v)
-    /** v8 step 8 — include the recorded timelapse frames in .inknest exports
-     *  (off by default: they make the file much bigger). */
     var includeTimelapseInExport: Boolean
         get() = sp.getBoolean("tl_include_export", false)
         set(v) = putB("tl_include_export", v)
@@ -224,16 +211,27 @@ class Prefs(ctx: Context) {
     var liquifyStrength: Float
         get() = fl("liq_strength", 0.5f, 0f, 1f)
         set(v) { sp.edit().putFloat("liq_strength", v).apply() }
+    /** Fill style: 0 solid, 1 linear gradient, 2 radial gradient. */
+    var fillGradient: Int
+        get() = sp.getInt("fill_gradient", 0)
+        set(v) { sp.edit().putInt("fill_gradient", v).apply() }
+    /** Where a gradient ends: 0 transparent, 1 white, 2 the previous colour. */
+    var fillGradEnd: Int
+        get() = sp.getInt("fill_grad_end", 0)
+        set(v) { sp.edit().putInt("fill_grad_end", v).apply() }
+    /** Symmetry: 1 vertical mirror, 2 horizontal mirror, 3 four-way, 4 radial. */
+    var symMode: Int
+        get() = sp.getInt("sym_mode", 1)
+        set(v) { sp.edit().putInt("sym_mode", v).apply() }
+    var symCount: Int
+        get() = sp.getInt("sym_count", 6)
+        set(v) { sp.edit().putInt("sym_count", v).apply() }
     var fillSampleAll: Boolean
         get() = sp.getBoolean("fill_all", true)
         set(v) = putB("fill_all", v)
-    /** v8 step 3 — colouring-book gap closing: 0 = off, 1 = small, 2 = medium, 3 = large.
-     *  The line-art barrier is dilated by this many pixels so small gaps do not leak. */
     var gapClose: Int
         get() = ii("gap_close", 1, 0, 3)
         set(v) { sp.edit().putInt("gap_close", v).apply() }
-    /** v8 step 4 — text tool defaults: font family ("sans" / "serif" / "mono"),
-     *  size in doc px, bold / italic. */
     var textFont: String
         get() = TextData.of(str("text_font", TextData.FONT_SANS))
         set(v) = put("text_font", TextData.of(v))
@@ -254,8 +252,6 @@ class Prefs(ctx: Context) {
         if (json == null) sp.edit().remove("brush_$id").apply() else put("brush_$id", json)
     }
 
-    /** v8 step 9 — favourite brushes (starred in Brush Studio), stored as
-     *  comma-separated ids, most recently starred last. */
     var brushFavs: List<String>
         get() = str("brush_favs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
         set(v) = put("brush_favs", v.joinToString(","))
@@ -306,9 +302,12 @@ open class BaseActivity : Activity() {
     lateinit var prefs: Prefs
 
     override fun attachBaseContext(newBase: Context) {
-        // v8 step 1 — English only. Runs before every activity starts: a corrupt
-        // "lang" value must never crash the app on launch.
-        val locale = Locale.forLanguageTag("en")
+        // Runs before every activity starts: English by default, Bangla when chosen in
+        // Settings. A corrupt stored value falls back to English and never crashes.
+        val tag = try {
+            if (newBase.getSharedPreferences("inknest", Context.MODE_PRIVATE).getString("lang", "en") == "bn") "bn" else "en"
+        } catch (_: Exception) { "en" }
+        val locale = Locale.forLanguageTag(tag)
         Locale.setDefault(locale)
         val cfg = Configuration(newBase.resources.configuration)
         cfg.setLocale(locale)
@@ -319,8 +318,6 @@ open class BaseActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        // v8 step 2 — apply the saved theme before any view is built, so every
-        // activity (gallery, drawing screen, settings) starts in the right palette.
         C.applyTheme(prefs.darkMode)
         AppInit.ensure(this, prefs)
     }

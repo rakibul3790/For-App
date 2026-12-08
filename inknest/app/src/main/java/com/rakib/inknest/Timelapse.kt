@@ -40,15 +40,10 @@ class Timelapse(private val projectDir: File) {
         private set
     private var lastCapture = 0L
     @Volatile private var pending = false
-    /** v8 step 8 — capture used to swallow every failure silently. The drawing
-     *  screen sets this to tell the user recording failed. */
     var captureErrorListener: ((Throwable) -> Unit)? = null
     /** Last capture/export failure, for the UI to describe what went wrong. */
     @Volatile var lastError: Throwable? = null
         private set
-    /** v8 step 9 — per-frame durations (ms) for the animation timeline,
-     *  keyed by frame file name. Only frames that differ from the default
-     *  are stored; persisted in timelapse/durations.json. */
     private val durations = HashMap<String, Int>()
     private val durationsFile get() = File(dir, "durations.json")
 
@@ -127,36 +122,54 @@ class Timelapse(private val projectDir: File) {
     }
 
     /** Called after a stroke; quick strokes in a row share one frame. */
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var queuedDoc: Document? = null
+    private val delayedCapture = Runnable { queuedDoc?.let { queuedDoc = null; capture(it) } }
+
+    /**
+     * Called on the main thread after a stroke. The small picture is drawn HERE, on the
+     * main thread, so it never reads the layers while a stroke is changing them (drawing
+     * it on the background thread could catch half-changed layers, drop frames or crash).
+     * Only the JPEG compression and the file write happen in the background.
+     * Quick strokes in a row share one frame (at most one every 300 ms).
+     */
     fun capture(doc: Document) {
         val now = SystemClock.uptimeMillis()
-        if (pending) return
-        val wait = (lastCapture + 300 - now).coerceAtLeast(0)
+        if (pending || now - lastCapture < 300) {
+            queuedDoc = doc
+            mainHandler.removeCallbacks(delayedCapture)
+            mainHandler.postDelayed(delayedCapture, 320)
+            return
+        }
+        lastCapture = now
+        val bmp: Bitmap
+        try {
+            val (w, h) = frameSize(doc)
+            bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.scale(w / doc.width.toFloat(), h / doc.height.toFloat())
+            val full = android.graphics.RectF(0f, 0f, doc.width.toFloat(), doc.height.toFloat())
+            c.clipRect(full)
+            Renderer.drawPaper(c, doc, false)
+            Renderer.drawLayers(c, doc, full, true)
+        } catch (e: Throwable) {
+            lastError = e
+            try { captureErrorListener?.invoke(e) } catch (_: Throwable) { }
+            return
+        }
+        if (exec.isShutdown) { bmp.recycle(); return }
         pending = true
         exec.execute {
             try {
-                if (wait > 0) Thread.sleep(wait)
-                lastCapture = SystemClock.uptimeMillis()
-                val (w, h) = frameSize(doc)
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                val c = Canvas(bmp)
-                c.scale(w / doc.width.toFloat(), h / doc.height.toFloat())
-                val full = android.graphics.RectF(0f, 0f, doc.width.toFloat(), doc.height.toFloat())
-                c.clipRect(full)
-                Renderer.drawPaper(c, doc, false)
-                Renderer.drawLayers(c, doc, full, true)
                 dir.mkdirs()
                 val f = File(dir, String.format(java.util.Locale.US, "f%06d.jpg", count + 1))
                 f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-                bmp.recycle()
                 count++
                 prune()
             } catch (e: Throwable) {
-                // v8 step 8 — a failed capture used to vanish without a word (a full
-                // disk, for example, just stopped the timelapse). Report it once
-                // per failure so the user knows frames are missing.
                 lastError = e
                 try { captureErrorListener?.invoke(e) } catch (_: Throwable) { }
-            } finally { pending = false }
+            } finally { bmp.recycle(); pending = false }
         }
     }
 
@@ -167,14 +180,8 @@ class Timelapse(private val projectDir: File) {
         }
     }
 
-    fun shutdown() = exec.shutdown()
+    fun shutdown() { mainHandler.removeCallbacks(delayedCapture); queuedDoc = null; exec.shutdown() }
 
-    /**
-     * Encodes the frames into an H.264 MP4 of about [seconds] seconds (0 = one frame each at 30 fps),
-     * ending on the finished picture for 2 seconds. Saves it to Movies/InkNest. Returns true on success.
-     * v8 step 9 — [durations] (ms per frame file name) overrides the uniform timing: each frame is
-     * held for its own duration, as set in the animation timeline.
-     */
     fun export(ctx: Context, doc: Document, name: String, seconds: Int, onProgress: (Float) -> Unit, durations: Map<String, Int>? = null): Boolean {
         // Snapshot the frames and skip any file written in the last second: capture may still
         // be writing the newest JPEG, and decoding a partial file would emit a white frame.
@@ -183,8 +190,6 @@ class Timelapse(private val projectDir: File) {
         if (files.isEmpty()) { lastError = IllegalStateException("No timelapse frames to export"); return false }
         val (w, h) = frameSize(doc)
         val fps = 30
-        // v8 step 9 — with per-frame durations, each source frame maps to as many output
-        // frames as its duration needs (at least one); without them the old uniform timing applies.
         val frameForOutput: IntArray? = if (durations != null) {
             val counts = files.map { ms ->
                 (((durations[ms.name] ?: DEFAULT_FRAME_MS).coerceIn(MIN_FRAME_MS, MAX_FRAME_MS) * fps + 999) / 1000).coerceAtLeast(1)
@@ -307,8 +312,6 @@ class Timelapse(private val projectDir: File) {
         return planes.size >= 3 && planes[1].pixelStride == 1 && planes[2].pixelStride == 1
     }
 
-    // Reused scratch buffer: yuvOf() used to allocate a fresh IntArray(3) per pixel
-    // (about a million allocations per 1280x720 frame).
     private val yuvTmp = IntArray(3)
 
     private fun yuvOf(c: Int): IntArray {

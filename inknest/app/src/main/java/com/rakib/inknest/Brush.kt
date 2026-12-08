@@ -27,6 +27,16 @@ import kotlin.math.sin
 enum class ToolKind { PAINT, SMUDGE, ERASE }
 enum class TipShape { ROUND, NIB }
 
+/** Mirror / radial drawing settings shared by every stroke. */
+object Symmetry {
+    const val VERTICAL = 1
+    const val HORIZONTAL = 2
+    const val QUAD = 3
+    const val RADIAL = 4
+    @Volatile var mode = VERTICAL
+    @Volatile var count = 6
+}
+
 class Brush(
     val id: String, var name: String, val category: String,
     var size: Float,
@@ -44,8 +54,6 @@ class Brush(
     var taper: Float = 0f,
     var scatter: Float = 0f,
     var strength: Float = 0.5f,
-    /** v8 step 6 — 0 Off / 1 Smooth / 2 Rope. Default Smooth: the old behaviour
-     *  was always the exponential lerp, so existing brushes keep their feel. */
     var stabMode: Int = 1,
     var shape: TipShape = TipShape.ROUND,
     var angle: Float = 45f,
@@ -128,8 +136,6 @@ class Brush(
     fun reset() { defaults?.let { load(it) } }
     fun markDefaults() { defaults = toJson() }
 
-    /** v8 step 9 — the size this brush shipped with (for the S/M/L quick
-     *  sizes in Brush Studio). Falls back to the current size when unknown. */
     fun defaultSize(): Float = defaults?.optDouble("size", size.toDouble())?.toFloat() ?: size
 
     fun copy(): Brush = Brush(id, name, category, size, shape = shape, maxSize = maxSize, custom = custom).also { it.load(toJson()) }
@@ -266,9 +272,6 @@ class StrokeEngine(
     color: Int,
     private val gamma: Float,
     private val symmetry: Boolean,
-    /** v8 step 5 — when true, dabs paint the layer's mask instead of its
-     *  pixels: black hides, white ([maskWhite]) reveals. Only the Brush tool
-     *  ever constructs a mask stroke (see CanvasView.beginStroke). */
     private val maskMode: Boolean = false,
     private val maskWhite: Boolean = false
 ) {
@@ -300,11 +303,7 @@ class StrokeEngine(
     private val addMode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     private val baseSize = brush.size
     private val stab = brush.stabilizer.coerceIn(0f, 0.95f) * 0.93f
-    /** v8 step 6 — Rope mode: the smoothed point only moves once the pointer is
-     *  a rope-length away, snapping to rope-length behind the pointer. */
     private val ropeLen = max(2f, brush.size * (0.5f + brush.stabilizer))
-    /** v8 step 6 — velocity dynamics: how far the pointer moved since the last
-     *  event, normalised against the brush size (0 = still, 1 = fast). */
     private var velF = 0f
     /** v8 step 6 — wet paint, paint strokes only: dabs mix toward the paint below. */
     private val wetPaint = brush.wetMix > 0.01f && mode == ToolKind.PAINT && !maskMode
@@ -466,20 +465,39 @@ class StrokeEngine(
     private fun stampBoth(cx: Float, cy: Float, r: Float, a: Int, round: Float, angle: Float) {
         if (a <= 0) return
         stamp(cx, cy, r, a, round, angle)
-        // v8 step 6 — dual tip: a second tip stamped perpendicular to the stroke
-        // direction, a dab-radius multiple away (mirrored with symmetry).
         if (brush.dual && mode != ToolKind.SMUDGE) {
             val rad = Math.toRadians(dirDeg.toDouble())
             val ox = (-sin(rad) * r * brush.dualScale).toFloat()
             val oy = (cos(rad) * r * brush.dualScale).toFloat()
             stamp(cx + ox, cy + oy, r, a, round, angle)
-            if (symmetry) stamp(doc.width - cx - ox, cy + oy, r, a, round, 180f - angle)
+            if (symmetry) symStamps(cx + ox, cy + oy, r, a, round, angle)
         }
-        if (symmetry) stamp(doc.width - cx, cy, r, a, round, 180f - angle)
+        if (symmetry) symStamps(cx, cy, r, a, round, angle)
     }
 
-    /** v8 step 6 — wet paint: the paint colour mixed toward the pixel already
-     *  under the dab centre, so strokes pick up the paint below them. */
+    /** The mirrored / rotated copies of one dab, for the current [Symmetry] mode. */
+    private fun symStamps(x: Float, y: Float, r: Float, a: Int, round: Float, angle: Float) {
+        val w = doc.width.toFloat(); val h = doc.height.toFloat()
+        when (Symmetry.mode) {
+            Symmetry.HORIZONTAL -> stamp(x, h - y, r, a, round, -angle)
+            Symmetry.QUAD -> {
+                stamp(w - x, y, r, a, round, 180f - angle)
+                stamp(x, h - y, r, a, round, -angle)
+                stamp(w - x, h - y, r, a, round, 180f + angle)
+            }
+            Symmetry.RADIAL -> {
+                val cx = w / 2f; val cy = h / 2f; val n = Symmetry.count.coerceIn(2, 12)
+                val dx = x - cx; val dy = y - cy
+                for (k in 1 until n) {
+                    val t = Math.toRadians(360.0 * k / n)
+                    val c = cos(t).toFloat(); val s = sin(t).toFloat()
+                    stamp(cx + dx * c - dy * s, cy + dx * s + dy * c, r, a, round, angle + 360f * k / n)
+                }
+            }
+            else -> stamp(w - x, y, r, a, round, 180f - angle)
+        }
+    }
+
     private fun wetColor(cx: Float, cy: Float): Int {
         val tx = floor(cx / TILE).toInt(); val ty = floor(cy / TILE).toInt()
         if (tx !in 0 until doc.cols || ty !in 0 until doc.rows) return solid
@@ -514,8 +532,6 @@ class StrokeEngine(
         paint.reset()
         paint.isAntiAlias = true
         paint.isFilterBitmap = true
-        // v8 step 6 — wet paint bypasses the grain shader: the mixed colour is
-        // the paint, the grain would wash it back toward the solid colour.
         if (wetPaint) { paint.shader = ts; paint.colorFilter = android.graphics.PorterDuffColorFilter(wetColor(cx, cy), PorterDuff.Mode.SRC_IN) }
         else if (gs != null) paint.shader = ComposeShader(gs, ts, PorterDuff.Mode.DST_IN)
         else { paint.shader = ts; paint.colorFilter = android.graphics.PorterDuffColorFilter(solid, PorterDuff.Mode.SRC_IN) }
@@ -526,8 +542,6 @@ class StrokeEngine(
             !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
-        // v8 step 6 — per-brush blend mode, paint strokes only (never erase,
-        // mask or alpha-lock: those paths already set an xfermode above).
         paint.blendMode = if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) brush.blendMode.mode else null
         val ext = r * 1.45f + 2f
         val tx0 = floor((cx - ext) / TILE).toInt().coerceAtLeast(0)
@@ -576,11 +590,7 @@ class StrokeEngine(
             !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
-        // v8 step 6 — per-brush blend mode, paint strokes only (never erase,
-        // mask or alpha-lock: those paths already set an xfermode above).
         paint.blendMode = if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) brush.blendMode.mode else null
-        // v8 step 6 — the ellipse transform applies only to the Nib tip: a Round
-        // tip stays round even when tilt flattens its roundness value.
         val ellipse = brush.shape == TipShape.NIB && round < 0.98f
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
             val idx = ty * doc.cols + tx
@@ -678,14 +688,6 @@ class StrokeEngine(
 
 /** Small stroke previews for the brush list. */
 object BrushPreview {
-    // Bounded LRU: evicted previews are dropped, never recycled. (Every
-    // distinct brush used to keep a bitmap for the app's whole lifetime.)
-    // RECHECK 2 — recycling an evicted preview while an ImageView still
-    // displayed it crashed the draw ("trying to use a recycled bitmap"):
-    // the cache hands the same Bitmap object to every row showing it, so a
-    // bitmap is only safe to recycle once nothing displays it — which the
-    // cache cannot know. Dropping the reference lets the GC reclaim the
-    // pixels; the cache stays bounded at 24 small previews.
     private val cache = object : LinkedHashMap<String, Bitmap>(24, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 24
     }
@@ -701,8 +703,6 @@ object BrushPreview {
             val it = cache.entries.iterator()
             while (it.hasNext()) {
                 val e = it.next()
-                // RECHECK 2 — the old preview for this brush's previous
-                // settings may still be on screen: drop it, do not recycle it.
                 if (e.key.startsWith(b.id + "{")) it.remove()
             }
             cache[key] = bmp
@@ -715,9 +715,6 @@ object BrushPreview {
     /** The cached preview, or null on first miss (renders are async now). */
     fun peek(b: Brush, w: Int, h: Int): Bitmap? = synchronized(cache) { cache[keyOf(b)] }
 
-    /** v8 step 1 — render a first-miss preview off the main thread: rendering a
-     *  row synchronously on first open made the Brush Studio panel stutter.
-     *  The callback runs on the worker thread; callers must post to the UI. */
     private val worker = Executors.newSingleThreadExecutor()
     fun getAsync(b: Brush, w: Int, h: Int, cb: (Bitmap) -> Unit) {
         worker.execute { cb(get(b, w, h)) }

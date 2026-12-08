@@ -20,14 +20,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** A floating, movable, resizable reference picture. Pinch to zoom; with the eyedropper armed, tap to pick a colour.
- *
- * v8 step 8 — one window per image (the drawing screen keeps a list), with an
- * opacity slider, flip and 90° rotate in the header, and the image + its card
- * position saved in the project folder (ReferenceStore) so references survive
- * reopening the project. [onChanged] fires whenever anything worth saving
- * changes (move/resize end, opacity, flip, rotate); [onClose] removes this
- * window (and its saved image) for good. */
 @SuppressLint("ClickableViewAccessibility")
 class ReferenceWindow(
     private val a: DrawActivity,
@@ -38,18 +30,11 @@ class ReferenceWindow(
 ) {
     val card: LinearLayout = a.vbox()
     private val image = ImageView(a)
-    /** Post-v8 — the header labels, kept so their text size can shrink to fit
-     *  the panel width (see fitHeaderText()). */
     private lateinit var titleTv: TextView
     private lateinit var opTv: TextView
     /** The image as picked/loaded. [bmp] is the same image after flip/rotate. */
     private var base: Bitmap? = null
     private var bmp: Bitmap? = null
-    /** CHECK 2 — the narrowest usable panel (dp). The header needs 136dp
-     *  before the title gets a single pixel (card padding 12dp + title
-     *  margin 4dp + four 30dp buttons), and "Reference" needs ~30dp even at
-     *  its 6sp floor: at the old 120dp floor the title was squeezed to zero
-     *  width and the × close button was clipped off the right edge. */
     private val minWdp = 168
     private val m = Matrix()
     private val lp = FrameLayout.LayoutParams(a.dp(max(state.w, minWdp)), a.dp(state.h), Gravity.TOP or Gravity.START).apply {
@@ -159,38 +144,20 @@ class ReferenceWindow(
 
         parent.addView(card, lp)
         reclamp()
-        // Post-v8 — re-fit the header text whenever the card's size changes
-        // (resize drag, rotation, reopening) and once laid out.
         card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitHeaderText() }
         card.post { fitHeaderText() }
     }
 
-    /** CHECK 3 — re-clamp the card inside the parent once laid out. The
-     *  saved offset can start the card partly off-screen in split-screen /
-     *  narrow windows, and a rotation to a narrower window can push a card
-     *  that was reachable fully off-screen: its header is the only drag
-     *  handle, so an off-screen card was unreachable in-session except via
-     *  "Close all" (which deletes the saved image). buildChrome() calls
-     *  this after re-adding the cards, so every rebuild re-lands them. */
     fun reclamp() {
         card.post {
             lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
             lp.topMargin = lp.topMargin.coerceIn(0, max(0, parent.height - lp.height))
-            // CHECK 2 — a saved 120dp width (from before the 168dp floor)
-            // would clip the header's × button: widen it, and never let a
-            // restored card run off the right edge.
             lp.width = lp.width.coerceIn(a.dp(minWdp), max(a.dp(minWdp), parent.width - lp.leftMargin))
             lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
             card.layoutParams = lp
         }
     }
 
-    /** Post-v8 — the "Reference" title and "Opacity" label shrink to fit the
-     *  panel width as it narrows (single line, never wrap — the old layout
-     *  stacked "Reference" letter-by-letter when the panel got narrow) and
-     *  never grow past their normal size when the panel is dragged bigger:
-     *  text size = min(normal size, largest size that fits the current
-     *  panel width), floored at 6sp so the labels stay readable. */
     private fun fitHeaderText() {
         if (!::titleTv.isInitialized || !::opTv.isInitialized) return
         val w = card.width
@@ -219,9 +186,6 @@ class ReferenceWindow(
     /** Scale of the last fit(), used as the reference for clamping pinch zoom. */
     private var fitS = 1f
 
-    /** Keeps the picture usable: zoom clamped to 0.1x–20x of the fit scale, and the picture
-     *  can never be panned fully off-screen (which used to leave no way back except resize,
-     *  and broke eyedropper picking when the matrix went singular). */
     private fun clampMatrix() {
         val b = bmp ?: return
         if (image.width <= 0 || image.height <= 0 || b.width <= 0 || b.height <= 0) return

@@ -455,7 +455,7 @@
     <string name="show_top_bar">Show top bar</string>
     <string name="side_bar_hint">The size, opacity and colour bar on the drawing screen.</string>
     <string name="size">Size</string>
-    <string name="size_invalid">Size must be 64 to 8192 px, and at most 4096 × 4096 in area</string>
+    <string name="size_invalid">Size must be 64 to 8192 px, and at most 18 megapixels (A3 at 300 DPI fits)</string>
     <string name="snap_circle">Circle</string>
     <string name="snap_ellipse">Ellipse</string>
     <string name="snap_line">Straight line</string>
@@ -642,4 +642,27 @@
     <string name="brush_no_favourites">No favourites yet. Tap the star on a brush to keep it here.</string>
     <string name="brush_no_recent">No recent brushes yet.</string>
     <string name="quick_size">Quick size</string>
+    <string name="fill_style">Fill style</string>
+    <string name="fill_solid">Solid</string>
+    <string name="fill_linear">Linear gradient</string>
+    <string name="fill_radial">Radial gradient</string>
+    <string name="fill_grad_end">Gradient ends in</string>
+    <string name="fill_end_clear">Transparent</string>
+    <string name="fill_end_white">White</string>
+    <string name="fill_end_prev">Previous colour</string>
+    <string name="fill_grad_hint">Linear runs from the top of the filled area to the bottom; radial starts where you tap.</string>
+    <string name="sym_vertical">Left | right</string>
+    <string name="sym_horizontal">Top | bottom</string>
+    <string name="sym_quad">4-way</string>
+    <string name="sym_radial">Radial</string>
+    <string name="sym_count">Radial copies</string>
+    <string name="duplicate_brush">Make a copy (new brush)</string>
+    <string name="new_brush_name">New brush name</string>
+    <string name="brush_copied">New brush \"%s\" made — double-tap the tool to tune it</string>
+    <string name="new_brush">New brush from this one</string>
+    <string name="tl_gif">Animated GIF</string>
+    <string name="tl_gif_making">Making GIF… %d%%</string>
+    <string name="tl_gif_saved">GIF saved to Pictures/InkNest</string>
+    <string name="language">Language</string>
+    <string name="language_hint">App language. The app restarts this screen to apply it.</string>
 </resources>

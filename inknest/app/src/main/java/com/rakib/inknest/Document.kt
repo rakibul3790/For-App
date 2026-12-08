@@ -164,11 +164,6 @@ enum class LayerBlend(val label: String, val mode: BlendMode) {
     }
 }
 
-/** v8 step 10 — non-destructive adjustment data: hue / saturation /
- *  brightness / contrast / warmth (-1..1), invert, black & white, and whether
- *  the effect is on. It lives on an adjustment layer instead of pixels: the
- *  layer has no tiles, and the adjustments apply to everything below it at
- *  draw time (see Renderer.drawLayers), so they stay editable and undoable. */
 data class AdjData(
     var hue: Float = 0f, var saturation: Float = 0f, var brightness: Float = 0f,
     var contrast: Float = 0f, var warmth: Float = 0f,
@@ -259,10 +254,6 @@ class LayerGroup(val uid: String, var name: String) {
 
 data class GroupState(val name: String, val visible: Boolean, val opacity: Float, val blend: LayerBlend, val collapsed: Boolean)
 
-/** v8 step 4 — editable text stored on a layer (never rasterized): the string,
- *  font, size, colour, position and rotation, so the text can be re-edited,
- *  moved and saved. [x]/[y] are the top-left corner of the text in doc px.
- *  [rotation] is stored (default 0) but no UI rotates text yet. */
 data class TextData(
     var text: String, var font: String, var size: Float, var color: Int,
     var bold: Boolean, var italic: Boolean, var x: Float, var y: Float, var rotation: Float = 0f
@@ -292,8 +283,6 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     var thumbDirty = true
     /** Live preview of an adjustment (not saved until applied). */
     var previewFilter: android.graphics.ColorFilter? = null
-    /** v8 step 10 — adjustment data: non-null when this is an adjustment
-     *  layer (no pixels of its own; its settings apply to the layers below). */
     var adjustment: AdjData? = null
     /** True when this layer holds adjustments instead of (only) pixels. */
     val isAdjustment: Boolean get() = adjustment != null
@@ -301,11 +290,6 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     var text: TextData? = null
     /** True when this layer holds editable text instead of (only) pixels. */
     val isText: Boolean get() = text != null
-    /** v8 step 5 — layer mask, on the same tile grid as the layer. A mask tile
-     *  pixel's ALPHA is how much of the layer it hides (black paint = hide,
-     *  white paint = reveal, by erasing mask alpha). A missing tile hides
-     *  nothing, so a fresh mask starts fully revealing and costs no memory
-     *  until it is painted on. */
     val maskTiles: Array<Tile?> = arrayOfNulls(cols * rows)
     var hasMask = false
     var maskVisible = true
@@ -333,8 +317,6 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
         l.text = text?.copy()
         // v8 step 10 — a duplicate keeps the adjustment settings (enabled state included).
         l.adjustment = adjustment?.copy()
-        // v8 step 5 — a duplicate keeps the mask (paint and visibility), but
-        // not the session-only "paint on mask" state.
         for (i in maskTiles.indices) l.maskTiles[i] = maskTiles[i]?.copy()
         l.hasMask = hasMask
         l.maskVisible = maskVisible
@@ -385,8 +367,6 @@ class Document(val width: Int, val height: Int) {
     }
     val undo = UndoManager(this)
 
-    /** A document always has at least one layer: undoing a delete back to an empty list used to
-     *  crash here (coerceIn(0, -1) throws), so restore the invariant instead of throwing. */
     val active: Layer get() {
         if (layers.isEmpty()) layers.add(createLayer("Layer 1"))
         return layers[activeIndex.coerceIn(0, layers.size - 1)]
@@ -447,6 +427,9 @@ class Document(val width: Int, val height: Int) {
     fun maxLayers(): Int = maxLayersFor(width, height)
 
     companion object {
+        /** Largest canvas area: 18 MP — enough for A3 at 300 DPI (3508 × 4961). */
+        const val MAX_PIXELS = 18_000_000L
+
         fun maxLayersFor(w: Int, h: Int): Int {
             val bytes = ((w + TILE - 1) / TILE).toLong() * ((h + TILE - 1) / TILE) * TILE * TILE * 4
             val budget = Runtime.getRuntime().maxMemory() * 0.62
@@ -505,10 +488,6 @@ class PropsEdit(private val layer: Layer, private var props: LayerProps) : UndoE
     }
 }
 
-/** v8 step 10 — swaps a layer's adjustment data (edit / reset / clear).
- *  Holds copies on both sides: the live data is mutated in place by the
- *  sliders, so keeping a reference would alias and undo would restore the
- *  new values instead of the old ones. */
 class AdjEdit(private val layer: Layer, old: AdjData?) : UndoEntry() {
     private var data: AdjData? = old?.copy()
     override fun swap(doc: Document) {
@@ -519,9 +498,6 @@ class AdjEdit(private val layer: Layer, old: AdjData?) : UndoEntry() {
     }
 }
 
-/** v8 step 4 — swaps a layer's text data (create / edit / move / clear text).
- *  Push after the new data is already on the layer, holding the old data:
- *  undo puts the old text back, redo the new one. */
 class TextEdit(private val layer: Layer, private var data: TextData?) : UndoEntry() {
     override fun swap(doc: Document) {
         val cur = layer.text
@@ -531,10 +507,6 @@ class TextEdit(private val layer: Layer, private var data: TextData?) : UndoEntr
     }
 }
 
-/** v8 step 5 — swaps a layer's mask tiles (paint / delete / apply mask).
- *  [savedHasMask] is swapped too, so undoing a mask delete brings the mask
- *  back and redoing an apply does not resurrect it. Create the edit BEFORE
- *  changing the mask, like TileEdit. */
 class MaskTileEdit(private val layer: Layer) : UndoEntry() {
     val saved = HashMap<Int, Tile?>()
     private var savedHasMask = layer.hasMask
@@ -560,9 +532,6 @@ class MaskTileEdit(private val layer: Layer) : UndoEntry() {
     override val bytes: Long get() = saved.size.toLong() * TILE * TILE * 4
 }
 
-/** v8 step 5 — swaps the colouring-mode state. Flatten turns the mode off
- *  (the Line Art layer is merged in); undo must turn it back on together
- *  with the restored layers. Create BEFORE changing the mode, like PaperEdit. */
 class ColouringEdit(private var mode: Boolean, private var uid: String?) : UndoEntry() {
     override fun swap(doc: Document) {
         val m = doc.colouringMode
