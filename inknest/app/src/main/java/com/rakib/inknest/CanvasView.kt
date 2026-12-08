@@ -50,6 +50,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onStylusSeen()
         fun onLayerBlocked()
         fun onError(where: String, e: Throwable)
+        /** v8 step 10 — a vanishing-point drag finished: the points moved, save them. */
+        fun onVpChanged()
         fun onShapeSnapped(kind: QuickShape.Kind)
         fun onGuidesChanged()
         fun onSelectionChanged(active: Boolean)
@@ -79,6 +81,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         /** v8 step 7 — the Quick pie menu is open: the touch stream that opened
          *  it is forwarded to the pie (drag to pick, release to select). */
         private const val M_QUICK = 12
+        /** v8 step 10 — dragging a perspective grid's vanishing-point handle. */
+        private const val M_VP = 13
     }
 
     var listener: Listener? = null
@@ -204,6 +208,9 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var guideSY = 0f
     private var guideEX = 0f
     private var guideEY = 0f
+    /** v8 step 10 — which vanishing point is being dragged (0 = VP1, 1 = VP2,
+     *  2 = VP3), or -1 when none. */
+    private var vpDrag = -1
     private var strokeIsFinger = false
     private var strokeStart = 0L
     private var strokeDist = 0f
@@ -750,6 +757,9 @@ class CanvasView(ctx: Context) : View(ctx) {
                     textDragLayer?.let { l -> textDragStart?.let { s -> l.text = s; l.thumbDirty = true } }
                     textDragLayer = null; textDragStart = null
                 }
+                // v8 step 10 — a system cancel mid-drag drops the vanishing point:
+                // it is only saved on release, so nothing persists.
+                if (mode == M_VP) vpDrag = -1
                 mode = M_NONE; picking = false; invalidate()
             }
         }
@@ -770,11 +780,37 @@ class CanvasView(ctx: Context) : View(ctx) {
             mode = M_IGNORE
             return
         }
+        // v8 step 10 — dragging a perspective grid's vanishing-point handle:
+        // a touch landing on a handle (pen or finger) moves that point instead
+        // of drawing or panning. The handles are drawn by Guides.draw.
+        if (!customGridEdit && guides.type != GridType.NONE) {
+            val d = doc
+            val count = when (guides.type) {
+                GridType.PERSPECTIVE_1 -> 1
+                GridType.PERSPECTIVE_2 -> 2
+                GridType.PERSPECTIVE_3 -> 3
+                else -> 0
+            }
+            if (d != null && count > 0) {
+                val p = toDoc(e.x, e.y)
+                val grab = context.dp(28) / max(0.0001f, currentScale())
+                var hit = -1
+                var best = Float.MAX_VALUE
+                for (i in 0 until count) {
+                    val v = guides.vpPos(i, d.width.toFloat(), d.height.toFloat())
+                    val dist = hypot(p[0] - v[0], p[1] - v[1])
+                    if (dist < grab && dist < best) { best = dist; hit = i }
+                }
+                if (hit >= 0) { vpDrag = hit; mode = M_VP; invalidate(); return }
+            }
+        }
         if (pen || !spenOnly) {
             requestUnbufferedDispatch(e)
             if (!customGridEdit && (tool == Tool.SELECT || tool == Tool.SHAPE)) {
                 val d = doc
-                if (d != null && (d.active.locked || !d.active.visible || !d.shownInGroup(d.active))) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
+                // v8 step 10 — an adjustment layer holds no pixels: nothing can
+                // be selected, shaped or painted on it.
+                if (d != null && (d.active.locked || !d.active.visible || !d.shownInGroup(d.active) || d.active.isAdjustment)) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
                 val p = toDoc(e.x, e.y)
                 selSX = p[0]; selSY = p[1]; selEX = p[0]; selEY = p[1]
                 if (tool == Tool.SHAPE) { mode = M_SHAPE; invalidate(); return }
@@ -808,7 +844,7 @@ class CanvasView(ctx: Context) : View(ctx) {
                     // v8 step 3 — colouring mode: tapping the locked Line Art layer
                     // still fills — onFillAt redirects the fill to the colour layer.
                     if (dd != null && dd.colouringMode && dd.isLineArt(dd.active)) { mode = M_TAP; tapIsPick = false }
-                    else if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active))) { mode = M_IGNORE; listener?.onLayerBlocked() }
+                    else if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active) || dd.active.isAdjustment)) { mode = M_IGNORE; listener?.onLayerBlocked() }
                     else { mode = M_TAP; tapIsPick = false }
                 }
                 tool == Tool.TEXT && !eraserEnd && !(button && stylusButtonAction == "eraser") -> {
@@ -878,9 +914,11 @@ class CanvasView(ctx: Context) : View(ctx) {
                 mode = M_GESTURE; startGesture(e, -1)
             }
             M_TAP -> { picking = false; mode = M_GESTURE; startGesture(e, -1) }
-            M_GUIDE, M_LASSO, M_SHAPE, M_XFORM, M_TEXT_DRAG, M_TEXT_TAP -> {
+            M_GUIDE, M_LASSO, M_SHAPE, M_XFORM, M_TEXT_DRAG, M_TEXT_TAP, M_VP -> {
                 // A second finger must not silently discard the in-progress work: cancel the
                 // lasso/shape cleanly and revert a half-applied transform to where it started.
+                // A half-dragged vanishing point is simply left where it is (it is saved
+                // on release, so an interrupted drag never persists).
                 when (mode) {
                     M_LASSO -> { lasso.reset(); lassoN = 0 }
                     M_XFORM -> revertXform()
@@ -889,6 +927,8 @@ class CanvasView(ctx: Context) : View(ctx) {
                         textDragLayer?.let { l -> textDragStart?.let { s -> l.text = s; l.thumbDirty = true } }
                         textDragLayer = null; textDragStart = null
                     }
+                    // v8 step 10 — a second finger cancels a vanishing-point drag.
+                    M_VP -> vpDrag = -1
                     else -> {}
                 }
                 mode = M_GESTURE; startGesture(e, -1); invalidate()
@@ -930,6 +970,30 @@ class CanvasView(ctx: Context) : View(ctx) {
                 }
             }
             M_GUIDE -> { val p = toDoc(e.x, e.y); guideEX = p[0]; guideEY = p[1]; invalidate() }
+            // v8 step 10 — dragging a vanishing point: VP1 / VP2 move along the
+            // horizon (dragging one up or down moves the horizon too); VP3 moves
+            // freely, including off the page (its handle stays clamped on it).
+            M_VP -> {
+                val d = doc
+                if (d != null) {
+                    val p = toDoc(e.x, e.y)
+                    when (vpDrag) {
+                        0 -> {
+                            guides.vp1x = (p[0] / d.width).coerceIn(-0.2f, 1.2f)
+                            guides.horizon = (p[1] / d.height).coerceIn(0f, 1f)
+                        }
+                        1 -> {
+                            guides.vp2x = (p[0] / d.width).coerceIn(-0.2f, 1.2f)
+                            guides.horizon = (p[1] / d.height).coerceIn(0f, 1f)
+                        }
+                        2 -> {
+                            guides.vp3x = (p[0] / d.width).coerceIn(0f, 1f)
+                            guides.vp3y = (p[1] / d.height).coerceIn(-2f, 2f)
+                        }
+                    }
+                    invalidate()
+                }
+            }
             M_LASSO, M_SHAPE -> {
                 for (h in 0 until e.historySize) {
                     val p = toDoc(e.getHistoricalX(0, h), e.getHistoricalY(0, h))
@@ -959,6 +1023,8 @@ class CanvasView(ctx: Context) : View(ctx) {
                     listener?.onGuidesChanged()
                 }
             }
+            // v8 step 10 — a vanishing-point drag finished: save the new points.
+            M_VP -> { vpDrag = -1; listener?.onVpChanged() }
             M_DRAW -> { moveStroke(e); endStroke() }
             M_GESTURE -> {
                 val dt = e.eventTime - gestureStart
@@ -1337,7 +1403,9 @@ class CanvasView(ctx: Context) : View(ctx) {
     private fun beginStroke(e: MotionEvent, pen: Boolean, eraser: Boolean) {
         val d = doc ?: return
         val layer = d.active
-        if (layer.locked || !layer.visible || !d.shownInGroup(layer)) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
+        // v8 step 10 — an adjustment layer holds no pixels: no brush, smudge,
+        // eraser or liquify stroke can start on it.
+        if (layer.locked || !layer.visible || !d.shownInGroup(layer) || layer.isAdjustment) { mode = M_IGNORE; listener?.onLayerBlocked(); return }
         if (tool == Tool.LIQUIFY && !eraser) {
             strokeIsFinger = !pen
             strokeStart = e.eventTime; strokeDist = 0f

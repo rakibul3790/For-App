@@ -14,7 +14,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 enum class GridType {
-    NONE, SQUARE, THIRDS, GOLDEN, DIAGONAL, ISOMETRIC, PERSPECTIVE_1, PERSPECTIVE_2, RADIAL, FACE, DIVISIONS, CUSTOM
+    NONE, SQUARE, THIRDS, GOLDEN, DIAGONAL, ISOMETRIC, PERSPECTIVE_1, PERSPECTIVE_2, PERSPECTIVE_3, RADIAL, FACE, DIVISIONS, CUSTOM
 }
 
 /**
@@ -31,25 +31,55 @@ class Guides {
     var vp1x = 0.5f
     var vp2x = 0.9f
     var horizon = 0.42f
+    /** v8 step 10 — the third vanishing point (3-point perspective): the
+     *  verticals converge on it. Usually far above or below the page, so
+     *  [vp3y] is a fraction that may leave 0..1 (-2..2); the handle is drawn
+     *  clamped onto the canvas so it stays grabbable (see [vpPos]). */
+    var vp3x = 0.5f
+    var vp3y = -0.6f
     var lineColor = C.ACCENT
     /** Custom guide lines: x1, y1, x2, y2 as fractions of the canvas. */
     val custom = ArrayList<FloatArray>()
 
     private val main = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0f }
     private val faint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0f }
+    /** White fill for the vanishing-point drag handles, so they stay visible over the grid lines. */
+    private val vpFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFFFFFFF.toInt() }
     private val oval = RectF()
 
     fun load(p: Prefs) {
         type = try { GridType.valueOf(p.gridType) } catch (e: Exception) { GridType.NONE }
         size = p.gridSize.coerceAtLeast(4); opacity = p.gridOpacity; assist = p.gridAssist; divisions = p.gridDivisions
-        vp1x = p.gridVp1; vp2x = p.gridVp2; horizon = p.gridHorizon; lineColor = p.gridColor
+        vp1x = p.gridVp1; vp2x = p.gridVp2; horizon = p.gridHorizon; vp3x = p.gridVp3x; vp3y = p.gridVp3y
+        lineColor = p.gridColor
         custom.clear(); custom.addAll(linesFromJson(p.gridCustom))
     }
 
     fun save(p: Prefs) {
         p.gridType = type.name; p.gridSize = size; p.gridOpacity = opacity; p.gridAssist = assist
-        p.gridDivisions = divisions; p.gridVp1 = vp1x; p.gridVp2 = vp2x; p.gridHorizon = horizon; p.gridColor = lineColor
+        p.gridDivisions = divisions; p.gridVp1 = vp1x; p.gridVp2 = vp2x; p.gridHorizon = horizon
+        p.gridVp3x = vp3x; p.gridVp3y = vp3y; p.gridColor = lineColor
         p.gridCustom = linesToJson(custom)
+    }
+
+    /** Where a vanishing point's drag handle is drawn (clamped onto the canvas
+     *  so a far-off point stays grabbable) — 0 = VP1, 1 = VP2, 2 = VP3.
+     *  The rays themselves always use the true position. */
+    fun vpPos(i: Int, w: Float, h: Float): FloatArray {
+        val x = when (i) { 0 -> vp1x * w; 1 -> vp2x * w; else -> vp3x * w }
+        val y = when (i) { 2 -> vp3y * h; else -> horizon * h }
+        val m = 14f
+        return floatArrayOf(
+            x.coerceIn(m, (w - m).coerceAtLeast(m)),
+            y.coerceIn(m, (h - m).coerceAtLeast(m))
+        )
+    }
+
+    /** A vanishing point's drag handle: white-filled ring over the grid lines. */
+    private fun vpHandle(c: Canvas, x: Float, y: Float) {
+        c.drawCircle(x, y, 9f, vpFill)
+        c.drawCircle(x, y, 9f, main)
+        c.drawCircle(x, y, 2.5f, main)
     }
 
     // ------------------------------------------------------------ drawing
@@ -82,7 +112,8 @@ class Guides {
                 rays(c, vx, vy, w, h, 36, main)
                 family(c, w, h, 0.0, size.toFloat() * 1.5f, faint)
                 family(c, w, h, PI / 2, size.toFloat() * 1.5f, faint)
-                c.drawCircle(vx, vy, 6f, main)
+                val v = vpPos(0, w, h)
+                vpHandle(c, v[0], v[1])
             }
             GridType.PERSPECTIVE_2 -> {
                 val vy = horizon * h
@@ -90,7 +121,20 @@ class Guides {
                 rays(c, vp1x * w, vy, w, h, 28, main)
                 rays(c, vp2x * w, vy, w, h, 28, faint)
                 family(c, w, h, PI / 2, size.toFloat() * 1.5f, faint)
-                c.drawCircle(vp1x * w, vy, 6f, main); c.drawCircle(vp2x * w, vy, 6f, faint)
+                val v1 = vpPos(0, w, h); val v2 = vpPos(1, w, h)
+                vpHandle(c, v1[0], v1[1]); vpHandle(c, v2[0], v2[1])
+            }
+            GridType.PERSPECTIVE_3 -> {
+                val vy = horizon * h
+                c.drawLine(0f, vy, w, vy, main)
+                rays(c, vp1x * w, vy, w, h, 28, main)
+                rays(c, vp2x * w, vy, w, h, 28, faint)
+                // Verticals converge on the third point (usually above or below
+                // the page): only the rays heading toward the canvas are drawn.
+                raysArc(c, vp3x * w, vp3y * h, w, h, 22, main)
+                family(c, w, h, PI / 2, size.toFloat() * 1.5f, faint)
+                val v1 = vpPos(0, w, h); val v2 = vpPos(1, w, h); val v3 = vpPos(2, w, h)
+                vpHandle(c, v1[0], v1[1]); vpHandle(c, v2[0], v2[1]); vpHandle(c, v3[0], v3[1])
             }
             GridType.RADIAL -> {
                 rays(c, w / 2, h / 2, w, h, 36, faint)
@@ -140,6 +184,20 @@ class Guides {
         }
     }
 
+    /** Rays from a vanishing point toward the canvas: downward when the point
+     *  is above the page, upward when it is below it (3-point perspective). */
+    private fun raysArc(c: Canvas, x: Float, y: Float, w: Float, h: Float, n: Int, p: Paint) {
+        val down = y < h / 2
+        val a0 = if (down) PI * 0.08 else -PI * 0.92
+        val a1 = if (down) PI * 0.92 else -PI * 0.08
+        val big = (w + h) * 2
+        val count = n.coerceAtLeast(2)
+        for (i in 0 until count) {
+            val a = a0 + (a1 - a0) * i / (count - 1)
+            c.drawLine(x, y, x + (cos(a) * big).toFloat(), y + (sin(a) * big).toFloat(), p)
+        }
+    }
+
     private fun extended(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, w: Float, h: Float, p: Paint) {
         val dx = x2 - x1; val dy = y2 - y1
         val len = sqrt(dx * dx + dy * dy)
@@ -184,6 +242,9 @@ class Guides {
             GridType.ISOMETRIC -> floatArrayOf((PI / 6).toFloat(), (PI / 2).toFloat(), (5 * PI / 6).toFloat())
             GridType.PERSPECTIVE_1 -> floatArrayOf(atan2(hz - y, vp1x * w - x), 0f, (PI / 2).toFloat())
             GridType.PERSPECTIVE_2 -> floatArrayOf(atan2(hz - y, vp1x * w - x), atan2(hz - y, vp2x * w - x), (PI / 2).toFloat())
+            GridType.PERSPECTIVE_3 -> floatArrayOf(
+                atan2(hz - y, vp1x * w - x), atan2(hz - y, vp2x * w - x),
+                atan2(vp3y * h - y, vp3x * w - x))
             GridType.RADIAL -> floatArrayOf(atan2(h / 2 - y, w / 2 - x))
             GridType.CUSTOM -> FloatArray(custom.size) { i -> val l = custom[i]; atan2((l[3] - l[1]) * h, (l[2] - l[0]) * w) }
         }

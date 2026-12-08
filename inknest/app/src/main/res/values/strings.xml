@@ -4,16 +4,21 @@
     <string name="about_text">A sketch and colouring studio made for S Pen. Projects are saved on this phone.</string>
     <string name="actual_pixels" formatted="false">100% (actual pixels)</string>
     <string name="add_current">Add current</string>
+    <string name="add_adjustment_layer">Add adjustment layer</string>
     <string name="adj_brightness">Brightness</string>
     <string name="adj_contrast">Contrast</string>
+    <string name="adj_enabled">Adjustment on</string>
     <string name="adj_gray">Black &amp; white</string>
     <string name="adj_hue">Hue</string>
     <string name="adj_invert">Invert colours</string>
+    <string name="adj_layer_hint">Adjustment layer \"%s\". Changes apply to the layers below and stay editable — nothing is painted on this layer.</string>
+    <string name="adj_layer_short">Adjustment</string>
     <string name="adj_saturation">Saturation</string>
     <string name="adj_warmth">Warmth</string>
     <string name="adjust_applied">Adjustment applied</string>
     <string name="adjust_failed">Could not apply the adjustment</string>
     <string name="adjust_hint">Adjusting layer \"%s\". Changes preview live; tap Apply to keep them.</string>
+    <string name="adjustment_layer">Adjustment layer</string>
     <string name="adjustments">Adjustments</string>
     <string name="all_projects">All</string>
     <string name="all_color_sets">All colour sets</string>
@@ -148,6 +153,15 @@
     <string name="fill_reference_tip">Tip: mark your line-art layer as a Reference layer, then fill on a layer below or above it.</string>
     <string name="fill_sample_all">Look at all layers</string>
     <string name="fill_tolerance">Tolerance</string>
+    <string name="filter_applied">Filter applied</string>
+    <string name="filter_blur">Blur</string>
+    <string name="filter_empty">Nothing to filter on this layer</string>
+    <string name="filter_failed">Could not apply the filter</string>
+    <string name="filter_hint">Filter layer \"%s\". Preview below, tap Apply to keep it.</string>
+    <string name="filter_noise">Noise</string>
+    <string name="filter_sharpen">Sharpen</string>
+    <string name="filter_too_large">This layer is too large to filter at once</string>
+    <string name="filters">Filters</string>
     <string name="flatten">Flatten image</string>
     <string name="flatten_confirm">Merge every layer into one layer? Hidden layers are merged too. You can still undo.</string>
     <string name="flatten_confirm_colouring">Merge every layer into one layer? Hidden layers are merged too, the Line Art layer is merged in, and Colouring Mode turns off. You can still undo.</string>
@@ -205,6 +219,7 @@
     <string name="grid_opacity">Line opacity</string>
     <string name="grid_persp1">1-point</string>
     <string name="grid_persp2">2-point</string>
+    <string name="grid_persp3">3-point</string>
     <string name="grid_radial">Radial</string>
     <string name="grid_settings">Grid settings</string>
     <string name="grid_size">Grid size</string>
@@ -278,6 +293,7 @@
     <string name="merge_down">Merge down</string>
     <string name="merge_hidden">That layer is hidden — unhide it to merge it down</string>
     <string name="merge_group">Merge into one layer</string>
+    <string name="merge_onto_adjustment">Cannot merge onto an adjustment layer</string>
     <string name="merge_visible">Merge visible</string>
     <string name="merged_layer">Merged</string>
     <string name="merged_visible">Visible layers merged</string>
@@ -398,6 +414,7 @@
     <string name="saved_project">Project file saved</string>
     <string name="saved_project_folder">Project file saved to your export folder</string>
     <string name="scatter">Scatter</string>
+    <string name="search_projects">Search projects</string>
     <string name="sel_actions_hint">Drag inside the box to move, the corner to resize, the top circle to rotate. Use the bar on top to copy, flip, delete or confirm.</string>
     <string name="sel_cancel">Cancel</string>
     <string name="sel_duplicate">Copy</string>
@@ -462,6 +479,10 @@
     <string name="snap_triangle">Triangle</string>
     <string name="sound_section">Drawing sounds</string>
     <string name="sound_volume">Volume</string>
+    <string name="sort_by">Sort</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_recent">Recent</string>
+    <string name="sort_size">Size</string>
     <string name="spacing">Spacing</string>
     <string name="spen_button">S Pen side button</string>
     <string name="spen_button_eraser">S Pen button = eraser</string>
@@ -526,6 +547,8 @@
     <string name="untitled">Untitled</string>
     <string name="vanishing_1">Vanishing point 1</string>
     <string name="vanishing_2">Vanishing point 2</string>
+    <string name="vanishing_3">Vanishing point 3</string>
+    <string name="vanishing_3_height">Point 3 height</string>
     <string name="vel_opacity">Fainter when fast</string>
     <string name="vel_opacity_amt">Fade amount</string>
     <string name="vel_size">Smaller when fast</string>
@@ -537,6 +560,7 @@
     <string name="vertical_off_btn">Turn screen horizontal</string>
     <string name="vertical_on">Vertical screen</string>
     <string name="vertical_on_btn">Turn screen vertical</string>
+    <string name="vp_drag_hint">Tip: drag a vanishing-point ring on the canvas to move it.</string>
     <string name="wet_paint">Wet paint</string>
     <string name="view">View</string>
     <string name="zoom">Zoom</string>
@@ -572,6 +596,11 @@
     <string name="text_added">Text added</string>
     <string name="text_layer">Text</string>
     <string name="text_layer_name">Text: %1$s</string>
+    <string name="template_blank">Blank canvas</string>
+    <string name="template_colouring">Colouring page</string>
+    <string name="template_comic">Comic page</string>
+    <string name="template_portrait">Portrait sketch</string>
+    <string name="template_title">Template</string>
 
     <!-- v8 step 8: backup + storage, timelapse, references -->
     <string name="backup_section">Backup &amp; storage</string>

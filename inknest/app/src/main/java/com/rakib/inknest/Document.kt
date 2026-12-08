@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
@@ -163,6 +164,83 @@ enum class LayerBlend(val label: String, val mode: BlendMode) {
     }
 }
 
+/** v8 step 10 — non-destructive adjustment data: hue / saturation /
+ *  brightness / contrast / warmth (-1..1), invert, black & white, and whether
+ *  the effect is on. It lives on an adjustment layer instead of pixels: the
+ *  layer has no tiles, and the adjustments apply to everything below it at
+ *  draw time (see Renderer.drawLayers), so they stay editable and undoable. */
+data class AdjData(
+    var hue: Float = 0f, var saturation: Float = 0f, var brightness: Float = 0f,
+    var contrast: Float = 0f, var warmth: Float = 0f,
+    var invert: Boolean = false, var gray: Boolean = false, var enabled: Boolean = true
+) {
+    val isIdentity: Boolean get() =
+        hue == 0f && saturation == 0f && brightness == 0f && contrast == 0f && warmth == 0f && !invert && !gray
+
+    /** The colour matrix for these settings. [strength] 0..1 fades the effect
+     *  toward no change — the layer opacity scales the adjustment this way. */
+    fun matrix(strength: Float = 1f): ColorMatrix =
+        build(hue, saturation, brightness, contrast, warmth, invert, gray, strength)
+
+    companion object {
+        /** Builds the matrix from raw values. The destructive Adjust panel
+         *  delegates here too, so both paths can never drift apart. */
+        fun build(
+            hue: Float, saturation: Float, brightness: Float, contrast: Float, warmth: Float,
+            invert: Boolean, gray: Boolean, strength: Float = 1f
+        ): ColorMatrix {
+            val m = ColorMatrix()
+            if (gray) m.setSaturation(0f) else m.setSaturation(1f + saturation)
+            if (hue != 0f) {
+                val deg = hue * 180f
+                val h = ColorMatrix()
+                // rotate about the grey axis (approximation via YIQ-like rotation)
+                val c = kotlin.math.cos(Math.toRadians(deg.toDouble())).toFloat()
+                val s = kotlin.math.sin(Math.toRadians(deg.toDouble())).toFloat()
+                val lr = 0.213f; val lg = 0.715f; val lb = 0.072f
+                h.set(floatArrayOf(
+                    lr + c * (1 - lr) + s * -lr, lg + c * -lg + s * -lg, lb + c * -lb + s * (1 - lb), 0f, 0f,
+                    lr + c * -lr + s * 0.143f, lg + c * (1 - lg) + s * 0.14f, lb + c * -lb + s * -0.283f, 0f, 0f,
+                    lr + c * -lr + s * -(1 - lr), lg + c * -lg + s * lg, lb + c * (1 - lb) + s * lb, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f))
+                m.postConcat(h)
+            }
+            val ct = 1f + contrast
+            val br = brightness * 100f
+            val off = 128f * (1 - ct) + br
+            m.postConcat(ColorMatrix(floatArrayOf(
+                ct, 0f, 0f, 0f, off,
+                0f, ct, 0f, 0f, off,
+                0f, 0f, ct, 0f, off,
+                0f, 0f, 0f, 1f, 0f)))
+            if (warmth != 0f) {
+                val w = warmth * 30f
+                m.postConcat(ColorMatrix(floatArrayOf(
+                    1f, 0f, 0f, 0f, w,
+                    0f, 1f, 0f, 0f, w * 0.3f,
+                    0f, 0f, 1f, 0f, -w,
+                    0f, 0f, 0f, 1f, 0f)))
+            }
+            if (invert) m.postConcat(ColorMatrix(floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f)))
+            if (strength < 0.999f) {
+                // Fade toward identity: result = identity + (m - identity) * strength.
+                val a = m.array
+                val out = FloatArray(20)
+                for (i in 0 until 20) {
+                    val id = if (i % 6 == 0) 1f else 0f // diagonal of the 4x5 matrix
+                    out[i] = id + (a[i] - id) * strength
+                }
+                return ColorMatrix(out)
+            }
+            return m
+        }
+    }
+}
+
 data class LayerProps(
     val name: String, val opacity: Float, val blend: LayerBlend, val visible: Boolean,
     val locked: Boolean, val alphaLock: Boolean, val clipping: Boolean, val reference: Boolean,
@@ -214,6 +292,11 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
     var thumbDirty = true
     /** Live preview of an adjustment (not saved until applied). */
     var previewFilter: android.graphics.ColorFilter? = null
+    /** v8 step 10 — adjustment data: non-null when this is an adjustment
+     *  layer (no pixels of its own; its settings apply to the layers below). */
+    var adjustment: AdjData? = null
+    /** True when this layer holds adjustments instead of (only) pixels. */
+    val isAdjustment: Boolean get() = adjustment != null
     /** v8 step 4 — editable text on this layer, or null for a plain raster layer. */
     var text: TextData? = null
     /** True when this layer holds editable text instead of (only) pixels. */
@@ -248,6 +331,8 @@ class Layer(val uid: String, var name: String, val cols: Int, val rows: Int) {
         for (i in tiles.indices) l.tiles[i] = tiles[i]?.copy()
         l.apply(props().copy(name = newName))
         l.text = text?.copy()
+        // v8 step 10 — a duplicate keeps the adjustment settings (enabled state included).
+        l.adjustment = adjustment?.copy()
         // v8 step 5 — a duplicate keeps the mask (paint and visibility), but
         // not the session-only "paint on mask" state.
         for (i in maskTiles.indices) l.maskTiles[i] = maskTiles[i]?.copy()
@@ -417,6 +502,20 @@ class PropsEdit(private val layer: Layer, private var props: LayerProps) : UndoE
         val cur = layer.props()
         layer.apply(props)
         props = cur
+    }
+}
+
+/** v8 step 10 — swaps a layer's adjustment data (edit / reset / clear).
+ *  Holds copies on both sides: the live data is mutated in place by the
+ *  sliders, so keeping a reference would alias and undo would restore the
+ *  new values instead of the old ones. */
+class AdjEdit(private val layer: Layer, old: AdjData?) : UndoEntry() {
+    private var data: AdjData? = old?.copy()
+    override fun swap(doc: Document) {
+        val cur = layer.adjustment?.copy()
+        layer.adjustment = data?.copy()
+        data = cur
+        layer.thumbDirty = true
     }
 }
 

@@ -121,6 +121,13 @@ object ProjectStore {
                 put("bold", t.bold); put("italic", t.italic)
                 put("x", t.x.toDouble()); put("y", t.y.toDouble()); put("rotation", t.rotation.toDouble())
             }) }
+            // v8 step 10 — adjustment layer data: optional, old files simply lack it.
+            l.adjustment?.let { a -> put("adj", JSONObject().apply {
+                put("hue", a.hue.toDouble()); put("sat", a.saturation.toDouble())
+                put("bri", a.brightness.toDouble()); put("con", a.contrast.toDouble())
+                put("warm", a.warmth.toDouble()); put("invert", a.invert)
+                put("gray", a.gray); put("enabled", a.enabled)
+            }) }
             // v8 step 5 — layer mask: optional, old files simply lack it.
             // The mask tiles live in layers/<uid>/mask/<tile>.png.
             if (l.hasMask) {
@@ -282,6 +289,18 @@ object ProjectStore {
                     tj.optBoolean("bold", false), tj.optBoolean("italic", false),
                     tj.optDouble("x", 0.0).toFloat(), tj.optDouble("y", 0.0).toFloat(),
                     tj.optDouble("rotation", 0.0).toFloat()
+                )
+            }
+            // v8 step 10 — adjustment layer data: absent in old files (plain raster layer).
+            o.optJSONObject("adj")?.let { aj ->
+                l.adjustment = AdjData(
+                    aj.optDouble("hue", 0.0).toFloat().coerceIn(-1f, 1f),
+                    aj.optDouble("sat", 0.0).toFloat().coerceIn(-1f, 1f),
+                    aj.optDouble("bri", 0.0).toFloat().coerceIn(-1f, 1f),
+                    aj.optDouble("con", 0.0).toFloat().coerceIn(-1f, 1f),
+                    aj.optDouble("warm", 0.0).toFloat().coerceIn(-1f, 1f),
+                    aj.optBoolean("invert", false), aj.optBoolean("gray", false),
+                    aj.optBoolean("enabled", true)
                 )
             }
             File(dir, "layers/${l.uid}").listFiles()?.forEach { f ->

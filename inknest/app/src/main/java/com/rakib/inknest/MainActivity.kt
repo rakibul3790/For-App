@@ -5,8 +5,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -39,6 +41,12 @@ class MainActivity : BaseActivity() {
     private var filter = ALL
     private var pendingExport: ProjectStore.Meta? = null
     private val worker = Executors.newSingleThreadExecutor()
+    // v8 step 10 — gallery search + sorting: the last loaded list (so typing
+    // or re-sorting rebuilds the grid without another disk scan).
+    private var sortMode = 0 // 0 = recently modified, 1 = name, 2 = size
+    private var query = ""
+    private var lastAll: List<ProjectStore.Meta> = emptyList()
+    private var lastSizes: Map<String, Long> = emptyMap()
 
     data class Preset(val label: String, val w: Int, val h: Int)
 
@@ -73,6 +81,43 @@ class MainActivity : BaseActivity() {
         hs.isHorizontalScrollBarEnabled = false
         hs.addView(chips)
         root.addView(hs, llp(MATCH, WRAP))
+
+        // v8 step 10 — search box + sort order, under the folder chips.
+        sortMode = prefs.gallerySort
+        val searchRow = hbox()
+        searchRow.setPadding(dp(16), dp(4), dp(16), dp(2))
+        val searchEt = EditText(this).apply {
+            hint = getString(R.string.search_projects)
+            setSingleLine()
+            background = rounded(C.SURFACE2, dp(12).toFloat())
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setTextColor(C.TEXT)
+            setHintTextColor(C.TEXT2)
+        }
+        searchEt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString()?.trim() ?: ""
+                buildGrid(lastAll, lastSizes)
+            }
+        })
+        searchRow.addView(searchEt, llp(0, WRAP, 1f))
+        root.addView(searchRow, llp(MATCH, WRAP))
+        val sortRow = hbox()
+        sortRow.setPadding(dp(16), dp(2), dp(16), dp(4))
+        fun buildSort() {
+            sortRow.removeAllViews()
+            sortRow.addView(label(getString(R.string.sort_by), 13f, C.TEXT2).apply { setPadding(0, 0, dp(8), 0) })
+            val opts = listOf(R.string.sort_recent, R.string.sort_name, R.string.sort_size)
+            opts.forEachIndexed { idx, res ->
+                sortRow.addView(chip(getString(res), sortMode == idx) {
+                    sortMode = idx; prefs.gallerySort = idx; buildSort(); buildGrid(lastAll, lastSizes)
+                }, llp(WRAP, WRAP).apply { rightMargin = dp(6) })
+            }
+        }
+        buildSort()
+        root.addView(sortRow, llp(MATCH, WRAP))
 
         val sv = ScrollView(this)
         grid = vbox()
@@ -130,7 +175,7 @@ class MainActivity : BaseActivity() {
             val all = ProjectStore.list(this)
             // v8 step 8 — per-project size for the gallery cards (disk walk, worker thread).
             val sizes = all.associate { it.id to BackupStore.dirSize(it.dir) }
-            runOnUiThread { if (!isFinishing && !isDestroyed) { buildChips(all); grid.post { buildGrid(all, sizes) } } }
+            runOnUiThread { if (!isFinishing && !isDestroyed) { lastAll = all; lastSizes = sizes; buildChips(all); grid.post { buildGrid(all, sizes) } } }
         }
     }
 
@@ -161,12 +206,21 @@ class MainActivity : BaseActivity() {
         if (BackupStore.isLowStorage(this)) {
             grid.addView(label(getString(R.string.storage_low), 12f, 0xFFE53935.toInt()).apply { setPadding(0, 0, 0, dp(10)) }, llp(MATCH, WRAP))
         }
-        val items = when (filter) {
+        var items = when (filter) {
             ALL -> all.filter { !it.trashed }
             TRASH -> all.filter { it.trashed }
             else -> all.filter { !it.trashed && it.folder == filter }
         }
-        if (filter == ALL) items.firstOrNull { !it.damaged }?.let { grid.addView(continueCard(it), llp(MATCH, WRAP).apply { bottomMargin = dp(14) }) }
+        // v8 step 10 — search by name, then the picked sort order.
+        if (query.isNotBlank()) items = items.filter { it.name.contains(query, ignoreCase = true) }
+        items = when (sortMode) {
+            1 -> items.sortedBy { it.name.lowercase() }
+            2 -> items.sortedByDescending { sizes[it.id] ?: 0L }
+            else -> items
+        }
+        // "Continue drawing" only makes sense in the default (recent) order
+        // with no search: it is always the most recently modified project.
+        if (filter == ALL && sortMode == 0 && query.isBlank()) items.firstOrNull { !it.damaged }?.let { grid.addView(continueCard(it), llp(MATCH, WRAP).apply { bottomMargin = dp(14) }) }
         if (filter == TRASH) {
             val row = hbox()
             row.addView(label(getString(R.string.trash_hint), 12f, C.TEXT2), llp(0, WRAP, 1f))
@@ -454,6 +508,38 @@ class MainActivity : BaseActivity() {
         box.addView(sizeRow, llp(MATCH, WRAP))
         box.addView(infoTv)
 
+        // v8 step 10 — templates: ready starting points beyond the size presets.
+        // Picking one sets its canvas size; the content is painted when the
+        // project is created (see Templates.apply).
+        box.addView(sectionTitle(getString(R.string.template_title)))
+        var template = Templates.Kind.BLANK
+        val templateOpts = listOf(
+            Templates.Kind.BLANK to Triple(R.string.template_blank, 0, 0),
+            Templates.Kind.COMIC to Triple(R.string.template_comic, 2048, 3072),
+            Templates.Kind.COLOURING to Triple(R.string.template_colouring, 2480, 3508),
+            Templates.Kind.PORTRAIT to Triple(R.string.template_portrait, 2048, 2560)
+        )
+        val templateBox = vbox()
+        fun buildTemplates() {
+            templateBox.removeAllViews()
+            templateOpts.forEach { (kind, opt) ->
+                val (res, tw, th) = opt
+                val r = hbox()
+                r.setPadding(dp(12), dp(9), dp(12), dp(9))
+                r.background = if (kind == template) rounded(C.ACCENT_DIM, dp(10).toFloat(), C.ACCENT, 1) else rounded(C.SURFACE2, dp(10).toFloat())
+                r.addView(label(getString(res), 14f, C.TEXT, kind == template), llp(0, WRAP, 1f))
+                if (tw > 0) r.addView(label("$tw × $th", 12f, C.TEXT2))
+                r.setOnClickListener {
+                    template = kind
+                    if (tw > 0) { wEt.setText(tw.toString()); hEt.setText(th.toString()); updateInfo() }
+                    buildTemplates()
+                }
+                templateBox.addView(r, llp(MATCH, WRAP).apply { bottomMargin = dp(5) })
+            }
+        }
+        buildTemplates()
+        box.addView(templateBox, llp(MATCH, WRAP))
+
         box.addView(sectionTitle(getString(R.string.paper_texture)))
         val texRow = hbox()
         fun buildTex() {
@@ -502,7 +588,7 @@ class MainActivity : BaseActivity() {
                 if (w !in 64..8192 || h !in 64..8192 || w.toLong() * h > 4096L * 4096L) { toast(getString(R.string.size_invalid)); return@setOnClickListener }
                 val n = nameEt.text.toString().trim().ifEmpty { getString(R.string.untitled) }
                 dlg.dismiss()
-                createCanvas(n, w, h, paperType, paperColor, folderSel, null)
+                createCanvas(n, w, h, paperType, paperColor, folderSel, null, template = template)
             }
         }
         dlg.show()
@@ -516,7 +602,7 @@ class MainActivity : BaseActivity() {
         }
     )
 
-    private fun createCanvas(name: String, w: Int, h: Int, paper: PaperType, paperColor: Int, folder: String, image: Uri?, asColouringPage: Boolean = false) {
+    private fun createCanvas(name: String, w: Int, h: Int, paper: PaperType, paperColor: Int, folder: String, image: Uri?, asColouringPage: Boolean = false, template: Templates.Kind = Templates.Kind.BLANK) {
         val busy = FrameLayout(this).apply { setBackgroundColor(0x33000000); isClickable = true; addView(android.widget.ProgressBar(this@MainActivity), flp(WRAP, WRAP, Gravity.CENTER)) }
         (window.decorView as FrameLayout).addView(busy, FrameLayout.LayoutParams(MATCH, MATCH))
         worker.execute {
@@ -561,6 +647,9 @@ class MainActivity : BaseActivity() {
                     val d = Document(w, h)
                     d.paperType = paper; d.paperColor = paperColor
                     d.layers.add(d.createLayer(getString(R.string.layer) + " 1"))
+                    // v8 step 10 — a picked template paints its starting content
+                    // into the new project (blank templates change nothing).
+                    Templates.apply(d, template, getString(R.string.layer) + " 1", getString(R.string.colour_layer), getString(R.string.line_art))
                     ProjectStore.create(this, name, d, folder)
                 }
             } catch (e: Throwable) { null }

@@ -64,11 +64,46 @@ object Renderer {
             for (l in layers) if (l.reference) drawTiles(c, doc, l, vis, 1f, null, filter, p)
             return
         }
-        var i = 0
-        while (i < layers.size) {
+        drawRangeWithAdjustments(c, doc, 0, layers.size, vis, filter, p)
+    }
+
+    /**
+     * v8 step 10 — adjustment layers: a visible, enabled adjustment layer
+     * with non-identity settings applies its colour matrix to every layer
+     * below it, without touching their pixels. The layers below are drawn
+     * inside a saveLayer whose paint carries the matrix (the layer's opacity
+     * fades the effect toward no change); layers above it draw normally on
+     * top. A layer inside a clipping run is never treated as an adjustment
+     * layer: splitting the run would break the clip, so it simply draws as
+     * an empty layer there.
+     */
+    private fun drawRangeWithAdjustments(c: Canvas, doc: Document, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint) {
+        if (vis.isEmpty) { drawRange(c, doc, from, to, vis, filter, p); return }
+        var adj = -1
+        for (i in to - 1 downTo from) {
+            val l = doc.layers[i]
+            val a = l.adjustment
+            if (a != null && l.visible && a.enabled && !a.isIdentity && doc.shownInGroup(l)
+                && !l.clipping && (i + 1 >= to || !doc.layers[i + 1].clipping)) { adj = i; break }
+        }
+        if (adj < 0) { drawRange(c, doc, from, to, vis, filter, p); return }
+        val layer = doc.layers[adj]
+        val a = layer.adjustment!!
+        val paint = Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(a.matrix(layer.opacity)) }
+        val sc = c.saveLayer(vis, paint)
+        drawRangeWithAdjustments(c, doc, from, adj, vis, filter, p)
+        c.restoreToCount(sc)
+        drawRange(c, doc, adj + 1, to, vis, filter, p)
+    }
+
+    /** Draws layers [from, to) with group opacity/blend (the old drawLayers body). */
+    private fun drawRange(c: Canvas, doc: Document, from: Int, to: Int, vis: RectF, filter: Boolean, p: Paint) {
+        val layers = doc.layers
+        var i = from
+        while (i < to) {
             val g = layers[i].group
             var j = i + 1
-            if (g.isNotEmpty()) while (j < layers.size && layers[j].group == g) j++
+            if (g.isNotEmpty()) while (j < to && layers[j].group == g) j++
             val grp = if (g.isEmpty()) null else doc.groups[g]
             if (grp == null) {
                 drawRun(c, doc, layers, i, j, vis, filter, p)

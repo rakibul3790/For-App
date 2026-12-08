@@ -114,6 +114,18 @@ class Prefs(ctx: Context) {
     var gridHorizon: Float
         get() = fl("grid_horizon", 0.42f, 0f, 1f)
         set(v) { sp.edit().putFloat("grid_horizon", v).apply() }
+    /** v8 step 10 — the third vanishing point (3-point perspective). Its
+     *  height may leave 0..1: above the page is negative, below it is over 1. */
+    var gridVp3x: Float
+        get() = fl("grid_vp3x", 0.5f, 0f, 1f)
+        set(v) { sp.edit().putFloat("grid_vp3x", v).apply() }
+    var gridVp3y: Float
+        get() = fl("grid_vp3y", -0.6f, -2f, 2f)
+        set(v) { sp.edit().putFloat("grid_vp3y", v).apply() }
+    /** v8 step 10 — gallery sort: 0 = recently modified, 1 = name, 2 = size. */
+    var gallerySort: Int
+        get() = ii("gallery_sort", 0, 0, 2)
+        set(v) { sp.edit().putInt("gallery_sort", v).apply() }
     var gridCustom: String
         get() = str("grid_custom", "[]")
         set(v) = put("grid_custom", v)

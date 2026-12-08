@@ -33,12 +33,14 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         content.addView(list, llp(MATCH, WRAP))
         content.addView(props, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
         val add = IconButton(a, Icon.PLUS).onClick { addLayer() }
+        val adj = IconButton(a, Icon.ADJUST).onClick { addAdjustmentLayer() }
+        adj.tooltipText = a.getString(R.string.add_adjustment_layer)
         val img = IconButton(a, Icon.IMAGE).onClick { a.requestLayerImage() }
         val dup = IconButton(a, Icon.DUPLICATE).onClick { duplicate() }
         val del = IconButton(a, Icon.TRASH).onClick { deleteLayer() }
         val grp = IconButton(a, Icon.FOLDER).onClick { newGroup() }
         grp.tooltipText = a.getString(R.string.new_group)
-        view = a.panelCard(a.getString(R.string.layers), a.panelMaxHeight(), listOf(add, grp, img, dup, del), { a.closePanel() }, content)
+        view = a.panelCard(a.getString(R.string.layers), a.panelMaxHeight(), listOf(add, adj, grp, img, dup, del), { a.closePanel() }, content)
         refresh()
     }
 
@@ -112,6 +114,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             val texts = a.vbox()
             texts.addView(a.label(l.name, 14f, if (active) C.ACCENT else C.TEXT, active).apply { maxLines = 1 })
             val sub = StringBuilder("${l.blend.label} (${(l.opacity * 100).roundToInt()}%)")
+            // v8 step 10 — adjustment layers are marked, so they stand out from raster layers.
+            if (l.isAdjustment) sub.append(" · ").append(a.getString(R.string.adj_layer_short))
             // v8 step 4 — text layers are marked, so they stand out from raster layers.
             if (l.text != null) sub.append(" · ").append(a.getString(R.string.text_layer))
             if (doc.isLineArt(l)) sub.append(" · ").append(a.getString(R.string.line_art))
@@ -271,58 +275,74 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
             onStop = { opacityStart?.let { doc.undo.push(PropsEdit(l, it)) }; opacityStart = null; changed() }) {
             l.opacity = it / 100f; a.redraw()
         })
-        props.addView(a.label(a.getString(R.string.blend_mode), 13f).apply { setPadding(0, a.dp(8), 0, a.dp(4)) })
-        val chips = a.hbox()
-        for (b in LayerBlend.values()) {
-            chips.addView(a.chip(b.label, l.blend == b) {
-                val e = PropsEdit(l, l.props()); l.blend = b; doc.undo.push(e); changed()
-            }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
-        }
-        val hs = HorizontalScrollView(a)
-        hs.isHorizontalScrollBarEnabled = false
-        hs.addView(chips)
-        props.addView(hs, llp(MATCH, WRAP))
-        hs.post {
-            val idx = LayerBlend.values().indexOf(l.blend)
-            if (idx > 2 && idx < chips.childCount) hs.scrollTo(chips.getChildAt(idx).left - a.dp(40), 0)
-        }
-        props.addView(a.switchRow(a.getString(R.string.alpha_lock), l.alphaLock) {
-            val e = PropsEdit(l, l.props()); l.alphaLock = it; doc.undo.push(e); changed(false)
-        })
-        props.addView(a.switchRow(a.getString(R.string.clipping_mask), l.clipping) {
-            val e = PropsEdit(l, l.props()); l.clipping = it; doc.undo.push(e); changed()
-        })
-        props.addView(a.switchRow(a.getString(R.string.reference_layer), l.reference) {
-            val e = PropsEdit(l, l.props()); l.reference = it; doc.undo.push(e); changed(false)
-        })
-        // v8 step 5 — layer mask (mockup D8): add one, then paint on it with
-        // the brush (black hides, white shows), hide/show it, apply it into
-        // the layer's alpha, or delete it.
-        props.addView(a.sectionTitle(a.getString(R.string.mask)))
-        if (!l.hasMask) {
-            props.addView(a.actionButton(a.getString(R.string.mask_add)) { addMask(l) }, llp(MATCH, WRAP).apply { topMargin = a.dp(4) })
+        // v8 step 10 — an adjustment layer has no pixels of its own: no blend
+        // mode, alpha lock, clipping, reference or mask — only its settings,
+        // edited in the Adjustments panel. Its opacity fades the effect.
+        if (l.isAdjustment) {
+            props.addView(a.sectionTitle(a.getString(R.string.adjustment_layer)))
+            val ad = l.adjustment ?: AdjData().also { l.adjustment = it }
+            props.addView(a.switchRow(a.getString(R.string.adj_enabled), ad.enabled) {
+                val e = AdjEdit(l, ad.copy()); ad.enabled = it; doc.undo.push(e); changed()
+            })
+            props.addView(a.actionButton(a.getString(R.string.adjustments), primary = true) { a.showPanel("adjust") }, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+            props.addView(a.label(a.getString(R.string.adj_layer_hint, l.name), 11f, C.TEXT2).apply { setPadding(0, a.dp(6), 0, 0) })
         } else {
-            props.addView(a.switchRow(a.getString(R.string.mask_paint), l.maskActive) {
-                l.maskActive = it
-                if (it) a.flash(a.getString(R.string.mask_paint_hint))
-                changed()
+            props.addView(a.label(a.getString(R.string.blend_mode), 13f).apply { setPadding(0, a.dp(8), 0, a.dp(4)) })
+            val chips = a.hbox()
+            for (b in LayerBlend.values()) {
+                chips.addView(a.chip(b.label, l.blend == b) {
+                    val e = PropsEdit(l, l.props()); l.blend = b; doc.undo.push(e); changed()
+                }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+            }
+            val hs = HorizontalScrollView(a)
+            hs.isHorizontalScrollBarEnabled = false
+            hs.addView(chips)
+            props.addView(hs, llp(MATCH, WRAP))
+            hs.post {
+                val idx = LayerBlend.values().indexOf(l.blend)
+                if (idx > 2 && idx < chips.childCount) hs.scrollTo(chips.getChildAt(idx).left - a.dp(40), 0)
+            }
+            props.addView(a.switchRow(a.getString(R.string.alpha_lock), l.alphaLock) {
+                val e = PropsEdit(l, l.props()); l.alphaLock = it; doc.undo.push(e); changed(false)
             })
-            props.addView(a.switchRow(a.getString(R.string.mask_visible), l.maskVisible) {
-                val e = PropsEdit(l, l.props()); l.maskVisible = it; doc.undo.push(e); changed()
+            props.addView(a.switchRow(a.getString(R.string.clipping_mask), l.clipping) {
+                val e = PropsEdit(l, l.props()); l.clipping = it; doc.undo.push(e); changed()
             })
-            val bw = a.hbox()
-            bw.addView(a.chip(a.getString(R.string.mask_black), !l.maskPaintWhite) { l.maskPaintWhite = false; changed() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
-            bw.addView(a.chip(a.getString(R.string.mask_white), l.maskPaintWhite) { l.maskPaintWhite = true; changed() }, llp(WRAP, WRAP))
-            props.addView(bw, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
-            val mbtns = listOf(
-                a.actionButton(a.getString(R.string.apply_mask)) { applyMask(l) },
-                a.actionButton(a.getString(R.string.delete_mask)) { deleteMask(l) }
-            )
-            props.addView(a.buttonGrid(2, mbtns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+            props.addView(a.switchRow(a.getString(R.string.reference_layer), l.reference) {
+                val e = PropsEdit(l, l.props()); l.reference = it; doc.undo.push(e); changed(false)
+            })
+        }
+        if (!l.isAdjustment) {
+            // v8 step 5 — layer mask (mockup D8): add one, then paint on it with
+            // the brush (black hides, white shows), hide/show it, apply it into
+            // the layer's alpha, or delete it.
+            props.addView(a.sectionTitle(a.getString(R.string.mask)))
+            if (!l.hasMask) {
+                props.addView(a.actionButton(a.getString(R.string.mask_add)) { addMask(l) }, llp(MATCH, WRAP).apply { topMargin = a.dp(4) })
+            } else {
+                props.addView(a.switchRow(a.getString(R.string.mask_paint), l.maskActive) {
+                    l.maskActive = it
+                    if (it) a.flash(a.getString(R.string.mask_paint_hint))
+                    changed()
+                })
+                props.addView(a.switchRow(a.getString(R.string.mask_visible), l.maskVisible) {
+                    val e = PropsEdit(l, l.props()); l.maskVisible = it; doc.undo.push(e); changed()
+                })
+                val bw = a.hbox()
+                bw.addView(a.chip(a.getString(R.string.mask_black), !l.maskPaintWhite) { l.maskPaintWhite = false; changed() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) })
+                bw.addView(a.chip(a.getString(R.string.mask_white), l.maskPaintWhite) { l.maskPaintWhite = true; changed() }, llp(WRAP, WRAP))
+                props.addView(bw, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+                val mbtns = listOf(
+                    a.actionButton(a.getString(R.string.apply_mask)) { applyMask(l) },
+                    a.actionButton(a.getString(R.string.delete_mask)) { deleteMask(l) }
+                )
+                props.addView(a.buttonGrid(2, mbtns), llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
+            }
         }
         // v8 step 3 — pick a different layer as the Line Art. The line art itself
         // shows a hint instead: it is locked and always on top while the mode is on.
-        if (doc.colouringMode && !doc.isLineArt(l)) {
+        // v8 step 10 — an adjustment layer can never be the line art (no pixels).
+        if (doc.colouringMode && !doc.isLineArt(l) && !l.isAdjustment) {
             props.addView(a.actionButton(a.getString(R.string.set_as_line_art)) { setAsLineArt(l) }, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
         } else if (doc.colouringMode && doc.isLineArt(l)) {
             props.addView(a.label(a.getString(R.string.line_art_locked_hint), 11f, C.TEXT2).apply { setPadding(0, a.dp(8), 0, 0) })
@@ -376,6 +396,21 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         changed()
     }
 
+    /** v8 step 10 — an adjustment layer above the active layer: no pixels, its
+     *  settings apply to everything below it. Opens the editor straight away. */
+    private fun addAdjustmentLayer() {
+        if (doc.layers.size >= doc.maxLayers()) { a.toast(a.getString(R.string.layer_limit, doc.maxLayers())); return }
+        val e = LayerStack(ArrayList(doc.layers), doc.activeIndex)
+        val l = doc.createLayer(doc.nextLayerName(a.getString(R.string.adjustment_layer)))
+        l.adjustment = AdjData()
+        doc.layers.add(doc.activeIndex + 1, l)
+        doc.activeIndex += 1
+        doc.adoptGroup(doc.activeIndex)
+        doc.undo.push(e)
+        changed()
+        a.showPanel("adjust")
+    }
+
     private fun duplicate() {
         if (doc.layers.size >= doc.maxLayers()) { a.toast(a.getString(R.string.layer_limit, doc.maxLayers())); return }
         val src = doc.active
@@ -404,6 +439,16 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         val l = doc.active
         // v8 step 3 — the Line Art layer cannot be cleared while Colouring Mode is on.
         if (doc.colouringMode && doc.isLineArt(l)) { a.flash(a.getString(R.string.line_art_locked_hint)); return }
+        // v8 step 10 — clearing an adjustment layer resets its settings to
+        // defaults (undoable), it has no pixels to erase.
+        if (l.isAdjustment) {
+            val old = l.adjustment?.copy() ?: return
+            l.adjustment = AdjData()
+            l.thumbDirty = true
+            doc.undo.push(AdjEdit(l, old))
+            changed()
+            return
+        }
         // v8 step 4 — clearing a text layer removes its text (undoable), not its pixels.
         if (l.text != null) {
             val old = l.text?.copy() ?: return
@@ -435,6 +480,44 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         // merge is skipped for invisible layers but the layer was removed regardless.
         if (!top.visible) { a.toast(a.getString(R.string.merge_hidden)); return }
         val base = doc.layers[i - 1]
+        // v8 step 10 — merging onto an adjustment layer would bake pixels into
+        // a layer that holds none: refuse instead of silently losing the merge.
+        if (base.isAdjustment) { a.toast(a.getString(R.string.merge_onto_adjustment)); return }
+        // v8 step 10 — merging an adjustment layer down bakes its effect into
+        // the layer below (its matrix, faded by its opacity), then removes it.
+        if (top.isAdjustment) {
+            val adj = top.adjustment
+            if (adj != null && adj.enabled && !adj.isIdentity) {
+                val filter = android.graphics.ColorMatrixColorFilter(adj.matrix(top.opacity))
+                val edit = TileEdit(base)
+                val p = Paint(Paint.FILTER_BITMAP_FLAG)
+                p.colorFilter = filter
+                p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+                for (k in base.tiles.indices) {
+                    val t = base.tiles[k] ?: continue
+                    edit.record(k)
+                    val src = t.bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                    t.canvas.drawBitmap(src, 0f, 0f, p)
+                    src.recycle()
+                    t.bitmap.prepareToDraw()
+                    base.dirty.add(k)
+                }
+                base.thumbDirty = true
+                val stack = LayerStack(ArrayList(doc.layers), i)
+                doc.layers.removeAt(i)
+                doc.activeIndex = i - 1
+                doc.undo.push(GroupEdit(listOf(edit, stack)))
+                changed()
+                return
+            }
+            // An identity / disabled adjustment merges away with nothing to bake.
+            val stack = LayerStack(ArrayList(doc.layers), i)
+            doc.layers.removeAt(i)
+            doc.activeIndex = i - 1
+            doc.undo.push(stack)
+            changed()
+            return
+        }
         val edit = TileEdit(base)
         val p = Paint(Paint.FILTER_BITMAP_FLAG)
         p.alpha = (top.opacity * 255).roundToInt().coerceIn(0, 255)
@@ -466,6 +549,8 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
     // ------------------------------------------------------------ v8 step 5: masks
 
     private fun addMask(l: Layer) {
+        // v8 step 10 — an adjustment layer has no pixels for a mask to hide.
+        if (l.isAdjustment) { a.flash(a.getString(R.string.layer_blocked)); return }
         if (l.hasMask) return
         val e = MaskTileEdit(l)
         l.hasMask = true

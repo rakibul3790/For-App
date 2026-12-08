@@ -3,7 +3,13 @@ package com.rakib.inknest
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +24,7 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Switch
@@ -1458,6 +1465,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             "timeline" -> TimelinePanel(this).also { timelinePanel = it }.view
             "more" -> morePanel(d)
             "adjust" -> adjustPanel(d)
+            "filter" -> filterPanel(d)
             else -> return
         }
         panelHost.addView(v, FrameLayout.LayoutParams(MATCH, WRAP))
@@ -1701,7 +1709,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private fun gridName(t: GridType): String = getString(when (t) {
         GridType.NONE -> R.string.grid_none; GridType.SQUARE -> R.string.grid_square; GridType.THIRDS -> R.string.grid_thirds
         GridType.GOLDEN -> R.string.grid_golden; GridType.DIAGONAL -> R.string.grid_diagonal; GridType.ISOMETRIC -> R.string.grid_isometric
-        GridType.PERSPECTIVE_1 -> R.string.grid_persp1; GridType.PERSPECTIVE_2 -> R.string.grid_persp2; GridType.RADIAL -> R.string.grid_radial
+        GridType.PERSPECTIVE_1 -> R.string.grid_persp1; GridType.PERSPECTIVE_2 -> R.string.grid_persp2; GridType.PERSPECTIVE_3 -> R.string.grid_persp3
+        GridType.RADIAL -> R.string.grid_radial
         GridType.FACE -> R.string.grid_face; GridType.DIVISIONS -> R.string.grid_divisions; GridType.CUSTOM -> R.string.grid_custom
     })
 
@@ -1743,17 +1752,22 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             }
             c.addView(crow, llp(MATCH, WRAP))
             when (g.type) {
-                GridType.SQUARE, GridType.ISOMETRIC, GridType.RADIAL, GridType.PERSPECTIVE_1, GridType.PERSPECTIVE_2 ->
+                GridType.SQUARE, GridType.ISOMETRIC, GridType.RADIAL, GridType.PERSPECTIVE_1, GridType.PERSPECTIVE_2, GridType.PERSPECTIVE_3 ->
                     c.addView(sliderRow(getString(R.string.grid_size), 480, g.size - 20, { "${it + 20}px" }) { g.size = it + 20; changed() })
                 GridType.DIVISIONS ->
                     c.addView(sliderRow(getString(R.string.divisions), 10, g.divisions - 2, { "${it + 2}" }) { g.divisions = it + 2; changed() })
                 else -> {}
             }
-            if (g.type == GridType.PERSPECTIVE_1 || g.type == GridType.PERSPECTIVE_2) {
+            if (g.type == GridType.PERSPECTIVE_1 || g.type == GridType.PERSPECTIVE_2 || g.type == GridType.PERSPECTIVE_3) {
                 c.addView(sliderRow(getString(R.string.horizon), 100, (g.horizon * 100).roundToInt(), { "$it%" }) { g.horizon = it / 100f; changed() })
                 c.addView(sliderRow(getString(R.string.vanishing_1), 140, ((g.vp1x + 0.2f) * 100).roundToInt(), { "${it - 20}%" }) { g.vp1x = it / 100f - 0.2f; changed() })
-                if (g.type == GridType.PERSPECTIVE_2)
+                if (g.type == GridType.PERSPECTIVE_2 || g.type == GridType.PERSPECTIVE_3)
                     c.addView(sliderRow(getString(R.string.vanishing_2), 140, ((g.vp2x + 0.2f) * 100).roundToInt(), { "${it - 20}%" }) { g.vp2x = it / 100f - 0.2f; changed() })
+                if (g.type == GridType.PERSPECTIVE_3) {
+                    c.addView(sliderRow(getString(R.string.vanishing_3), 100, (g.vp3x * 100).roundToInt(), { "$it%" }) { g.vp3x = it / 100f; changed() })
+                    c.addView(sliderRow(getString(R.string.vanishing_3_height), 400, ((g.vp3y + 2f) * 100).roundToInt(), { "${it - 200}%" }) { g.vp3y = it / 100f - 2f; changed() })
+                }
+                c.addView(label(getString(R.string.vp_drag_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
             }
             if (g.type == GridType.CUSTOM) {
                 c.addView(label(getString(R.string.custom_grid_info, g.custom.size), 12f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
@@ -1955,6 +1969,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             actionButton(getString(R.string.view)) { showPanel("view") },
             actionButton(getString(R.string.export)) { showPanel("export") },
             actionButton(getString(R.string.adjustments)) { showPanel("adjust") },
+            actionButton(getString(R.string.filters)) { showPanel("filter") },
             actionButton(getString(R.string.import_image_layer)) { requestLayerImage() },
             actionButton(getString(R.string.settings)) { openSettings() }
         )))
@@ -2351,7 +2366,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             }
         }
         val layer = d.active
-        if (layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
+        // v8 step 10 — an adjustment layer holds no pixels to fill.
+        if (layer.isAdjustment || layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
         if (x !in 0 until d.width || y !in 0 until d.height) return
         canvas.inputEnabled = false
         showBusy(true, getString(R.string.filling))
@@ -2386,6 +2402,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             layersPanel?.refresh()
             showTextDialog(hit, existing.copy())
         } else {
+            // v8 step 10 — new text cannot live on an adjustment layer (it holds no pixels).
+            if (d.active.isAdjustment) { onLayerBlocked(); return }
             showTextDialog(null, TextData("", prefs.textFont, prefs.textSize, color, prefs.textBold, prefs.textItalic, x, y))
         }
     }
@@ -2659,6 +2677,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         flash(getString(R.string.custom_grid_info, canvas.guides.custom.size))
     }
 
+    /** v8 step 10 — a vanishing-point drag finished: save the new points
+     *  (no toast: the drag itself is the feedback). */
+    override fun onVpChanged() {
+        canvas.guides.save(prefs)
+        canvas.invalidate()
+    }
+
     /** Guards against a rare framework crash while hover events reach views that are being rebuilt. */
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
         try { super.dispatchGenericMotionEvent(ev) } catch (e: NullPointerException) { Log.w("InkNest", "hover", e); false }
@@ -2689,46 +2714,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private var adjGray = false
     private var adjLayer: Layer? = null
 
-    private fun adjustMatrix(): android.graphics.ColorMatrix {
-        val m = android.graphics.ColorMatrix()
-        if (adjGray) m.setSaturation(0f) else m.setSaturation(1f + adj[1])
-        if (adj[0] != 0f) {
-            val h = android.graphics.ColorMatrix()
-            val deg = adj[0] * 180f
-            h.setRotate(0, deg); h.postConcat(android.graphics.ColorMatrix().apply { setRotate(1, deg) }); h.postConcat(android.graphics.ColorMatrix().apply { setRotate(2, deg) })
-            // rotate about the grey axis (approximation via YIQ-like rotation)
-            val c = kotlin.math.cos(Math.toRadians(deg.toDouble())).toFloat(); val s = kotlin.math.sin(Math.toRadians(deg.toDouble())).toFloat()
-            val lr = 0.213f; val lg = 0.715f; val lb = 0.072f
-            h.set(floatArrayOf(
-                lr + c * (1 - lr) + s * -lr, lg + c * -lg + s * -lg, lb + c * -lb + s * (1 - lb), 0f, 0f,
-                lr + c * -lr + s * 0.143f, lg + c * (1 - lg) + s * 0.14f, lb + c * -lb + s * -0.283f, 0f, 0f,
-                lr + c * -lr + s * -(1 - lr), lg + c * -lg + s * lg, lb + c * (1 - lb) + s * lb, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f))
-            m.postConcat(h)
-        }
-        val ct = 1f + adj[3]
-        val br = adj[2] * 100f
-        val off = 128f * (1 - ct) + br
-        m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
-            ct, 0f, 0f, 0f, off,
-            0f, ct, 0f, 0f, off,
-            0f, 0f, ct, 0f, off,
-            0f, 0f, 0f, 1f, 0f)))
-        if (adj[4] != 0f) {
-            val w = adj[4] * 30f
-            m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
-                1f, 0f, 0f, 0f, w,
-                0f, 1f, 0f, 0f, w * 0.3f,
-                0f, 0f, 1f, 0f, -w,
-                0f, 0f, 0f, 1f, 0f)))
-        }
-        if (adjInvert) m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
-            -1f, 0f, 0f, 0f, 255f,
-            0f, -1f, 0f, 0f, 255f,
-            0f, 0f, -1f, 0f, 255f,
-            0f, 0f, 0f, 1f, 0f)))
-        return m
-    }
+    // v8 step 10 — Filters panel state (session-only): the picked filter and
+    // its amount. Blur is a radius in px (0..16); sharpen / noise are 0..100%.
+    private var filterKind = Filters.Kind.BLUR
+    private var filterBlur = 4
+    private var filterSharp = 50
+    private var filterNoise = 30
+
+    // v8 step 10 — the matrix is built by AdjData so the destructive Adjust
+    // panel and the non-destructive adjustment layers can never drift apart.
+    private fun adjustMatrix(): android.graphics.ColorMatrix =
+        AdjData.build(adj[0], adj[1], adj[2], adj[3], adj[4], adjInvert, adjGray)
 
     private fun adjustIsIdentity() = adj.all { it == 0f } && !adjInvert && !adjGray
 
@@ -2750,6 +2746,44 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val layer = d.layers.getOrNull(d.activeIndex)
         val c = vbox()
         if (layer == null) return card(R.string.adjustments, c)
+        // v8 step 10 — an adjustment layer is edited, not painted on: the same
+        // five sliders write straight into its stored settings, live, and the
+        // canvas shows the effect on the layers below at once. The first change
+        // pushes one undo step holding the pre-edit settings; closing the panel
+        // keeps the values (there is nothing to "apply" — they are the layer).
+        if (layer.isAdjustment) {
+            fun cur(): AdjData = layer.adjustment ?: AdjData().also { layer.adjustment = it }
+            val start = cur().copy()
+            var pushed = false
+            fun touch() {
+                if (!pushed) { d.undo.push(AdjEdit(layer, start)); pushed = true }
+                afterDocChange(); redraw()
+            }
+            c.addView(label(getString(R.string.adj_layer_hint, layer.name), 12f, C.TEXT2))
+            val names = intArrayOf(R.string.adj_hue, R.string.adj_saturation, R.string.adj_brightness, R.string.adj_contrast, R.string.adj_warmth)
+            for (i in 0 until 5) {
+                val a = cur()
+                val startVal = when (i) { 0 -> a.hue; 1 -> a.saturation; 2 -> a.brightness; 3 -> a.contrast; else -> a.warmth }
+                c.addView(sliderRow(getString(names[i]), 200, ((startVal + 1f) * 100f).roundToInt(), { v -> String.format(Locale.US, "%+d", v - 100) }) { v ->
+                    val nv = (v - 100) / 100f
+                    val ad = cur()
+                    when (i) { 0 -> ad.hue = nv; 1 -> ad.saturation = nv; 2 -> ad.brightness = nv; 3 -> ad.contrast = nv; else -> ad.warmth = nv }
+                    touch()
+                })
+            }
+            c.addView(switchRow(getString(R.string.adj_invert), cur().invert) { cur().invert = it; touch() })
+            c.addView(switchRow(getString(R.string.adj_gray), cur().gray) { cur().gray = it; touch() })
+            c.addView(switchRow(getString(R.string.adj_enabled), cur().enabled) { cur().enabled = it; touch() })
+            c.addView(buttonGrid(2, listOf(
+                actionButton(getString(R.string.reset)) {
+                    if (!pushed) { d.undo.push(AdjEdit(layer, start)); pushed = true }
+                    layer.adjustment = AdjData()
+                    afterDocChange(); redraw(); showPanel("adjust")
+                },
+                actionButton(getString(R.string.done), primary = true) { closePanel() }
+            )), llp(MATCH, WRAP).apply { topMargin = dp(8) })
+            return card(R.string.adjustments, c)
+        }
         if (adjLayer !== layer) { clearAdjustPreview(); adjLayer = layer }
         c.addView(label(getString(R.string.adjust_hint, layer.name), 12f, C.TEXT2))
         val names = intArrayOf(R.string.adj_hue, R.string.adj_saturation, R.string.adj_brightness, R.string.adj_contrast, R.string.adj_warmth)
@@ -2809,6 +2843,152 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 closePanel()
                 afterDocChange(); redraw()
                 flash(getString(R.string.adjust_applied))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ filters (v8 step 10)
+
+    private fun filterAmount(): Float = when (filterKind) {
+        Filters.Kind.BLUR -> filterBlur.toFloat()
+        Filters.Kind.SHARPEN -> filterSharp / 100f
+        Filters.Kind.NOISE -> filterNoise / 100f
+    }
+
+    /** Renders only [layer]'s tiles covering the rect (x0, y0, w, h) into a
+     *  new bitmap at [scale]. The layer's live text is deliberately left out:
+     *  filters apply to pixels, and text stays crisp and editable. */
+    private fun renderLayerRegion(d: Document, layer: Layer, x0: Int, y0: Int, w: Int, h: Int, scale: Float): Bitmap {
+        val bw = max(1, (w * scale).roundToInt())
+        val bh = max(1, (h * scale).roundToInt())
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        cv.scale(scale, scale)
+        cv.translate(-x0.toFloat(), -y0.toFloat())
+        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        val tx0 = (x0 / TILE).coerceAtLeast(0)
+        val tx1 = ((x0 + w - 1) / TILE).coerceAtMost(d.cols - 1)
+        val ty0 = (y0 / TILE).coerceAtLeast(0)
+        val ty1 = ((y0 + h - 1) / TILE).coerceAtMost(d.rows - 1)
+        for (ty in ty0..ty1) for (tx in tx0..tx1) {
+            val t = layer.tiles[ty * d.cols + tx] ?: continue
+            cv.drawBitmap(t.bitmap, tx * TILE.toFloat(), ty * TILE.toFloat(), p)
+        }
+        return bmp
+    }
+
+    private fun filterPanel(d: Document): View {
+        val layer = d.layers.getOrNull(d.activeIndex)
+        val c = vbox()
+        if (layer == null) return card(R.string.filters, c)
+        c.addView(label(getString(R.string.filter_hint, layer.name), 12f, C.TEXT2))
+        val blocked = layer.isAdjustment || layer.locked || !layer.visible || !d.shownInGroup(layer)
+        if (blocked) {
+            c.addView(label(getString(R.string.layer_blocked), 12f, C.TEXT2).apply { setPadding(0, dp(8), 0, 0) })
+            return card(R.string.filters, c)
+        }
+        val preview = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rounded(C.SURFACE2, dp(10).toFloat(), C.STROKE, 1)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        c.addView(preview, llp(MATCH, dp(180)).apply { topMargin = dp(8) })
+        var previewBmp: Bitmap? = null
+        fun refreshPreview() {
+            previewBmp?.recycle(); previewBmp = null
+            if (layer.tiles.all { it == null }) { preview.setImageBitmap(null); return }
+            val s = min(1f, 320f / max(d.width, d.height))
+            val small = renderLayerRegion(d, layer, 0, 0, d.width, d.height, s)
+            previewBmp = try { Filters.apply(small, filterKind, filterAmount()) } catch (e: Throwable) { small }
+            if (previewBmp !== small) small.recycle()
+            preview.setImageBitmap(previewBmp)
+        }
+        val kindNames = listOf(
+            Filters.Kind.BLUR to R.string.filter_blur,
+            Filters.Kind.SHARPEN to R.string.filter_sharpen,
+            Filters.Kind.NOISE to R.string.filter_noise
+        )
+        c.addView(buttonGrid(3, kindNames.map { (k, res) ->
+            chip(getString(res), filterKind == k) { filterKind = k; showPanel("filter") }
+        }), llp(MATCH, WRAP).apply { topMargin = dp(8) })
+        when (filterKind) {
+            Filters.Kind.BLUR -> c.addView(sliderRow(getString(R.string.filter_blur), 16, filterBlur, { "${it}px" }) {
+                filterBlur = it; refreshPreview()
+            })
+            Filters.Kind.SHARPEN -> c.addView(sliderRow(getString(R.string.filter_sharpen), 100, filterSharp, { "$it%" }) {
+                filterSharp = it; refreshPreview()
+            })
+            Filters.Kind.NOISE -> c.addView(sliderRow(getString(R.string.filter_noise), 100, filterNoise, { "$it%" }) {
+                filterNoise = it; refreshPreview()
+            })
+        }
+        c.addView(buttonGrid(2, listOf(
+            actionButton(getString(R.string.reset)) { filterBlur = 4; filterSharp = 50; filterNoise = 30; showPanel("filter") },
+            actionButton(getString(R.string.apply), primary = true) { applyFilter(d, layer) }
+        )), llp(MATCH, WRAP).apply { topMargin = dp(8) })
+        refreshPreview()
+        return card(R.string.filters, c)
+    }
+
+    /** Applies the picked filter to the active layer's pixels (worker thread,
+     *  one undo step). The layer is rendered tile-by-tile into one bitmap —
+     *  so a blur never shows seams at tile borders — filtered, then written
+     *  back. Layers over ~16 MP are refused instead of risking an OOM. */
+    private fun applyFilter(d: Document, layer: Layer) {
+        if (layer.isAdjustment || layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
+        val amount = filterAmount()
+        if ((filterKind == Filters.Kind.BLUR && filterBlur == 0) || (filterKind != Filters.Kind.BLUR && amount <= 0f)) { closePanel(); return }
+        var tx0 = d.cols; var tx1 = -1; var ty0 = d.rows; var ty1 = -1
+        for (i in layer.tiles.indices) {
+            if (layer.tiles[i] == null) continue
+            val tx = i % d.cols; val ty = i / d.cols
+            if (tx < tx0) tx0 = tx
+            if (tx > tx1) tx1 = tx
+            if (ty < ty0) ty0 = ty
+            if (ty > ty1) ty1 = ty
+        }
+        if (tx1 < 0) { toast(getString(R.string.filter_empty)); return }
+        val bx = tx0 * TILE; val by = ty0 * TILE
+        val bw = min(d.width - bx, (tx1 - tx0 + 1) * TILE)
+        val bh = min(d.height - by, (ty1 - ty0 + 1) * TILE)
+        if (bw.toLong() * bh > 16_000_000L) { toast(getString(R.string.filter_too_large)); return }
+        val kind = filterKind
+        showBusy(true)
+        // The worker rewrites tile bitmaps while the UI thread draws them — suspend canvas
+        // drawing until it finishes, or the two threads race on the same Bitmaps.
+        canvas.drawSuspended = true
+        worker.execute {
+            val edit = TileEdit(layer)
+            var failed = false
+            try {
+                val src = renderLayerRegion(d, layer, bx, by, bw, bh, 1f)
+                val out = Filters.apply(src, kind, amount)
+                src.recycle()
+                val p = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+                for (ty in ty0..ty1) for (tx in tx0..tx1) {
+                    val idx = ty * d.cols + tx
+                    edit.record(idx)
+                    val t = layer.tiles[idx] ?: Tile.blank().also { layer.tiles[idx] = it }
+                    t.canvas.drawBitmap(out, (bx - tx * TILE).toFloat(), (by - ty * TILE).toFloat(), p)
+                    layer.dirty.add(idx)
+                }
+                out.recycle()
+                layer.thumbDirty = true
+            } catch (e: Throwable) { failed = true; runOnUiThread { reportError("Applying the filter", e) } }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                canvas.drawSuspended = false
+                showBusy(false)
+                if (failed) {
+                    if (!edit.isEmpty) edit.swap(d)
+                    canvas.invalidate()
+                    toast(getString(R.string.filter_failed))
+                    return@runOnUiThread
+                }
+                if (!edit.isEmpty) d.undo.push(edit)
+                closePanel()
+                afterDocChange(); redraw()
+                flash(getString(R.string.filter_applied))
             }
         }
     }
