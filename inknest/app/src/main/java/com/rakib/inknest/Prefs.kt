@@ -130,6 +130,11 @@ class Prefs(ctx: Context) {
     var timelapseEnabled: Boolean
         get() = sp.getBoolean("timelapse_enabled", true)
         set(v) = putB("timelapse_enabled", v)
+    /** v8 step 8 — include the recorded timelapse frames in .inknest exports
+     *  (off by default: they make the file much bigger). */
+    var includeTimelapseInExport: Boolean
+        get() = sp.getBoolean("tl_include_export", false)
+        set(v) = putB("tl_include_export", v)
     var topBarHidden: Boolean
         get() = sp.getBoolean("top_bar_hidden", false)
         set(v) = putB("top_bar_hidden", v)

@@ -24,6 +24,8 @@ class SettingsActivity : BaseActivity() {
     companion object { const val REQ_TREE = 21; const val REQ_SOUND = 22 }
 
     private lateinit var body: LinearLayout
+    /** v8 step 8 — storage numbers, measured once on a worker thread (a disk walk). */
+    private var storageInfo: BackupStore.StorageInfo? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +52,12 @@ class SettingsActivity : BaseActivity() {
         sv.addView(body, FrameLayout.LayoutParams(MATCH, WRAP))
         root.addView(sv, llp(MATCH, 0, 1f))
         build()
+        // v8 step 8 — measure storage in the background: walking every project
+        // folder on the main thread would stall the settings screen.
+        ProjectStore.io.execute {
+            val info = try { BackupStore.storageInfo(this) } catch (_: Throwable) { null }
+            runOnUiThread { if (!isFinishing && !isDestroyed && info != null) { storageInfo = info; build() } }
+        }
     }
 
     // ------------------------------------------------------------ building blocks
@@ -214,6 +222,8 @@ class SettingsActivity : BaseActivity() {
         // Timelapse
         val tl = group(getString(R.string.timelapse))
         switchRow(tl, Icon.FILE, getString(R.string.record_timelapse), getString(R.string.record_timelapse_hint), prefs.timelapseEnabled) { prefs.timelapseEnabled = it }
+        // v8 step 8 — timelapse frames travel inside .inknest exports when this is on.
+        switchRow(tl, Icon.FILE, getString(R.string.tl_include_frames), getString(R.string.tl_include_frames_hint), prefs.includeTimelapseInExport) { prefs.includeTimelapseInExport = it }
 
         // Gestures — v8 step 7: each finger shortcut picks one action (nothing,
         // the Quick menu, or a single action) instead of a fixed on/off.
@@ -257,6 +267,48 @@ class SettingsActivity : BaseActivity() {
         if (tree != null) row(files, Icon.CLOSE, getString(R.string.clear_export_folder), null, null) { prefs.exportTree = null; build() }
         row(files, Icon.INFO, getString(R.string.files), getString(R.string.export_folder_hint), null)
 
+        // v8 step 8 — Backup & storage. Backups are local, not Google Drive:
+        // this app has no Drive SDK, sign-in or OAuth client, so versioned
+        // .inknest copies live in a backups folder on the phone (newest 5 kept).
+        val bk = group(getString(R.string.backup_section))
+        val si = storageInfo
+        val last = si?.lastBackup ?: 0L
+        val lastText = if (last == 0L) getString(R.string.backup_never) else BackupStore.formatDateTime(last)
+        row(bk, Icon.EXPORT, getString(R.string.backup_all_now), getString(R.string.backup_last, lastText), null) {
+            ProjectStore.io.execute {
+                val n = try { BackupStore.backupAllNow(this) } catch (_: Throwable) { -1 }
+                val info = try { BackupStore.storageInfo(this) } catch (_: Throwable) { null }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (info != null) storageInfo = info
+                    if (n < 0) toast(getString(R.string.backup_failed))
+                    else toast(getString(R.string.backup_all_done, n))
+                    build()
+                }
+            }
+        }
+        row(bk, Icon.RESTORE, getString(R.string.backup_restore), getString(R.string.backup_restore_hint, si?.backupCount ?: 0), chevron()) { showRestoreDialog() }
+        row(bk, Icon.FOLDER, getString(R.string.storage_used),
+            if (si == null) getString(R.string.storage_loading)
+            else getString(R.string.storage_used_detail, BackupStore.formatSize(si.projectsBytes), BackupStore.formatSize(si.backupsBytes), BackupStore.formatSize(si.freeBytes)), null)
+        row(bk, Icon.TRASH, getString(R.string.storage_cleanup), getString(R.string.storage_cleanup_hint), null) {
+            ProjectStore.io.execute {
+                val r = try { BackupStore.cleanup(this) } catch (_: Throwable) { null }
+                val info = try { BackupStore.storageInfo(this) } catch (_: Throwable) { null }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (info != null) storageInfo = info
+                    toast(if (r == null) getString(R.string.backup_failed)
+                        else if (r.total == 0) getString(R.string.storage_cleaned_none)
+                        else getString(R.string.storage_cleaned, r.total, BackupStore.formatSize(r.bytesFreed)))
+                    build()
+                }
+            }
+        }
+        if (si != null && si.freeBytes < BackupStore.LOW_STORAGE_BYTES) {
+            bk.addView(label(getString(R.string.storage_low), 12f, 0xFFE53935.toInt()).apply { setPadding(dp(10), dp(8), dp(12), dp(8)) }, llp(MATCH, WRAP))
+        }
+
         // About
         val about = group(getString(R.string.about))
         row(about, Icon.INFO, "InkNest", getString(R.string.about_text), null)
@@ -267,6 +319,33 @@ class SettingsActivity : BaseActivity() {
         val id = DocumentsContract.getTreeDocumentId(Uri.parse(t))
         id.substringAfter(':').ifEmpty { id }
     } catch (e: Exception) { t }
+
+    /** v8 step 8 — pick a saved backup; it is restored as a NEW project so the
+     *  original is never overwritten. */
+    private fun showRestoreDialog() {
+        ProjectStore.io.execute {
+            val list = try { BackupStore.listAllBackups(this) } catch (_: Throwable) { emptyList() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (list.isEmpty()) { toast(getString(R.string.backup_none)); return@runOnUiThread }
+                val items = list.map { "${it.name} · ${BackupStore.formatDateTime(it.time)}" }.toTypedArray()
+                dialogBuilder().setTitle(R.string.backup_restore).setItems(items) { _, w ->
+                    val b = list[w]
+                    ProjectStore.io.execute {
+                        val restored = try { BackupStore.restore(this, b) } catch (_: Throwable) { null }
+                        val info = try { BackupStore.storageInfo(this) } catch (_: Throwable) { null }
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            if (info != null) storageInfo = info
+                            if (restored != null) toast(getString(R.string.backup_restored, restored))
+                            else toast(getString(R.string.backup_restore_failed))
+                            build()
+                        }
+                    }
+                }.show()
+            }
+        }
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

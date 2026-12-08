@@ -24,17 +24,39 @@ import kotlin.math.roundToInt
  * Frames live in <project>/timelapse/ as JPEGs, so recording keeps going across sessions.
  */
 class Timelapse(private val projectDir: File) {
+    companion object {
+        /** v8 step 8 — frames are bounded, not unbounded: the oldest go once the cap is hit. */
+        const val MAX_FRAMES = 600
+    }
+
     private val dir = File(projectDir, "timelapse")
     private val exec = Executors.newSingleThreadExecutor()
     @Volatile var count: Int = 0
         private set
     private var lastCapture = 0L
     @Volatile private var pending = false
+    /** v8 step 8 — capture used to swallow every failure silently. The drawing
+     *  screen sets this to tell the user recording failed. */
+    var captureErrorListener: ((Throwable) -> Unit)? = null
+    /** Last capture/export failure, for the UI to describe what went wrong. */
+    @Volatile var lastError: Throwable? = null
+        private set
 
     init {
         // Number from the highest existing frame index, not the count: if a middle frame was
         // deleted, count-by-size would overwrite an existing frame.
-        exec.execute { count = frames().mapNotNull { it.name.removePrefix("f").removeSuffix(".jpg").toIntOrNull() }.maxOrNull() ?: 0 }
+        exec.execute {
+            count = frames().mapNotNull { it.name.removePrefix("f").removeSuffix(".jpg").toIntOrNull() }.maxOrNull() ?: 0
+            prune()
+        }
+    }
+
+    /** Deletes the oldest frames past the cap. Runs on the timelapse executor. */
+    private fun prune() {
+        try {
+            val fs = frames()
+            if (fs.size > MAX_FRAMES) fs.take(fs.size - MAX_FRAMES).forEach { try { it.delete() } catch (_: Throwable) { } }
+        } catch (_: Throwable) { }
     }
 
     fun frames(): List<File> = (dir.listFiles { f -> f.name.startsWith("f") && f.name.endsWith(".jpg") } ?: emptyArray())
@@ -71,7 +93,13 @@ class Timelapse(private val projectDir: File) {
                 f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                 bmp.recycle()
                 count++
-            } catch (_: Throwable) {
+                prune()
+            } catch (e: Throwable) {
+                // v8 step 8 — a failed capture used to vanish without a word (a full
+                // disk, for example, just stopped the timelapse). Report it once
+                // per failure so the user knows frames are missing.
+                lastError = e
+                try { captureErrorListener?.invoke(e) } catch (_: Throwable) { }
             } finally { pending = false }
         }
     }
@@ -91,7 +119,7 @@ class Timelapse(private val projectDir: File) {
         // be writing the newest JPEG, and decoding a partial file would emit a white frame.
         val recentCutoff = System.currentTimeMillis() - 1000
         val files = frames().filter { it.lastModified() <= recentCutoff }
-        if (files.isEmpty()) return false
+        if (files.isEmpty()) { lastError = IllegalStateException("No timelapse frames to export"); return false }
         val (w, h) = frameSize(doc)
         val fps = 30
         val body = if (seconds <= 0) files.size else (seconds * fps)
@@ -125,7 +153,10 @@ class Timelapse(private val projectDir: File) {
             var lastActivity = SystemClock.uptimeMillis()
             while (!outputDone) {
                 // Stalled-codec guard: no progress for 30 s means the encoder will never finish.
-                if (SystemClock.uptimeMillis() - lastActivity > 30_000) return false
+                if (SystemClock.uptimeMillis() - lastActivity > 30_000) {
+                    lastError = IllegalStateException("Video encoder stalled")
+                    return false
+                }
                 if (!inputDone) {
                     val ix = codec.dequeueInputBuffer(10_000)
                     if (ix >= 0) {
@@ -149,7 +180,7 @@ class Timelapse(private val projectDir: File) {
                             } else {
                                 // No input image, or a semi-planar layout (e.g. NV12 on Qualcomm):
                                 // fall back to the byte-buffer path.
-                                val buf = codec.getInputBuffer(ix) ?: return false
+                                val buf = codec.getInputBuffer(ix) ?: run { lastError = IllegalStateException("Video encoder gave no input buffer"); return false }
                                 buf.clear()
                                 val yuv = toI420(argb, w, h)
                                 buf.put(yuv)
@@ -183,7 +214,10 @@ class Timelapse(private val projectDir: File) {
             frame.recycle()
             if (muxing) muxer.stop()
             // A file that never started muxing (or is suspiciously small) is not a playable video.
-            if (!muxing || tmp.length() < 1024) return false
+            if (!muxing || tmp.length() < 1024) {
+                lastError = IllegalStateException(if (!muxing) "Video encoder produced no output" else "Video file is too small to play")
+                return false
+            }
             return saveVideo(ctx, tmp, ImageUtil.safeName(name) + "_timelapse_" + System.currentTimeMillis() / 1000)
         } finally {
             try { codec.stop() } catch (_: Throwable) { }
@@ -268,6 +302,7 @@ class Timelapse(private val projectDir: File) {
             r.update(uri, values, null, null)
             true
         } catch (e: Exception) {
+            lastError = e
             // Never leave a permanent IS_PENDING=1 row behind: it is an invisible 0-byte video.
             uri?.let { try { r.delete(it, null, null) } catch (_: Exception) { } }
             false

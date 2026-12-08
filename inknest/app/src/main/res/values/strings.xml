@@ -572,4 +572,34 @@
     <string name="text_added">Text added</string>
     <string name="text_layer">Text</string>
     <string name="text_layer_name">Text: %1$s</string>
+
+    <!-- v8 step 8: backup + storage, timelapse, references -->
+    <string name="backup_section">Backup &amp; storage</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_all_now">Back up all projects now</string>
+    <string name="backup_last">Last backup: %1$s</string>
+    <string name="backup_never">Never</string>
+    <string name="backup_done">Backup saved</string>
+    <string name="backup_all_done">Backed up %1$d projects</string>
+    <string name="backup_failed">Backup failed</string>
+    <string name="backup_restore">Restore from backup</string>
+    <string name="backup_restore_hint">%1$d backup(s) saved on this phone</string>
+    <string name="backup_none">No backups yet</string>
+    <string name="backup_restored">Backup restored as \"%1$s\"</string>
+    <string name="backup_restore_failed">Could not restore that backup</string>
+    <string name="restored_suffix">restored</string>
+    <string name="storage_used">Storage used</string>
+    <string name="storage_used_detail">Projects %1$s · Backups %2$s · Free %3$s</string>
+    <string name="storage_loading">Measuring…</string>
+    <string name="storage_low">Storage is low — less than 500 MB free. Back up your work and delete old projects to make room.</string>
+    <string name="storage_cleanup">Clean up</string>
+    <string name="storage_cleanup_hint">Removes leftover temporary files and orphaned timelapse frames</string>
+    <string name="storage_cleaned">Cleaned up %1$d file(s), freed %2$s</string>
+    <string name="storage_cleaned_none">Nothing to clean up</string>
+    <string name="tl_include_frames">Include timelapse in project export</string>
+    <string name="tl_include_frames_hint">Adds the recorded frames to .inknest files, so the timelapse travels with the project. Files get bigger.</string>
+    <string name="tl_capture_failed">Timelapse recording failed — some frames may be missing</string>
+    <string name="ref_add">Add reference</string>
+    <string name="ref_close_all">Close all references</string>
+    <string name="ref_opacity">Opacity</string>
 </resources>

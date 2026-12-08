@@ -2,7 +2,9 @@ package com.rakib.inknest
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -10,18 +12,37 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
-/** A floating, movable, resizable reference picture. Pinch to zoom; with the eyedropper armed, tap to pick a colour. */
+/** A floating, movable, resizable reference picture. Pinch to zoom; with the eyedropper armed, tap to pick a colour.
+ *
+ * v8 step 8 — one window per image (the drawing screen keeps a list), with an
+ * opacity slider, flip and 90° rotate in the header, and the image + its card
+ * position saved in the project folder (ReferenceStore) so references survive
+ * reopening the project. [onChanged] fires whenever anything worth saving
+ * changes (move/resize end, opacity, flip, rotate); [onClose] removes this
+ * window (and its saved image) for good. */
 @SuppressLint("ClickableViewAccessibility")
-class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayout) {
+class ReferenceWindow(
+    private val a: DrawActivity,
+    private val parent: FrameLayout,
+    val state: ReferenceStore.RefState,
+    private val onChanged: () -> Unit,
+    private val onClose: (ReferenceWindow) -> Unit
+) {
     val card: LinearLayout = a.vbox()
     private val image = ImageView(a)
+    /** The image as picked/loaded. [bmp] is the same image after flip/rotate. */
+    private var base: Bitmap? = null
     private var bmp: Bitmap? = null
     private val m = Matrix()
-    private val lp = FrameLayout.LayoutParams(a.dp(190), a.dp(240), Gravity.TOP or Gravity.START)
+    private val lp = FrameLayout.LayoutParams(a.dp(state.w), a.dp(state.h), Gravity.TOP or Gravity.START).apply {
+        leftMargin = a.dp(state.x); topMargin = a.dp(state.y)
+    }
 
     init {
         card.background = rounded(C.PANEL, a.dp(14).toFloat(), C.STROKE, 1)
@@ -29,9 +50,32 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
         card.isClickable = true
         val head = a.hbox()
         head.addView(a.label(a.getString(R.string.reference), 12f, C.TEXT, true), llp(0, WRAP, 1f).apply { leftMargin = a.dp(4) })
-        head.addView(IconButton(a, Icon.IMAGE, null, 18).onClick { a.pickReferenceImage() }, llp(a.dp(32), a.dp(32)))
-        head.addView(IconButton(a, Icon.CLOSE, null, 18).onClick { a.closeReference() }, llp(a.dp(32), a.dp(32)))
+        head.addView(IconButton(a, Icon.FLIP, null, 18).onClick { flip() }, llp(a.dp(30), a.dp(30)))
+        head.addView(IconButton(a, Icon.ROTATE, null, 18).onClick { rotate() }, llp(a.dp(30), a.dp(30)))
+        head.addView(IconButton(a, Icon.IMAGE, null, 18).onClick { a.pickReferenceImage() }, llp(a.dp(30), a.dp(30)))
+        head.addView(IconButton(a, Icon.CLOSE, null, 18).onClick { onClose(this) }, llp(a.dp(30), a.dp(30)))
         card.addView(head, llp(MATCH, WRAP))
+
+        // Opacity: the picture fades so the drawing underneath shows through.
+        val opRow = a.hbox()
+        opRow.addView(a.label(a.getString(R.string.ref_opacity), 11f, C.TEXT2).apply { setPadding(a.dp(4), 0, a.dp(6), 0) }, llp(WRAP, WRAP))
+        val sb = SeekBar(a).apply {
+            max = 100
+            progress = (state.opacity * 100).roundToInt()
+            progressTintList = android.content.res.ColorStateList.valueOf(C.ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(C.ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    state.opacity = p / 100f
+                    image.alpha = state.opacity
+                }
+                override fun onStartTrackingTouch(s: SeekBar) { }
+                override fun onStopTrackingTouch(s: SeekBar) { onChanged() }
+            })
+        }
+        opRow.addView(sb, llp(0, WRAP, 1f))
+        card.addView(opRow, llp(MATCH, WRAP))
 
         var lastX = 0f; var lastY = 0f
         head.setOnTouchListener { _, e ->
@@ -43,6 +87,7 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
                     lastX = e.rawX; lastY = e.rawY
                     card.layoutParams = lp
                 }
+                MotionEvent.ACTION_UP -> onChanged()
             }
             true
         }
@@ -51,6 +96,7 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
         image.scaleType = ImageView.ScaleType.MATRIX
         image.background = rounded(C.SURFACE2, a.dp(10).toFloat())
         image.clipToOutline = true
+        image.alpha = state.opacity
         frame.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
         val grip = View(a).apply { background = rounded(C.ACCENT, a.dp(4).toFloat()) }
         frame.addView(grip, FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.BOTTOM or Gravity.END))
@@ -66,7 +112,7 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
                     rx = e.rawX; ry = e.rawY
                     card.layoutParams = lp
                 }
-                MotionEvent.ACTION_UP -> image.post { fit() }
+                MotionEvent.ACTION_UP -> { image.post { fit() }; onChanged() }
             }
             true
         }
@@ -97,9 +143,8 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
             true
         }
 
-        lp.leftMargin = a.dp(72); lp.topMargin = a.dp(80)
         parent.addView(card, lp)
-        // Clamp the starting position once laid out: the fixed offset can start the card
+        // Clamp the starting position once laid out: the saved offset can start the card
         // partly off-screen in split-screen / narrow windows.
         card.post {
             lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
@@ -137,12 +182,60 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
         if (dx != 0f || dy != 0f) m.postTranslate(dx, dy)
     }
 
-    fun setBitmap(b: Bitmap) {
+    /** Rebuilds the shown bitmap from the original with the saved flip/rotation.
+     *  The transform is drawn on a fresh canvas (not a bare Matrix on
+     *  createBitmap): a 90° turn swaps width/height, and a plain matrix would
+     *  clip the picture. */
+    private fun applyTransform() {
+        val b = base ?: return
+        val swapped = state.rotation % 180 != 0
+        val outW = if (swapped) b.height else b.width
+        val outH = if (swapped) b.width else b.height
+        val t = try { Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888) } catch (_: Throwable) { return }
+        val mtx = Matrix()
+        if (state.flipH) mtx.postScale(-1f, 1f)
+        if (state.rotation != 0) mtx.postRotate(state.rotation.toFloat())
+        val r = RectF(0f, 0f, b.width.toFloat(), b.height.toFloat())
+        mtx.mapRect(r)
+        mtx.postTranslate(-r.left, -r.top)
+        Canvas(t).drawBitmap(b, mtx, null)
         val old = bmp
-        bmp = b
-        image.setImageBitmap(b)
-        if (old != null && old !== b) { try { old.recycle() } catch (_: Throwable) { } }
+        bmp = t
+        image.setImageBitmap(t)
+        if (old != null && old !== t) { try { old.recycle() } catch (_: Throwable) { } }
+        image.alpha = state.opacity
         image.post { fit() }
+    }
+
+    fun flip() {
+        state.flipH = !state.flipH
+        applyTransform()
+        onChanged()
+    }
+
+    fun rotate() {
+        state.rotation = (state.rotation + 90) % 360
+        applyTransform()
+        onChanged()
+    }
+
+    fun setBitmap(b: Bitmap) {
+        val oldBase = base
+        base = b
+        if (oldBase != null && oldBase !== b) { try { oldBase.recycle() } catch (_: Throwable) { } }
+        applyTransform()
+    }
+
+    /** The state to save: the stored file/opacity/flip/rotation plus the card's
+     *  current position and size (in dp). */
+    fun currentState(): ReferenceStore.RefState {
+        val d = a.resources.displayMetrics.density
+        return state.copy(
+            x = (lp.leftMargin / d).roundToInt(),
+            y = (lp.topMargin / d).roundToInt(),
+            w = (lp.width / d).roundToInt(),
+            h = (lp.height / d).roundToInt()
+        )
     }
 
     private fun fit() {
@@ -173,5 +266,7 @@ class ReferenceWindow(private val a: DrawActivity, private val parent: FrameLayo
         image.setImageBitmap(null)
         bmp?.let { try { it.recycle() } catch (_: Throwable) { } }
         bmp = null
+        base?.let { try { it.recycle() } catch (_: Throwable) { } }
+        base = null
     }
 }

@@ -92,6 +92,9 @@ class MainActivity : BaseActivity() {
             return
         }
         refresh()
+        // v8 step 8 — automatic backup: any project changed since its last backup
+        // gets a versioned copy in the backups folder (at most once an hour).
+        worker.execute { try { BackupStore.autoBackup(this) } catch (_: Throwable) { } }
         CrashLog.pending(this)?.let { CrashLog.show(this, it) }
     }
 
@@ -124,7 +127,9 @@ class MainActivity : BaseActivity() {
         // froze the home screen every time the list was rebuilt.
         worker.execute {
             val all = ProjectStore.list(this)
-            runOnUiThread { if (!isFinishing && !isDestroyed) { buildChips(all); grid.post { buildGrid(all) } } }
+            // v8 step 8 — per-project size for the gallery cards (disk walk, worker thread).
+            val sizes = all.associate { it.id to BackupStore.dirSize(it.dir) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) { buildChips(all); grid.post { buildGrid(all, sizes) } } }
         }
     }
 
@@ -149,8 +154,12 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private fun buildGrid(all: List<ProjectStore.Meta>) {
+    private fun buildGrid(all: List<ProjectStore.Meta>, sizes: Map<String, Long> = emptyMap()) {
         grid.removeAllViews()
+        // v8 step 8 — low-storage warning at the top of the gallery.
+        if (BackupStore.isLowStorage(this)) {
+            grid.addView(label(getString(R.string.storage_low), 12f, 0xFFE53935.toInt()).apply { setPadding(0, 0, 0, dp(10)) }, llp(MATCH, WRAP))
+        }
         val items = when (filter) {
             ALL -> all.filter { !it.trashed }
             TRASH -> all.filter { it.trashed }
@@ -179,7 +188,7 @@ class MainActivity : BaseActivity() {
 
         val views = ArrayList<View>()
         if (filter != TRASH) views.add(newCard(cardW, cardH))
-        for (m in items) views.add(projectCard(m, cardW, thumbH, cardH))
+        for (m in items) views.add(projectCard(m, cardW, thumbH, cardH, sizes[m.id] ?: 0L))
         if (views.isEmpty()) {
             grid.addView(label(getString(R.string.trash_empty), 14f, C.TEXT2).apply { gravity = Gravity.CENTER; setPadding(0, dp(40), 0, 0) }, llp(MATCH, WRAP))
             return
@@ -234,7 +243,7 @@ class MainActivity : BaseActivity() {
     private fun info(m: ProjectStore.Meta): String =
         "${m.width}×${m.height} · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(m.modified))
 
-    private fun projectCard(m: ProjectStore.Meta, w: Int, thumbH: Int, h: Int): View {
+    private fun projectCard(m: ProjectStore.Meta, w: Int, thumbH: Int, h: Int, sizeBytes: Long = 0L): View {
         val card = vbox()
         card.background = rounded(C.PANEL, dp(20).toFloat(), C.STROKE, 1)
         card.elevation = dp(3).toFloat()
@@ -246,7 +255,10 @@ class MainActivity : BaseActivity() {
         loadThumb(m, iv)
         card.addView(iv, llp(MATCH, thumbH - dp(8)))
         card.addView(label(m.name, 14f, C.TEXT, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(2), dp(8), dp(2), 0) }, llp(MATCH, WRAP))
-        card.addView(label(if (m.damaged) getString(R.string.damaged) else info(m), 11f, if (m.damaged) 0xFFE53935.toInt() else C.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(2), dp(2), dp(2), 0) }, llp(MATCH, WRAP))
+        // v8 step 8 — per-project size under the name (0 while the worker measures it).
+        val sub = if (m.damaged) getString(R.string.damaged)
+            else info(m) + if (sizeBytes > 0) " · " + BackupStore.formatSize(sizeBytes) else ""
+        card.addView(label(sub, 11f, if (m.damaged) 0xFFE53935.toInt() else C.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(2), dp(2), dp(2), 0) }, llp(MATCH, WRAP))
         card.setOnClickListener { if (m.damaged) damagedMenu(m) else if (m.trashed) projectMenu(m) else open(m.id) }
         card.setOnLongClickListener { if (m.damaged) damagedMenu(m) else projectMenu(m); true }
         return card
@@ -296,7 +308,8 @@ class MainActivity : BaseActivity() {
             return
         }
         val items = arrayOf(getString(R.string.open), getString(R.string.rename), getString(R.string.duplicate),
-            getString(R.string.move_to_folder), getString(R.string.export_inknest), getString(R.string.move_to_trash))
+            getString(R.string.move_to_folder), getString(R.string.export_inknest), getString(R.string.backup_now),
+            getString(R.string.move_to_trash))
         dialogBuilder().setTitle(m.name).setItems(items) { _, w ->
             when (w) {
                 0 -> open(m.id)
@@ -307,7 +320,11 @@ class MainActivity : BaseActivity() {
                 }
                 3 -> folderPicker { f -> ProjectStore.setFolder(m.dir, f); refresh() }
                 4 -> exportProject(m)
-                5 -> { ProjectStore.setTrashed(m.dir, true); toast(getString(R.string.moved_to_trash)); refresh() }
+                5 -> worker.execute {
+                    val f = BackupStore.backupNow(this, m.dir, m.name)
+                    runOnUiThread { toast(getString(if (f != null) R.string.backup_done else R.string.backup_failed)) }
+                }
+                6 -> { ProjectStore.setTrashed(m.dir, true); toast(getString(R.string.moved_to_trash)); refresh() }
             }
         }.show()
     }
@@ -570,7 +587,7 @@ class MainActivity : BaseActivity() {
             worker.execute {
                 val ok = try {
                     val out = ImageUtil.createInTree(this, Uri.parse(tree), fname)
-                    out != null && (contentResolver.openOutputStream(out)?.use { ProjectStore.exportZip(m.dir, it) } != null)
+                    out != null && (contentResolver.openOutputStream(out)?.use { ProjectStore.exportZip(m.dir, it, prefs.includeTimelapseInExport) } != null)
                 } catch (e: Exception) { false }
                 runOnUiThread { if (ok) toast(getString(R.string.saved_project_folder)) else pickExport(m, fname) }
             }
@@ -596,7 +613,7 @@ class MainActivity : BaseActivity() {
                 val m = pendingExport ?: return
                 pendingExport = null
                 worker.execute {
-                    val ok = try { contentResolver.openOutputStream(uri)?.use { ProjectStore.exportZip(m.dir, it) } != null } catch (e: Exception) { false }
+                    val ok = try { contentResolver.openOutputStream(uri)?.use { ProjectStore.exportZip(m.dir, it, prefs.includeTimelapseInExport) } != null } catch (e: Exception) { false }
                     runOnUiThread { toast(getString(if (ok) R.string.saved_project else R.string.err_save)) }
                 }
             }

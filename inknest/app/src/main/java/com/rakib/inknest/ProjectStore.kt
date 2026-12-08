@@ -373,12 +373,15 @@ object ProjectStore {
         if (!ok) { d.deleteRecursively(); null } else id
     } catch (e: Exception) { null }
 
-    fun exportZip(dir: File, out: OutputStream) {
+    /** v8 step 8 — [includeTimelapse]: when true the recorded timelapse frames
+     *  travel inside the .inknest file too (off by default: they can be large).
+     *  Importing such a file restores the frames. */
+    fun exportZip(dir: File, out: OutputStream, includeTimelapse: Boolean = false) {
         ZipOutputStream(out).use { zip ->
             val base = dir.canonicalFile
             base.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { f ->
                 val rel = f.canonicalFile.relativeTo(base).invariantSeparatorsPath
-                if (rel.startsWith("timelapse/")) return@forEach
+                if (rel.startsWith("timelapse/") && !includeTimelapse) return@forEach
                 zip.putNextEntry(ZipEntry(rel))
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()

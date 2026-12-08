@@ -125,7 +125,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private var colorPanel: ColorPanel? = null
     private var layersPanel: LayersPanel? = null
     private var brushPanel: BrushPanel? = null
-    private var reference: ReferenceWindow? = null
+    /** v8 step 8 — one floating window per reference image (was a single window). */
+    private val references = ArrayList<ReferenceWindow>()
+    /** A failed timelapse capture is toasted once per drawing session, not per frame. */
+    private var tlErrorShown = false
     private var uiHidden = false
 
     private val handler = Handler(Looper.getMainLooper())
@@ -184,6 +187,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         super.onPause()
         if (::canvas.isInitialized && canvas.floating != null) canvas.commitSelection()
         if (::sound.isInitialized) sound.stop()
+        saveReferences()
         saveNow()
     }
 
@@ -195,6 +199,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         ProjectStore.saveDoneListener = null
         if (::sound.isInitialized) try { sound.release() } catch (_: Throwable) { }
         timelapse?.shutdown()
+        saveReferences()
         super.onDestroy()
     }
 
@@ -278,6 +283,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         sound = StrokeSound(this)
         timelapse = Timelapse(dir)
+        // v8 step 8 — a failed frame capture used to fail silently; tell the user once.
+        timelapse?.captureErrorListener = { runOnUiThread { if (!tlErrorShown && !isFinishing && !isDestroyed) { tlErrorShown = true; toast(getString(R.string.tl_capture_failed)) } } }
         // Autosave failures used to be swallowed (ProjectStore.save returns false and only
         // logs); now the user actually hears about it instead of losing work silently.
         ProjectStore.saveErrorListener = { runOnUiThread { if (!isFinishing && !isDestroyed) { setSaveStatus(SaveState.ERROR); toast(getString(R.string.err_save)) } } }
@@ -290,6 +297,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             prefs.doubleTapHintShown = true
             toast(getString(R.string.double_tap_hint))
         }
+        // v8 step 8 — references saved with the project come back as windows.
+        restoreReferences()
     }
 
     /** Builds (or rebuilds) all the bars. Called again when the layout mode or screen size changes. */
@@ -434,7 +443,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // bottom pill; B8: right side in landscape).
         updateMinimap()
 
-        reference?.let { ui.addView(it.card) }
+        for (w in references) ui.addView(w.card)
 
         applyCanvasSettings()
         canvas.tool = keepTool
@@ -1120,7 +1129,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     private fun updateGridButton() {
         if (::gridBtn.isInitialized) gridBtn.isOn = canvas.guides.type != GridType.NONE || openPanel == "grid"
-        if (::refBtn.isInitialized) refBtn.isOn = reference != null
+        if (::refBtn.isInitialized) refBtn.isOn = references.isNotEmpty()
         if (::layersBtn.isInitialized) layersBtn.isOn = openPanel == "layers"
     }
 
@@ -1166,7 +1175,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (!prefs.verticalMode) { topBar.visibility = if (h || prefs.topBarHidden) View.GONE else View.VISIBLE; updateTopBar() }
         else { bottomBar.visibility = vis; updateTopBar() } // updateTopBar() now reconciles the portrait bar too (visibility + translation + alpha)
         if (h) closePanel()
-        reference?.card?.visibility = vis
+        for (w in references) w.card.visibility = vis
         // v8 step 7 — the minimap hides with the rest of the interface.
         minimap?.visibility = vis
         restoreBtn.visibility = if (h) View.VISIBLE else View.GONE
@@ -1850,6 +1859,8 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             )), llp(MATCH, WRAP).apply { topMargin = dp(6) })
         }
         c.addView(switchRow(getString(R.string.record_timelapse), prefs.timelapseEnabled) { prefs.timelapseEnabled = it })
+        c.addView(switchRow(getString(R.string.tl_include_frames), prefs.includeTimelapseInExport) { prefs.includeTimelapseInExport = it })
+        c.addView(label(getString(R.string.tl_include_frames_hint), 11f, C.TEXT2).apply { setPadding(0, dp(2), 0, 0) })
         if (n > 0) c.addView(actionButton(getString(R.string.tl_clear)) {
             confirm(getString(R.string.tl_clear), getString(R.string.tl_clear_q), getString(R.string.delete)) {
                 timelapse?.clear(); flash(getString(R.string.tl_cleared)); handler.postDelayed({ if (openPanel == "export") showPanel("export") }, 300)
@@ -2805,7 +2816,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             val ok = try {
                 tl.export(this, d, name, seconds) { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } }
             } catch (e: Throwable) { Log.e("InkNest", "timelapse", e); false }
-            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
+            runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); if (!ok) tl.lastError?.let { Log.e("InkNest", "timelapse export failed", it) }; toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
         }
     }
 
@@ -2936,13 +2947,54 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     private fun toggleReference() {
-        if (reference != null) closeReference() else pickReferenceImage()
+        if (references.isEmpty()) { pickReferenceImage(); return }
+        // v8 step 8 — the button adds another reference now; closing is per-window (×) or all at once here.
+        val items = arrayOf(getString(R.string.ref_add), getString(R.string.ref_close_all))
+        dialogBuilder().setTitle(R.string.reference).setItems(items) { _, w ->
+            if (w == 0) pickReferenceImage() else closeReference()
+        }.show()
     }
 
+    /** Closes every reference window and deletes its saved image. */
     fun closeReference() {
-        reference?.remove()
-        reference = null
+        for (w in references.toList()) closeReferenceWindow(w)
         updateGridButton()
+    }
+
+    /** Closes one window (its × button) and deletes its saved image. */
+    fun closeReferenceWindow(w: ReferenceWindow) {
+        references.remove(w)
+        w.remove()
+        try { ReferenceStore.remove(dir, w.state) } catch (_: Throwable) { }
+        saveReferences()
+        updateGridButton()
+    }
+
+    /** Persists the open references (file, opacity, flip, rotation, position, size). */
+    fun saveReferences() {
+        if (!::dir.isInitialized) return
+        try { ReferenceStore.save(dir, references.map { it.currentState() }) } catch (_: Throwable) { }
+    }
+
+    /** Re-opens the references saved with this project, each as its own window. */
+    private fun restoreReferences() {
+        worker.execute {
+            val states = try { ReferenceStore.load(dir) } catch (_: Throwable) { emptyList() }
+            if (states.isEmpty()) return@execute
+            val loaded = states.mapNotNull { st ->
+                val b = try { ReferenceStore.loadBitmap(dir, st) } catch (_: Throwable) { null }
+                if (b == null) null else st to b
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !::ui.isInitialized) { loaded.forEach { it.second.recycle() }; return@runOnUiThread }
+                for ((st, b) in loaded) {
+                    val w = ReferenceWindow(this, ui, st, { saveReferences() }, { closeReferenceWindow(it) })
+                    w.setBitmap(b)
+                    references.add(w)
+                }
+                updateGridButton()
+            }
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -2969,11 +3021,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             REQ_PALETTE -> colorPanel?.importPalette(uri)
             REQ_REF -> worker.execute {
                 val b = ImageUtil.decode(this, uri, 2048)
+                // Save the image into the project folder first (worker thread):
+                // the window owns the bitmap from here on.
+                val idx = references.size
+                val st = if (b == null) null else ReferenceStore.addImage(dir, b, 72 + idx * 24, 80 + idx * 24)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) { b?.recycle(); return@runOnUiThread }
-                    if (b == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
-                    val r = reference ?: ReferenceWindow(this, ui).also { reference = it }
-                    r.setBitmap(b)
+                    if (b == null || st == null) { b?.recycle(); toast(getString(R.string.err_image)); return@runOnUiThread }
+                    val w = ReferenceWindow(this, ui, st, { saveReferences() }, { closeReferenceWindow(it) })
+                    w.setBitmap(b)
+                    references.add(w)
+                    saveReferences()
                     updateGridButton()
                 }
             }
@@ -2981,7 +3039,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             REQ_COLOURING_PAGE -> importColouringPage(uri)
             REQ_EXPORT_PROJECT -> ProjectStore.io.execute {
                 val ok = try {
-                    contentResolver.openOutputStream(uri)?.use { ProjectStore.exportZip(dir, it) } != null
+                    contentResolver.openOutputStream(uri)?.use { ProjectStore.exportZip(dir, it, prefs.includeTimelapseInExport) } != null
                 } catch (e: Exception) { false }
                 runOnUiThread { if (!isFinishing && !isDestroyed) toast(getString(if (ok) R.string.saved_project else R.string.err_save)) }
             }
@@ -3081,7 +3139,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             ProjectStore.io.execute {
                 val ok = try {
                     val out = ImageUtil.createInTree(this, Uri.parse(tree), fname)
-                    out != null && (contentResolver.openOutputStream(out)?.use { ProjectStore.exportZip(dir, it) } != null)
+                    out != null && (contentResolver.openOutputStream(out)?.use { ProjectStore.exportZip(dir, it, prefs.includeTimelapseInExport) } != null)
                 } catch (e: Exception) { false }
                 runOnUiThread { if (ok) toast(getString(R.string.saved_project_folder)) else pickExportLocation(fname) }
             }
