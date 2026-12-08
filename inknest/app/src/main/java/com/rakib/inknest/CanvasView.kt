@@ -97,6 +97,7 @@ class CanvasView(ctx: Context) : View(ctx) {
     /** True when the phone has a pen and "S Pen Only" is on: fingers never draw. */
     var spenOnly = false
     var symmetry = false
+        set(v) { field = v; invalidate() }
     /** Ruler / ellipse stencil lying on the canvas. */
     val ruler = Ruler()
     /** Photo shown faintly under the layers for tracing (never exported). */
@@ -118,7 +119,6 @@ class CanvasView(ctx: Context) : View(ctx) {
     private var rulerSnap = false
     private var lastCloneX = 0f; private var lastCloneY = 0f
     fun resetCloneSource() { cloneSrcX = Float.NaN; cloneSrcY = Float.NaN; cloneOff = null; cloneSetArmed = true; invalidate() }
-        set(v) { field = v; invalidate() }
     val guides = Guides()
     /** When on, each stroke adds a straight custom guide line instead of drawing. */
     var customGridEdit = false

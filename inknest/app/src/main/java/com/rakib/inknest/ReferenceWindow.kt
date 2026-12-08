@@ -308,10 +308,9 @@ class ReferenceWindow(
             .addOnSuccessListener { faces ->
                 val f = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
                 if (f == null) { a.flash(a.getString(R.string.ref_face_none)); return@addOnSuccessListener }
-                val L = com.google.mlkit.vision.face.FaceLandmark
                 fun lm(t: Int) = f.getLandmark(t)?.position
-                val le = lm(L.LEFT_EYE); val re = lm(L.RIGHT_EYE); val nose = lm(L.NOSE_BASE)
-                val ml = lm(L.MOUTH_LEFT); val mr = lm(L.MOUTH_RIGHT); val mb = lm(L.MOUTH_BOTTOM)
+                val le = lm(com.google.mlkit.vision.face.FaceLandmark.LEFT_EYE); val re = lm(com.google.mlkit.vision.face.FaceLandmark.RIGHT_EYE); val nose = lm(com.google.mlkit.vision.face.FaceLandmark.NOSE_BASE)
+                val ml = lm(com.google.mlkit.vision.face.FaceLandmark.MOUTH_LEFT); val mr = lm(com.google.mlkit.vision.face.FaceLandmark.MOUTH_RIGHT); val mb = lm(com.google.mlkit.vision.face.FaceLandmark.MOUTH_BOTTOM)
                 val box = f.boundingBox
                 val oval = f.getContour(com.google.mlkit.vision.face.FaceContour.FACE)?.points
                 val r = if (oval != null && oval.isNotEmpty()) RectF(oval.minOf { it.x }, oval.minOf { it.y }, oval.maxOf { it.x }, oval.maxOf { it.y })
