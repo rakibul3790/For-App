@@ -700,7 +700,11 @@ class MainActivity : BaseActivity() {
                 layers = res.doc.layers.size
                 ProjectStore.create(this, name, res.doc, currentFolderForNew())
             } catch (e: PsdImport.PsdException) { err = e.message; null }
-            catch (e: Exception) { err = e.message; null }
+            // RECHECK 1 — an OutOfMemoryError (or any other Error) while parsing
+            // used to escape here, killing the worker thread: the busy overlay
+            // stayed on screen forever with no message. Catch it like
+            // createCanvas does, so the overlay is removed and the user hears why.
+            catch (e: Throwable) { err = e.message; null }
             runOnUiThread {
                 if (isFinishing || isDestroyed) { (window.decorView as FrameLayout).removeView(busy); return@runOnUiThread }
                 (window.decorView as FrameLayout).removeView(busy)

@@ -364,8 +364,11 @@ object TextRender {
     }
 
     /** Paints the text into [target]'s tiles (used when a text layer is merged
-     *  down, so the merge does not silently lose the text). */
-    fun paintIntoTiles(doc: Document, target: Layer, t: TextData, edit: TileEdit, alpha: Float = 1f) {
+     *  down, so the merge does not silently lose the text). [maskLayer] is the
+     *  text's own layer when it has a mask: the text is drawn into a scratch
+     *  bitmap first and the mask punched out of it, so the mask hides the
+     *  words without erasing the target's existing pixels. */
+    fun paintIntoTiles(doc: Document, target: Layer, t: TextData, edit: TileEdit, alpha: Float = 1f, maskLayer: Layer? = null) {
         val b = bounds(t)
         if (b.isEmpty) return
         val tx0 = floor(b.left / TILE).toInt().coerceAtLeast(0)
@@ -377,11 +380,26 @@ object TextRender {
             val idx = ty * doc.cols + tx
             edit.record(idx)
             val tile = target.tiles[idx] ?: Tile.blank().also { target.tiles[idx] = it }
-            val c = tile.canvas
-            c.save()
-            c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
-            draw(c, t, alpha)
-            c.restore()
+            val mTile = if (maskLayer?.hasMask == true && maskLayer.maskVisible) maskLayer.maskTiles[idx] else null
+            if (mTile != null) {
+                // RECHECK 1 — masked text: scratch bitmap, punch the mask out,
+                // then draw it in (never punch the target tile itself).
+                val tmp = Bitmap.createBitmap(TILE, TILE, Bitmap.Config.ARGB_8888)
+                val tc = Canvas(tmp)
+                tc.save()
+                tc.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+                draw(tc, t, alpha)
+                tc.restore()
+                Canvas(tmp).drawBitmap(mTile.bitmap, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+                tile.canvas.drawBitmap(tmp, 0f, 0f, null)
+                tmp.recycle()
+            } else {
+                val c = tile.canvas
+                c.save()
+                c.translate(-tx * TILE.toFloat(), -ty * TILE.toFloat())
+                draw(c, t, alpha)
+                c.restore()
+            }
             target.dirty.add(idx)
         }
         target.thumbDirty = true

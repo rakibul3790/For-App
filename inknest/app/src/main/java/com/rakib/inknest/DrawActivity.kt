@@ -2298,7 +2298,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val d = doc ?: return
         if (on == d.colouringMode) { updateColourChip(); return }
         if (on) {
-            if (d.colourLayer() == null && d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
+            // RECHECK 1 — an adjustment layer directly under the line art
+            // holds no pixels, so it is not a colour layer: a blank one must
+            // be created instead of painting colour onto it. The layer limit
+            // has to count that case too, or the mode is left half-on.
+            val needsColour = d.colourLayer()?.isAdjustment ?: true
+            if (needsColour && d.layers.size >= d.maxLayers()) { toast(getString(R.string.layer_limit, d.maxLayers())); return }
             val top = d.layers.last()
             d.lineArtUid = top.uid
             top.locked = true
@@ -2320,10 +2325,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     /** The colour layer for colouring mode: the layer directly below the line art,
      *  creating a blank one when there is none. Null only when the document has
-     *  no line art at all, or the layer limit is reached. */
+     *  no line art at all, or the layer limit is reached. RECHECK 1 — an
+     *  adjustment layer under the line art is not a colour layer (it holds no
+     *  pixels): a blank one is created instead of painting onto it. */
     private fun ensureColourLayer(): Layer? {
         val d = doc ?: return null
-        d.colourLayer()?.let { return it }
+        d.colourLayer()?.let { if (!it.isAdjustment) return it }
         if (d.lineArtLayer() == null || d.layers.size >= d.maxLayers()) return null
         val e = LayerStack(ArrayList(d.layers), d.activeIndex)
         val colour = d.createLayer(getString(R.string.colour_layer))
@@ -2341,7 +2348,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             if (lineArt != null) {
                 val target = ensureColourLayer()
                 if (target != null) {
-                    if (!target.visible || !d.shownInGroup(target)) { onLayerBlocked(); return }
+                    // RECHECK 1 — never fill onto an adjustment layer (it holds
+                    // no pixels) or a locked colour layer.
+                    if (target.isAdjustment || target.locked || !target.visible || !d.shownInGroup(target)) { onLayerBlocked(); return }
                     if (x !in 0 until d.width || y !in 0 until d.height) return
                     d.activeIndex = d.layers.indexOf(target)
                     layersPanel?.refresh()
@@ -3273,11 +3282,21 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 showBusy(false)
                 if (isFinishing || isDestroyed) { art?.recycle(); return@runOnUiThread }
                 if (art == null) { toast(getString(R.string.err_image)); return@runOnUiThread }
+                // RECHECK 1 — the undo entry must hold the pre-import state:
+                // the layer list, the colouring mode + line-art uid, and the
+                // old line art's locked flag. A plain LayerStack left the mode
+                // on (with a uid pointing at the removed layer) after undo,
+                // and the old line art unlocked. The old art is only unlocked
+                // once the new page is actually placed, so a failed placeFit
+                // leaves the previous state untouched.
                 val e = LayerStack(ArrayList(d.layers), d.activeIndex)
-                d.lineArtLayer()?.let { it.locked = false }
+                val colouringEdit = ColouringEdit(d.colouringMode, d.lineArtUid)
+                val oldArt = d.lineArtLayer()
+                val oldArtProps = oldArt?.props()
                 val lineArt = d.createLayer(getString(R.string.line_art))
                 try { ImageUtil.placeFit(d, lineArt, art) } catch (t: Throwable) { art.recycle(); toast(getString(R.string.err_memory)); return@runOnUiThread }
                 art.recycle()
+                oldArt?.let { it.locked = false }
                 d.layers.add(lineArt)
                 val colour = d.createLayer(getString(R.string.colour_layer))
                 d.layers.add(d.layers.size - 1, colour)
@@ -3285,7 +3304,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 lineArt.locked = true
                 d.colouringMode = true
                 d.activeIndex = d.layers.indexOf(colour)
-                d.undo.push(e)
+                val undoItems = ArrayList<UndoEntry>()
+                undoItems.add(e)
+                undoItems.add(colouringEdit)
+                if (oldArt != null && oldArtProps != null) undoItems.add(PropsEdit(oldArt, oldArtProps))
+                d.undo.push(GroupEdit(undoItems))
                 selectTool(CanvasView.Tool.FILL, openIfSame = false)
                 afterDocChange(); canvas.invalidate(); layersPanel?.refresh()
                 updateColourChip()

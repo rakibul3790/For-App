@@ -1,6 +1,7 @@
 package com.rakib.inknest
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -525,8 +526,14 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         else if (top.blend != LayerBlend.NORMAL) p.blendMode = top.blend.mode
         // v8 step 4 — a text layer merged down paints its text into the layer
         // below first, so the merge does not silently lose the words.
-        top.text?.let { TextRender.paintIntoTiles(doc, base, it, edit, top.opacity) }
+        // RECHECK 1 — the text is masked like the pixels below: a masked
+        // text layer must not bake unmasked words into the layer below.
+        top.text?.let { TextRender.paintIntoTiles(doc, base, it, edit, top.opacity, top) }
         if (top.visible) {
+            // RECHECK 1 — a mask on the top layer hides its pixels where
+            // painted: punch the mask out of a copy of each tile before
+            // drawing it in, or the merge resurrects hidden pixels.
+            val maskOn = top.hasMask && top.maskVisible
             for (k in top.tiles.indices) {
                 val t = top.tiles[k] ?: continue
                 val existing = base.tiles[k]
@@ -534,7 +541,15 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
                 edit.record(k)
                 val bt = existing ?: Tile.blank().also { base.tiles[k] = it }
                 val c: Canvas = bt.canvas
-                c.drawBitmap(t.bitmap, 0f, 0f, p)
+                val mt = if (maskOn) top.maskTiles[k] else null
+                if (mt != null) {
+                    val copy = t.bitmap.copy(Bitmap.Config.ARGB_8888, true)
+                    Canvas(copy).drawBitmap(mt.bitmap, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+                    c.drawBitmap(copy, 0f, 0f, p)
+                    copy.recycle()
+                } else {
+                    c.drawBitmap(t.bitmap, 0f, 0f, p)
+                }
                 base.dirty.add(k)
             }
         }
@@ -631,6 +646,11 @@ class LayersPanel(private val a: DrawActivity, private val doc: Document) {
         return try {
             val tmpDoc = Document(doc.width, doc.height)
             tmpDoc.layers.addAll(layers)
+            // RECHECK 1 — the temp document needs the real folders: without
+            // them a hidden folder's layers were baked into the merge anyway
+            // (flatten resurrected hidden pixels) and group opacity/blend
+            // were ignored, so the merged layer did not match the screen.
+            tmpDoc.groups.putAll(doc.groups)
             val full = RectF(0f, 0f, TILE.toFloat(), TILE.toFloat())
             for (ty in 0 until doc.rows) for (tx in 0 until doc.cols) {
                 val idx = ty * doc.cols + tx

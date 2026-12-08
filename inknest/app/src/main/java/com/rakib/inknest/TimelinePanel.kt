@@ -104,7 +104,10 @@ class TimelinePanel(private val a: DrawActivity) {
         var durMs = tl?.frameDuration(frame) ?: Timelapse.DEFAULT_FRAME_MS
         body.addView(a.sliderRow(a.getString(R.string.timeline_duration), 2000, durMs.coerceIn(Timelapse.MIN_FRAME_MS, 2000),
             { "${it.coerceAtLeast(Timelapse.MIN_FRAME_MS)} ms" },
-            onStop = { tl?.setFrameDuration(frame, durMs) }) { durMs = it.coerceAtLeast(Timelapse.MIN_FRAME_MS) })
+            // RECHECK 1 — during playback a thumb tap changes the selection
+            // without rebuilding the slider: the duration must land on the
+            // frame selected now, not the one selected when the panel was built.
+            onStop = { tl?.setFrameDuration(frames.getOrNull(selected) ?: frame, durMs) }) { durMs = it.coerceAtLeast(Timelapse.MIN_FRAME_MS) })
         body.addView(a.label(a.getString(R.string.timeline_duration_hint), 11f, C.TEXT2))
 
         // Thumbnail strip.
