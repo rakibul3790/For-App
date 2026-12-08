@@ -2825,7 +2825,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         showBusy(true, getString(R.string.tl_making, 0))
         worker.execute {
             val ok = try {
-                tl.export(this, d, name, seconds) { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } }
+                tl.export(this, d, name, seconds, onProgress = { p -> runOnUiThread { busyText?.text = getString(R.string.tl_making, (p * 100).roundToInt()) } })
             } catch (e: Throwable) { Log.e("InkNest", "timelapse", e); false }
             runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); if (!ok) tl.lastError?.let { Log.e("InkNest", "timelapse export failed", it) }; toast(getString(if (ok) R.string.tl_saved else R.string.tl_failed)) } }
         }
