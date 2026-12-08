@@ -137,7 +137,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     internal val references = ArrayList<ReferenceWindow>()
     /** A failed timelapse capture is toasted once per drawing session, not per frame. */
     internal var tlErrorShown = false
-    internal var uiHidden = false
+    private var uiHidden = false
 
     internal val handler = Handler(Looper.getMainLooper())
     internal val saveTask = Runnable { saveNow() }
