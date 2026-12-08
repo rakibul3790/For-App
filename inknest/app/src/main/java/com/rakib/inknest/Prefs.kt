@@ -226,6 +226,57 @@ class Prefs(ctx: Context) {
     var symCount: Int
         get() = sp.getInt("sym_count", 6)
         set(v) { sp.edit().putInt("sym_count", v).apply() }
+    var rulerKind: Int
+        get() = sp.getInt("ruler_kind", 0)
+        set(v) { sp.edit().putInt("ruler_kind", v).apply() }
+    var rulerAngle: Float
+        get() = sp.getFloat("ruler_angle", 0f)
+        set(v) { sp.edit().putFloat("ruler_angle", v).apply() }
+    var rulerRx: Float
+        get() = sp.getFloat("ruler_rx", 0.3f)
+        set(v) { sp.edit().putFloat("ruler_rx", v).apply() }
+    var rulerRy: Float
+        get() = sp.getFloat("ruler_ry", 0.2f)
+        set(v) { sp.edit().putFloat("ruler_ry", v).apply() }
+    var rulerLen: Float
+        get() = sp.getFloat("ruler_len", 0.8f)
+        set(v) { sp.edit().putFloat("ruler_len", v).apply() }
+    var rulerCx: Float
+        get() = sp.getFloat("ruler_cx", 0.5f)
+        set(v) { sp.edit().putFloat("ruler_cx", v).apply() }
+    var rulerCy: Float
+        get() = sp.getFloat("ruler_cy", 0.5f)
+        set(v) { sp.edit().putFloat("ruler_cy", v).apply() }
+    var fillMode: Int
+        get() = sp.getInt("fill_mode", 0)
+        set(v) { sp.edit().putInt("fill_mode", v).apply() }
+    var cloneSize: Float
+        get() = sp.getFloat("clone_size", 40f)
+        set(v) { sp.edit().putFloat("clone_size", v).apply() }
+    var cloneHardness: Float
+        get() = sp.getFloat("clone_hardness", 0.5f)
+        set(v) { sp.edit().putFloat("clone_hardness", v).apply() }
+    var signatureOn: Boolean
+        get() = sp.getBoolean("sig_on", false)
+        set(v) { sp.edit().putBoolean("sig_on", v).apply() }
+    var signatureText: String
+        get() = sp.getString("sig_text", "") ?: ""
+        set(v) { sp.edit().putString("sig_text", v).apply() }
+    var signatureCorner: Int
+        get() = sp.getInt("sig_corner", 3)
+        set(v) { sp.edit().putInt("sig_corner", v).apply() }
+    var signatureOpacity: Float
+        get() = sp.getFloat("sig_opacity", 0.7f)
+        set(v) { sp.edit().putFloat("sig_opacity", v).apply() }
+    var signatureLight: Boolean
+        get() = sp.getBoolean("sig_light", false)
+        set(v) { sp.edit().putBoolean("sig_light", v).apply() }
+    var geminiKey: String
+        get() = sp.getString("gemini_key", "") ?: ""
+        set(v) { sp.edit().putString("gemini_key", v).apply() }
+    var practiceSeconds: Int
+        get() = sp.getInt("practice_seconds", 60)
+        set(v) { sp.edit().putInt("practice_seconds", v).apply() }
     var fillSampleAll: Boolean
         get() = sp.getBoolean("fill_all", true)
         set(v) = putB("fill_all", v)

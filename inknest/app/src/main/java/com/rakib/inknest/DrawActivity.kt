@@ -52,6 +52,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         const val REQ_PSD = 18
         const val REQ_PALETTE = 19
         const val REQ_COLOURING_PAGE = 20
+        const val REQ_SVG = 21
+        const val REQ_PRACTICE = 22
+        const val REQ_TRACE = 23
+        const val REQ_PALETTE_IMG = 24
     }
 
     internal var doc: Document? = null
@@ -135,6 +139,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     internal var timelinePanel: TimelinePanel? = null
     /** v8 step 8 — one floating window per reference image (was a single window). */
     internal val references = ArrayList<ReferenceWindow>()
+    internal var practice: PracticeSession? = null
     /** A failed timelapse capture is toasted once per drawing session, not per frame. */
     internal var tlErrorShown = false
     private var uiHidden = false
@@ -201,6 +206,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         ProjectStore.saveDoneListener = null
         if (::sound.isInitialized) try { sound.release() } catch (_: Throwable) { }
         timelapse?.shutdown()
+        practice = null
         saveReferences()
         super.onDestroy()
     }
@@ -420,6 +426,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         updateMinimap()
 
         for (w in references) { ui.addView(w.card); w.reclamp() }
+        practice?.let { ps ->
+            ps.window?.let { ui.addView(it.card); it.reclamp() }
+            ps.timerView?.let { ui.addView(it, flp(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(84) }) }
+        }
 
         applyCanvasSettings()
         canvas.tool = keepTool
@@ -539,6 +549,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         canvas.threeFingerAction = prefs.threeFingerAction
         canvas.longPressAction = prefs.longPressAction
         canvas.quickShape = prefs.quickShape
+        canvas.cloneSize = prefs.cloneSize; canvas.cloneHardness = prefs.cloneHardness
+        canvas.fillLasso = prefs.fillMode == 1
+        canvas.ruler.load(prefs)
         Symmetry.mode = prefs.symMode.coerceIn(1, 4); Symmetry.count = prefs.symCount.coerceIn(2, 12)
         canvas.liquifyMode = try { LiquifyMode.valueOf(prefs.liquifyMode) } catch (e: Exception) { LiquifyMode.PUSH }
         canvas.liquifySize = prefs.liquifySize
@@ -625,6 +638,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         tool(CanvasView.Tool.LIQUIFY, Icon.LIQUIFY, R.string.tool_liquify)
         // v8 step 4 — Text tool: tap to place text, tap text to edit it, drag to move it.
         tool(CanvasView.Tool.TEXT, Icon.TEXT, R.string.tool_text)
+        tool(CanvasView.Tool.CLONE, Icon.DUPLICATE, R.string.tool_clone)
         refBtn = IconButton(this, Icon.IMAGE, null, 23).onClick { toggleReference() }
         refBtn.contentDescription = getString(R.string.reference); refBtn.tooltipText = getString(R.string.reference)
         row.addView(refBtn, llp(dp(44), dp(44)))
@@ -849,6 +863,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     internal fun wireSliders() {
         sizeSlider.onChange = onChange@{ p ->
+            if (canvas.tool == CanvasView.Tool.CLONE) {
+                canvas.cloneSize = sliderToSize(p, 300f).coerceAtLeast(2f); prefs.cloneSize = canvas.cloneSize
+                updateSizeText(); canvas.previewSize = canvas.cloneSize * 2f; canvas.invalidate()
+                return@onChange
+            }
             if (canvas.tool == CanvasView.Tool.LIQUIFY) {
                 canvas.liquifySize = sliderToSize(p, 400f).coerceAtLeast(4f)
                 prefs.liquifySize = canvas.liquifySize
@@ -869,6 +888,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             brushPanel?.syncFromBrush()
         }
         opacitySlider.onChange = onChange@{ p ->
+            if (canvas.tool == CanvasView.Tool.CLONE) {
+                canvas.cloneHardness = p; prefs.cloneHardness = p
+                if (::opacityText.isInitialized) opacityText.text = "${(p * 100).roundToInt()}%"
+                return@onChange
+            }
             if (canvas.tool == CanvasView.Tool.LIQUIFY) {
                 canvas.liquifyStrength = max(0.02f, p); prefs.liquifyStrength = canvas.liquifyStrength
             } else {
@@ -975,6 +999,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         CanvasView.Tool.FILL -> "fill"; CanvasView.Tool.LIQUIFY -> "liquify"
         CanvasView.Tool.SELECT -> "select"; CanvasView.Tool.SHAPE -> "shapes"
         CanvasView.Tool.TEXT -> "text"
+        CanvasView.Tool.CLONE -> "clone"
         else -> "brush"
     }
 
@@ -1075,7 +1100,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     internal fun updateSizeText() {
         if (!sideSlidersActive || !::sizeText.isInitialized) return
-        val s = if (canvas.tool == CanvasView.Tool.LIQUIFY) canvas.liquifySize else currentBrush().size
+        val s = when (canvas.tool) { CanvasView.Tool.LIQUIFY -> canvas.liquifySize; CanvasView.Tool.CLONE -> canvas.cloneSize; else -> currentBrush().size }
         val num = if (s < 10f) String.format(Locale.US, "%.1f", s) else s.roundToInt().toString()
         sizeText.text = "$num px"
     }
@@ -1087,6 +1112,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             opacitySlider.value = canvas.liquifyStrength
             opacityCaption?.text = getString(R.string.strength)
             if (::opacityText.isInitialized) opacityText.text = "${(canvas.liquifyStrength * 100).roundToInt()}%"
+            updateSizeText()
+            return
+        }
+        if (canvas.tool == CanvasView.Tool.CLONE) {
+            sizeSlider.value = sizeToSlider(canvas.cloneSize, 300f)
+            opacitySlider.value = canvas.cloneHardness
+            opacityCaption?.text = getString(R.string.hardness)
+            if (::opacityText.isInitialized) opacityText.text = "${(canvas.cloneHardness * 100).roundToInt()}%"
             updateSizeText()
             return
         }
@@ -1113,13 +1146,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (!same && canvas.floating != null) canvas.commitSelection()
         val own = ownPanel(t)
         if (same && openIfSame) togglePanel(own)
-        else if (openPanel in listOf("brush", "fill", "liquify", "select", "shapes", "text")) {
+        else if (openPanel in listOf("brush", "fill", "liquify", "select", "shapes", "text", "clone")) {
             if (own == "brush" && openPanel == "brush") showPanel("brush") else closePanel()
         }
         if (!same && t == CanvasView.Tool.SELECT) flash(getString(R.string.select_hint_short))
         if (!same && t == CanvasView.Tool.SHAPE) flash(getString(R.string.shapes_hint_short))
         if (!same && t == CanvasView.Tool.LIQUIFY) flash(getString(R.string.liquify_hint_short))
         if (!same && t == CanvasView.Tool.TEXT) flash(getString(R.string.text_hint_short))
+        if (!same && t == CanvasView.Tool.CLONE) flash(getString(if (canvas.cloneSetArmed) R.string.clone_hint_short else R.string.clone_ready))
     }
 
     fun setColor(c: Int) {
@@ -1308,6 +1342,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             "more" -> morePanel(d)
             "adjust" -> adjustPanel(d)
             "filter" -> filterPanel(d)
+            "clone" -> clonePanel()
+            "history" -> historyPanel(d)
+            "ai" -> aiPanel()
             else -> return
         }
         panelHost.addView(v, FrameLayout.LayoutParams(MATCH, WRAP))
@@ -1349,6 +1386,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     internal fun fillPanel(): View {
         val c = vbox()
         c.addView(label(getString(R.string.fill_hint), 12f, C.TEXT2))
+        c.addView(label(getString(R.string.fill_mode), 13f).apply { setPadding(0, dp(6), 0, dp(4)) })
+        val fmodes = listOf(0 to R.string.fill_mode_tap, 1 to R.string.fill_mode_lasso, 2 to R.string.fill_mode_replace)
+        c.addView(buttonGrid(3, fmodes.map { (v, res) -> chip(getString(res), prefs.fillMode == v) {
+            prefs.fillMode = v; canvas.fillLasso = v == 1; showPanel("fill") } }))
+        c.addView(label(getString(when (prefs.fillMode) { 1 -> R.string.fill_mode_lasso_hint; 2 -> R.string.fill_mode_replace_hint; else -> R.string.fill_mode_tap_hint }), 11f, C.TEXT2))
         c.addView(label(getString(R.string.fill_style), 13f).apply { setPadding(0, dp(6), 0, dp(4)) })
         val styles = listOf(0 to R.string.fill_solid, 1 to R.string.fill_linear, 2 to R.string.fill_radial)
         c.addView(buttonGrid(3, styles.map { (v, res) -> chip(getString(res), prefs.fillGradient == v) { prefs.fillGradient = v; showPanel("fill") } }))
@@ -1662,6 +1704,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         c.addView(sectionTitle(getString(R.string.drawing_helpers)))
         c.addView(switchRow(getString(R.string.quick_shape), canvas.quickShape) { canvas.quickShape = it; prefs.quickShape = it })
         c.addView(label(getString(R.string.quick_shape_hint), 11f, C.TEXT2))
+        c.addView(sectionTitle(getString(R.string.ruler_section)))
+        val rk = listOf(Ruler.OFF to R.string.ruler_off, Ruler.LINE to R.string.ruler_line, Ruler.ELLIPSE to R.string.ruler_ellipse)
+        c.addView(buttonGrid(3, rk.map { (v, res) -> chip(getString(res), canvas.ruler.kind == v) {
+            canvas.ruler.kind = v; canvas.ruler.save(prefs); canvas.invalidate(); showPanel("grid") } }))
+        if (canvas.ruler.kind != Ruler.OFF) {
+            c.addView(sliderRow(getString(R.string.ruler_angle), 180, ((canvas.ruler.angle % 180 + 180) % 180).roundToInt(), { "$it°" }) {
+                canvas.ruler.angle = it.toFloat(); canvas.ruler.save(prefs); canvas.invalidate() })
+            if (canvas.ruler.kind == Ruler.LINE) {
+                c.addView(sliderRow(getString(R.string.ruler_length), 100, (canvas.ruler.len * 100).roundToInt(), { "$it%" }) {
+                    canvas.ruler.len = max(0.05f, it / 100f); canvas.ruler.save(prefs); canvas.invalidate() })
+            } else {
+                c.addView(sliderRow(getString(R.string.ruler_width), 100, (canvas.ruler.rx * 100).roundToInt(), { "$it%" }) {
+                    canvas.ruler.rx = max(0.02f, it / 100f); canvas.ruler.save(prefs); canvas.invalidate() })
+                c.addView(sliderRow(getString(R.string.ruler_height), 100, (canvas.ruler.ry * 100).roundToInt(), { "$it%" }) {
+                    canvas.ruler.ry = max(0.02f, it / 100f); canvas.ruler.save(prefs); canvas.invalidate() })
+            }
+            c.addView(actionButton(getString(R.string.ruler_center)) { canvas.ruler.cx = 0.5f; canvas.ruler.cy = 0.5f; canvas.ruler.save(prefs); canvas.invalidate() }, llp(MATCH, WRAP))
+            c.addView(label(getString(R.string.ruler_hint), 11f, C.TEXT2))
+        }
         c.addView(switchRow(getString(R.string.symmetry), canvas.symmetry) { canvas.symmetry = it; canvas.invalidate(); showPanel("grid") })
         if (canvas.symmetry) {
             val modes = listOf(Symmetry.VERTICAL to R.string.sym_vertical, Symmetry.HORIZONTAL to R.string.sym_horizontal,
@@ -1747,6 +1808,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 timelapse?.clear(); flash(getString(R.string.tl_cleared)); handler.postDelayed({ if (openPanel == "export") showPanel("export") }, 300)
             }
         }, llp(MATCH, WRAP))
+        c.addView(sectionTitle(getString(R.string.export_svg)))
+        c.addView(actionButton(getString(R.string.export_svg_btn)) {
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/svg+xml").putExtra(Intent.EXTRA_TITLE, ImageUtil.safeName(name) + ".svg")
+            startActivityForResult(i, REQ_SVG)
+        }, llp(MATCH, WRAP))
+        c.addView(label(getString(R.string.export_svg_hint), 11f, C.TEXT2).apply { setPadding(0, dp(6), 0, 0) })
         c.addView(sectionTitle(getString(R.string.export_psd)))
         c.addView(actionButton(getString(R.string.export_psd_btn)) {
             val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -1828,6 +1896,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             actionButton(getString(R.string.export)) { showPanel("export") },
             actionButton(getString(R.string.adjustments)) { showPanel("adjust") },
             actionButton(getString(R.string.filters)) { showPanel("filter") },
+            actionButton(getString(R.string.history)) { showPanel("history") },
+            actionButton(getString(R.string.canvas_size)) { canvasSizeDialog() },
+            actionButton(getString(R.string.ai_helper)) { showPanel("ai") },
+            actionButton(getString(R.string.practice)) { startPracticePicker() },
             actionButton(getString(R.string.import_image_layer)) { requestLayerImage() },
             actionButton(getString(R.string.settings)) { openSettings() }
         )))
@@ -2169,6 +2241,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     override fun onFillAt(x: Int, y: Int) {
+        if (prefs.fillMode == 2) { replaceColourAt(x, y); return }
         val d = doc ?: return
         if (d.colouringMode) {
             val lineArt = d.lineArtLayer()
@@ -2521,6 +2594,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     }
 
     override fun onNothingSelected() = flash(getString(R.string.sel_nothing))
+    override fun onLassoFill(pts: FloatArray) = lassoFill(pts)
+    override fun onCloneSourceSet() = flash(getString(R.string.clone_source_set))
+    override fun onCloneNeedsSource() = flash(getString(R.string.clone_hint_short))
+    override fun onRulerMoved() { canvas.ruler.save(prefs) }
 
     override fun onGuidesChanged() {
         canvas.guides.save(prefs)
@@ -2566,6 +2643,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     internal var filterBlur = 4
     internal var filterSharp = 50
     internal var filterNoise = 30
+    internal var filterCurve = 100
+    internal var filterLevels = 100
+    internal var filterMap = 100
     // ------------------------------------------------------------ drawing sounds
 
     override fun onSoundStart(brush: Brush, kind: ToolKind) {
@@ -2638,6 +2718,13 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == REQ_PRACTICE) {
+            val list = ArrayList<Uri>()
+            data.clipData?.let { cd -> for (i in 0 until cd.itemCount) list.add(cd.getItemAt(i).uri) }
+            if (list.isEmpty()) data.data?.let { list.add(it) }
+            startPractice(list)
+            return
+        }
         if (requestCode == REQ_BRUSH_FILE) {
             val list = ArrayList<Uri>()
             data.clipData?.let { cd -> for (i in 0 until cd.itemCount) list.add(cd.getItemAt(i).uri) }
@@ -2655,6 +2742,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
                 }
             }
             REQ_PSD -> exportPsd(uri)
+            REQ_SVG -> exportSvg(uri)
+            REQ_TRACE -> loadTrace(uri)
+            REQ_PALETTE_IMG -> colorPanel?.paletteFromImage(uri)
             REQ_PALETTE -> colorPanel?.importPalette(uri)
             REQ_REF -> worker.execute {
                 val b = ImageUtil.decode(this, uri, 2048)
@@ -2763,6 +2853,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         worker.execute {
             val bmp = try { Renderer.renderComposite(d, paper, 1f) } catch (e: Throwable) { null }
             if (bmp == null) { runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(R.string.err_memory)) } }; return@execute }
+            try { Signature.apply(prefs, bmp) } catch (_: Throwable) { }
             val ok = ImageUtil.saveToGallery(this, bmp, base, jpg)
             bmp.recycle()
             runOnUiThread { if (!isFinishing && !isDestroyed) { showBusy(false); toast(getString(if (ok) R.string.saved_gallery else R.string.err_save)) } }

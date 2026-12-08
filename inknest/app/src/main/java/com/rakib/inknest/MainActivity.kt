@@ -146,6 +146,17 @@ class MainActivity : BaseActivity() {
     }
 
     private fun handleIntent(i: Intent?) {
+        when (i?.getStringExtra("widget")) {
+            "new" -> { i.removeExtra("widget"); newCanvasDialog(); return }
+            "continue" -> {
+                i.removeExtra("widget")
+                worker.execute {
+                    val last = try { ProjectStore.list(this).filter { !it.trashed }.maxByOrNull { it.modified } } catch (_: Throwable) { null }
+                    runOnUiThread { if (last != null) open(last.id) else newCanvasDialog() }
+                }
+                return
+            }
+        }
         if (i?.action == Intent.ACTION_VIEW) {
             val u = i.data ?: return
             i.action = null

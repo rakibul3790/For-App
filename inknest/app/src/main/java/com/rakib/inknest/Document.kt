@@ -593,6 +593,11 @@ class UndoManager(private val doc: Document) {
         e.swap(doc); redoStack.addLast(e); onChange?.invoke(); return true
     }
 
+    /** Oldest first. */
+    fun undoEntries(): List<UndoEntry> = undoStack.toList()
+    /** Next redo last. */
+    fun redoEntries(): List<UndoEntry> = redoStack.toList()
+
     fun redo(): Boolean {
         val e = redoStack.removeLastOrNull() ?: return false
         e.swap(doc); undoStack.addLast(e); onChange?.invoke(); return true

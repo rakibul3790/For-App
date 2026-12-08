@@ -176,6 +176,9 @@ internal fun DrawActivity.filterAmount(): Float = when (filterKind) {
     Filters.Kind.BLUR -> filterBlur.toFloat()
     Filters.Kind.SHARPEN -> filterSharp / 100f
     Filters.Kind.NOISE -> filterNoise / 100f
+    Filters.Kind.CURVES -> (filterCurve - 100) / 100f
+    Filters.Kind.LEVELS -> filterLevels / 100f
+    Filters.Kind.GRADIENT_MAP -> filterMap / 100f
 }
 
 
@@ -231,8 +234,12 @@ internal fun DrawActivity.filterPanel(d: Document): View {
     val kindNames = listOf(
         Filters.Kind.BLUR to R.string.filter_blur,
         Filters.Kind.SHARPEN to R.string.filter_sharpen,
-        Filters.Kind.NOISE to R.string.filter_noise
+        Filters.Kind.NOISE to R.string.filter_noise,
+        Filters.Kind.CURVES to R.string.filter_curves,
+        Filters.Kind.LEVELS to R.string.filter_levels,
+        Filters.Kind.GRADIENT_MAP to R.string.filter_gradient_map
     )
+    Filters.mapDark = color; Filters.mapLight = 0xFFFFFFFF.toInt()
     c.addView(buttonGrid(3, kindNames.map { (k, res) ->
         chip(getString(res), filterKind == k) { filterKind = k; showPanel("filter") }
     }), llp(MATCH, WRAP).apply { topMargin = dp(8) })
@@ -246,9 +253,23 @@ internal fun DrawActivity.filterPanel(d: Document): View {
         Filters.Kind.NOISE -> c.addView(sliderRow(getString(R.string.filter_noise), 100, filterNoise, { "$it%" }) {
             filterNoise = it; refreshPreview()
         })
+        Filters.Kind.CURVES -> {
+            c.addView(sliderRow(getString(R.string.filter_curves), 200, filterCurve, { String.format(java.util.Locale.US, "%+d", it - 100) }) {
+                filterCurve = it; refreshPreview()
+            })
+            c.addView(label(getString(R.string.filter_curves_hint), 11f, C.TEXT2))
+        }
+        Filters.Kind.LEVELS -> {
+            c.addView(sliderRow(getString(R.string.filter_levels), 100, filterLevels, { "$it%" }) { filterLevels = it; refreshPreview() })
+            c.addView(label(getString(R.string.filter_levels_hint), 11f, C.TEXT2))
+        }
+        Filters.Kind.GRADIENT_MAP -> {
+            c.addView(sliderRow(getString(R.string.filter_gradient_map), 100, filterMap, { "$it%" }) { filterMap = it; refreshPreview() })
+            c.addView(label(getString(R.string.filter_gradient_map_hint), 11f, C.TEXT2))
+        }
     }
     c.addView(buttonGrid(2, listOf(
-        actionButton(getString(R.string.reset)) { filterBlur = 4; filterSharp = 50; filterNoise = 30; showPanel("filter") },
+        actionButton(getString(R.string.reset)) { filterBlur = 4; filterSharp = 50; filterNoise = 30; filterCurve = 100; filterLevels = 100; filterMap = 100; showPanel("filter") },
         actionButton(getString(R.string.apply), primary = true) { applyFilter(d, layer) }
     )), llp(MATCH, WRAP).apply { topMargin = dp(8) })
     refreshPreview()
@@ -259,7 +280,7 @@ internal fun DrawActivity.filterPanel(d: Document): View {
 internal fun DrawActivity.applyFilter(d: Document, layer: Layer) {
     if (layer.isAdjustment || layer.locked || !layer.visible || !d.shownInGroup(layer)) { onLayerBlocked(); return }
     val amount = filterAmount()
-    if ((filterKind == Filters.Kind.BLUR && filterBlur == 0) || (filterKind != Filters.Kind.BLUR && amount <= 0f)) { closePanel(); return }
+    if ((filterKind == Filters.Kind.BLUR && filterBlur == 0) || (filterKind == Filters.Kind.CURVES && amount == 0f) || (filterKind != Filters.Kind.BLUR && filterKind != Filters.Kind.CURVES && amount <= 0f)) { closePanel(); return }
     var tx0 = d.cols; var tx1 = -1; var ty0 = d.rows; var ty1 = -1
     for (i in layer.tiles.indices) {
         if (layer.tiles[i] == null) continue

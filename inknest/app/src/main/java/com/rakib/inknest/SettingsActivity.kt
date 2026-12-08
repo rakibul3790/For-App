@@ -21,7 +21,7 @@ import kotlin.math.exp
 import kotlin.math.pow
 
 class SettingsActivity : BaseActivity() {
-    companion object { const val REQ_TREE = 21; const val REQ_SOUND = 22 }
+    companion object { const val REQ_TREE = 21; const val REQ_SOUND = 22; const val REQ_BACKUP_FILE = 23; const val REQ_RESTORE_FILE = 24 }
 
     private lateinit var body: LinearLayout
     /** v8 step 8 — storage numbers, measured once on a worker thread (a disk walk). */
@@ -270,6 +270,25 @@ class SettingsActivity : BaseActivity() {
         if (tree != null) row(files, Icon.CLOSE, getString(R.string.clear_export_folder), null, null) { prefs.exportTree = null; build() }
         row(files, Icon.INFO, getString(R.string.files), getString(R.string.export_folder_hint), null)
 
+        val sig = group(getString(R.string.signature_section))
+        switchRow(sig, Icon.DRAW, getString(R.string.signature_on), getString(R.string.signature_on_hint), prefs.signatureOn) { prefs.signatureOn = it }
+        row(sig, Icon.PENCIL, getString(R.string.signature_text), prefs.signatureText.ifEmpty { getString(R.string.signature_text_none) }, chevron()) {
+            askText(getString(R.string.signature_text), prefs.signatureText) { prefs.signatureText = it.trim(); build() }
+        }
+        val corners = listOf(R.string.corner_tl, R.string.corner_tr, R.string.corner_bl, R.string.corner_br)
+        row(sig, Icon.MOVE, getString(R.string.signature_corner), null, valueText(getString(corners[prefs.signatureCorner.coerceIn(0, 3)]))) {
+            dialogBuilder().setTitle(R.string.signature_corner).setItems(corners.map { getString(it) }.toTypedArray()) { _, w -> prefs.signatureCorner = w; build() }.show()
+        }
+        switchRow(sig, Icon.BRIGHTNESS, getString(R.string.signature_light), null, prefs.signatureLight) { prefs.signatureLight = it }
+        val so = sliderRow(getString(R.string.opacity), 100, (prefs.signatureOpacity * 100).toInt(), { "$it%" }) { prefs.signatureOpacity = it / 100f }
+        so.setPadding(dp(60), dp(4), dp(12), dp(8))
+        sig.addView(so, llp(MATCH, WRAP))
+
+        val ai = group(getString(R.string.ai_helper))
+        row(ai, Icon.INFO, getString(R.string.ai_key_title), if (prefs.geminiKey.isBlank()) getString(R.string.ai_key_none) else getString(R.string.ai_key_set), chevron()) {
+            askGeminiKeyDialog(prefs) { build() }
+        }
+
         val bk = group(getString(R.string.backup_section))
         val si = storageInfo
         val last = si?.lastBackup ?: 0L
@@ -286,6 +305,15 @@ class SettingsActivity : BaseActivity() {
                     build()
                 }
             }
+        }
+        row(bk, Icon.EXPORT, getString(R.string.backup_drive), getString(R.string.backup_drive_hint), chevron()) {
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, "InkNest_backup_" + java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(java.util.Date()) + ".zip")
+            startActivityForResult(i, REQ_BACKUP_FILE)
+        }
+        row(bk, Icon.IMPORT, getString(R.string.restore_drive), getString(R.string.restore_drive_hint), chevron()) {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            startActivityForResult(i, REQ_RESTORE_FILE)
         }
         row(bk, Icon.RESTORE, getString(R.string.backup_restore), getString(R.string.backup_restore_hint, si?.backupCount ?: 0), chevron()) { showRestoreDialog() }
         row(bk, Icon.FOLDER, getString(R.string.storage_used),
@@ -349,6 +377,24 @@ class SettingsActivity : BaseActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
+        if ((requestCode == REQ_BACKUP_FILE || requestCode == REQ_RESTORE_FILE) && resultCode == RESULT_OK && uri != null) {
+            toast(getString(R.string.working))
+            ProjectStore.io.execute {
+                val n = try {
+                    if (requestCode == REQ_BACKUP_FILE) contentResolver.openOutputStream(uri)?.use { BackupZip.writeAll(this, it) } ?: -1
+                    else contentResolver.openInputStream(uri)?.use { BackupZip.restoreAll(this, it) } ?: -1
+                } catch (e: Throwable) { -1 }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    toast(when {
+                        n < 0 -> getString(R.string.backup_failed)
+                        requestCode == REQ_BACKUP_FILE -> getString(R.string.backup_drive_done, n)
+                        else -> getString(R.string.restore_drive_done, n)
+                    })
+                }
+            }
+            return
+        }
         if (requestCode == REQ_SOUND && resultCode == RESULT_OK && uri != null) {
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

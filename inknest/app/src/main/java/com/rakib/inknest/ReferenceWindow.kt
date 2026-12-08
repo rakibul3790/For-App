@@ -48,6 +48,7 @@ class ReferenceWindow(
         val head = a.hbox()
         titleTv = a.label(a.getString(R.string.reference), 12f, C.TEXT, true).apply { maxLines = 1 }
         head.addView(titleTv, llp(0, WRAP, 1f).apply { leftMargin = a.dp(4) })
+        head.addView(IconButton(a, Icon.TUNE, null, 18).onClick { toolsMenu() }.apply { tooltipText = a.getString(R.string.ref_tools) }, llp(a.dp(30), a.dp(30)))
         head.addView(IconButton(a, Icon.FLIP, null, 18).onClick { flip() }, llp(a.dp(30), a.dp(30)))
         head.addView(IconButton(a, Icon.ROTATE, null, 18).onClick { rotate() }, llp(a.dp(30), a.dp(30)))
         head.addView(IconButton(a, Icon.IMAGE, null, 18).onClick { a.pickReferenceImage() }, llp(a.dp(30), a.dp(30)))
@@ -228,10 +229,146 @@ class ReferenceWindow(
         Canvas(t).drawBitmap(b, mtx, null)
         val old = bmp
         bmp = t
-        image.setImageBitmap(t)
+        faceLines = null
+        refreshDisplay()
         if (old != null && old !== t) { try { old.recycle() } catch (_: Throwable) { } }
         image.alpha = state.opacity
         image.post { fit() }
+    }
+
+    // ------------------------------------------------------------ tools: tones, face guide, trace, palette
+
+    /** 0 = normal picture, 3..5 = simplified grey tones. */
+    private var tones = 0
+    /** Face guide lines in picture pixels: x0,y0,x1,y1 per line. */
+    private var faceLines: FloatArray? = null
+    private var faceOval: RectF? = null
+    private var shown: Bitmap? = null
+
+    private fun refreshDisplay() {
+        val b = bmp ?: return
+        var out = if (tones > 0) ImageTools.posterize(b, tones) else null
+        val fl = faceLines
+        if (fl != null) {
+            val o = out ?: b.copy(Bitmap.Config.ARGB_8888, true)
+            val c = Canvas(o)
+            val w = max(2f, min(o.width, o.height) / 220f)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = w; color = 0xFFE53935.toInt() }
+            var i = 0
+            while (i + 3 < fl.size) { c.drawLine(fl[i], fl[i + 1], fl[i + 2], fl[i + 3], p); i += 4 }
+            faceOval?.let { p.color = 0xFF1E88E5.toInt(); c.drawOval(it, p) }
+            out = o
+        }
+        val prev = shown
+        shown = out
+        image.setImageBitmap(out ?: b)
+        if (prev != null && prev !== out) try { prev.recycle() } catch (_: Throwable) { }
+    }
+
+    private fun toolsMenu() {
+        val items = arrayOf(
+            a.getString(R.string.ref_face_guide), a.getString(R.string.ref_face_to_canvas),
+            a.getString(R.string.ref_tones), a.getString(R.string.ref_trace),
+            a.getString(R.string.ref_trace_stop), a.getString(R.string.ref_palette)
+        )
+        a.dialogBuilder().setTitle(R.string.ref_tools).setItems(items) { _, w ->
+            when (w) {
+                0 -> if (faceLines != null) { faceLines = null; faceOval = null; refreshDisplay() } else detectFace(false)
+                1 -> detectFace(true)
+                2 -> {
+                    val opts = arrayOf(a.getString(R.string.ref_tones_off), "3", "4", "5")
+                    a.dialogBuilder().setTitle(R.string.ref_tones).setItems(opts) { _, k -> tones = if (k == 0) 0 else k + 2; refreshDisplay() }.show()
+                }
+                3 -> bmp?.let { a.setTrace(it.copy(Bitmap.Config.ARGB_8888, false)) }
+                4 -> a.setTrace(null)
+                5 -> bmp?.let { b ->
+                    val cols = ImageTools.palette(b, 8)
+                    if (cols.isEmpty()) return@let
+                    val store = a.colorSets(); val sets = store.userSets()
+                    var nm = a.getString(R.string.ref_palette_name); var k = 2
+                    while (!store.isSetNameFree(nm)) nm = a.getString(R.string.ref_palette_name) + " " + k++
+                    sets[nm] = cols.toMutableList(); store.saveSets(sets)
+                    a.flash(a.getString(R.string.ai_set_saved, nm))
+                }
+            }
+        }.show()
+    }
+
+    /** Finds the face with ML Kit and draws proportion guides (eye line, nose, mouth, centre, thirds). */
+    private fun detectFace(toCanvas: Boolean) {
+        val b = bmp ?: return
+        a.flash(a.getString(R.string.ref_face_looking))
+        val opts = com.google.mlkit.vision.face.FaceDetectorOptions.Builder()
+            .setPerformanceMode(com.google.mlkit.vision.face.FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+            .setLandmarkMode(com.google.mlkit.vision.face.FaceDetectorOptions.LANDMARK_MODE_ALL)
+            .setContourMode(com.google.mlkit.vision.face.FaceDetectorOptions.CONTOUR_MODE_ALL)
+            .build()
+        val det = com.google.mlkit.vision.face.FaceDetection.getClient(opts)
+        det.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b, 0))
+            .addOnSuccessListener { faces ->
+                val f = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+                if (f == null) { a.flash(a.getString(R.string.ref_face_none)); return@addOnSuccessListener }
+                val L = com.google.mlkit.vision.face.FaceLandmark
+                fun lm(t: Int) = f.getLandmark(t)?.position
+                val le = lm(L.LEFT_EYE); val re = lm(L.RIGHT_EYE); val nose = lm(L.NOSE_BASE)
+                val ml = lm(L.MOUTH_LEFT); val mr = lm(L.MOUTH_RIGHT); val mb = lm(L.MOUTH_BOTTOM)
+                val box = f.boundingBox
+                val oval = f.getContour(com.google.mlkit.vision.face.FaceContour.FACE)?.points
+                val r = if (oval != null && oval.isNotEmpty()) RectF(oval.minOf { it.x }, oval.minOf { it.y }, oval.maxOf { it.x }, oval.maxOf { it.y })
+                    else RectF(box)
+                val lines = ArrayList<Float>()
+                val ext = r.width() * 0.15f
+                fun hline(y: Float) { lines.add(r.left - ext); lines.add(y); lines.add(r.right + ext); lines.add(y) }
+                if (le != null && re != null) { lines.add(le.x - ext); lines.add(le.y); lines.add(re.x + ext); lines.add(re.y) }
+                nose?.let { hline(it.y) }
+                if (ml != null && mr != null) { lines.add(ml.x - ext / 2); lines.add(ml.y); lines.add(mr.x + ext / 2); lines.add(mr.y) }
+                mb?.let { hline(it.y) }
+                // centre line through the middle of the eyes and the nose
+                val cx = if (le != null && re != null) (le.x + re.x) / 2f else r.centerX()
+                lines.add(cx); lines.add(r.top - ext); lines.add(cx); lines.add(r.bottom + ext)
+                // brow line: one third from the top of the face oval
+                hline(r.top + r.height() / 3f)
+                // eye width markers
+                if (le != null && re != null) {
+                    val eyeW = kotlin.math.abs(re.x - le.x) / 2f
+                    for (x in listOf(le.x - eyeW / 2, le.x + eyeW / 2, re.x - eyeW / 2, re.x + eyeW / 2)) { lines.add(x); lines.add(le.y - eyeW / 3); lines.add(x); lines.add(le.y + eyeW / 3) }
+                }
+                faceLines = lines.toFloatArray(); faceOval = r
+                refreshDisplay()
+                if (toCanvas) sendFaceToCanvas(b.width, b.height)
+                else a.flash(a.getString(R.string.ref_face_found))
+            }
+            .addOnFailureListener { a.flash(a.getString(R.string.ref_face_none)) }
+            .addOnCompleteListener { try { det.close() } catch (_: Throwable) { } }
+    }
+
+    /** Copies the face guide onto the canvas as custom grid lines (picture fitted to the canvas). */
+    private fun sendFaceToCanvas(iw: Int, ih: Int) {
+        val d = a.doc ?: return
+        val fl = faceLines ?: return
+        val s = min(d.width / iw.toFloat(), d.height / ih.toFloat())
+        val ox = (d.width - iw * s) / 2f; val oy = (d.height - ih * s) / 2f
+        val g = a.canvas.guides
+        g.custom.clear()
+        var i = 0
+        while (i + 3 < fl.size) {
+            g.custom.add(floatArrayOf((ox + fl[i] * s) / d.width, (oy + fl[i + 1] * s) / d.height, (ox + fl[i + 2] * s) / d.width, (oy + fl[i + 3] * s) / d.height))
+            i += 4
+        }
+        faceOval?.let { r ->
+            // the oval as 24 short segments
+            val cx = ox + r.centerX() * s; val cy = oy + r.centerY() * s; val rx = r.width() * s / 2f; val ry = r.height() * s / 2f
+            for (k in 0 until 24) {
+                val t0 = Math.PI * 2 * k / 24; val t1 = Math.PI * 2 * (k + 1) / 24
+                g.custom.add(floatArrayOf(((cx + rx * Math.cos(t0)) / d.width).toFloat(), ((cy + ry * Math.sin(t0)) / d.height).toFloat(),
+                    ((cx + rx * Math.cos(t1)) / d.width).toFloat(), ((cy + ry * Math.sin(t1)) / d.height).toFloat()))
+            }
+        }
+        g.type = GridType.CUSTOM
+        g.save(a.prefs)
+        a.canvas.invalidate()
+        a.onGuidesChanged()
+        a.flash(a.getString(R.string.ref_face_sent))
     }
 
     fun flip() {
@@ -293,6 +430,8 @@ class ReferenceWindow(
         image.setImageBitmap(null)
         bmp?.let { try { it.recycle() } catch (_: Throwable) { } }
         bmp = null
+        shown?.let { try { it.recycle() } catch (_: Throwable) { } }
+        shown = null
         base?.let { try { it.recycle() } catch (_: Throwable) { } }
         base = null
     }

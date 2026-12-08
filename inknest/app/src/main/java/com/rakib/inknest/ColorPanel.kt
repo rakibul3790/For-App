@@ -234,6 +234,15 @@ class ColorPanel(private val a: DrawActivity) {
         }, llp(WRAP, WRAP).apply { topMargin = a.dp(10) })
         if (showSliders) body.addView(sliders())
 
+        // Colour harmony: partners of the current colour (tap one to use it)
+        body.addView(a.sectionTitle(a.getString(R.string.harmony)))
+        val hk = listOf(R.string.harmony_comp, R.string.harmony_analog, R.string.harmony_triad, R.string.harmony_split)
+        val hrow = a.hbox()
+        hk.forEachIndexed { i, res -> hrow.addView(a.chip(a.getString(res), harmonyKind == i) { harmonyKind = i; build() }, llp(WRAP, WRAP).apply { rightMargin = a.dp(6) }) }
+        val hs = android.widget.HorizontalScrollView(a); hs.isHorizontalScrollBarEnabled = false; hs.addView(hrow)
+        body.addView(hs, llp(MATCH, WRAP))
+        body.addView(swatchGrid(ImageTools.harmony(a.color, harmonyKind).toIntArray(), 6, null))
+
         val hist = a.prefs.history
         if (hist.isNotEmpty()) {
             body.addView(a.sectionTitle(a.getString(R.string.recent_colors)))
@@ -347,6 +356,10 @@ class ColorPanel(private val a: DrawActivity) {
                 saveSets(sets); a.prefs.activePalette = t; palettePage = false; build()
             }
         }, llp(MATCH, WRAP).apply { topMargin = a.dp(10) })
+        body.addView(a.actionButton(a.getString(R.string.palette_from_image)) {
+            val i = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("image/*")
+            a.startActivityForResult(i, DrawActivity.REQ_PALETTE_IMG)
+        }, llp(MATCH, WRAP).apply { topMargin = a.dp(6) })
         body.addView(a.actionButton(a.getString(R.string.import_palette)) {
             val i = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
             a.startActivityForResult(i, DrawActivity.REQ_PALETTE)
@@ -355,6 +368,24 @@ class ColorPanel(private val a: DrawActivity) {
     }
 
     /** Adds a colour set from an .ase / .aco / .gpl / .txt (hex) file. */
+    private var harmonyKind = 0
+
+    /** Builds a colour set from the main colours of a picture. */
+    fun paletteFromImage(uri: android.net.Uri) {
+        val b = try { ImageUtil.decode(a, uri, 512) } catch (_: Throwable) { null }
+        if (b == null) { a.toast(a.getString(R.string.err_image)); return }
+        val cols = ImageTools.palette(b, 8); b.recycle()
+        if (cols.isEmpty()) { a.toast(a.getString(R.string.palette_import_failed)); return }
+        val sets = userSets()
+        var n = a.getString(R.string.ref_palette_name); var k = 2
+        while (!isSetNameFree(n)) n = a.getString(R.string.ref_palette_name) + " " + k++
+        sets[n] = cols.toMutableList()
+        saveSets(sets)
+        a.prefs.activePalette = n
+        a.toast(a.getString(R.string.palette_imported, cols.size))
+        build()
+    }
+
     fun importPalette(uri: android.net.Uri) {
         val name = try {
             a.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->

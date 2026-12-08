@@ -53,9 +53,17 @@ class CanvasView(ctx: Context) : View(ctx) {
         fun onSoundSpeed(pxPerSec: Float)
         fun onSoundStop()
         fun onNothingSelected()
+        /** Lasso fill: a loop was drawn with the Fill tool (doc px, x,y pairs). */
+        fun onLassoFill(pts: FloatArray)
+        /** Clone tool: the source spot was set. */
+        fun onCloneSourceSet()
+        /** Clone tool: tried to draw before a source was set. */
+        fun onCloneNeedsSource()
+        /** The ruler was dragged to a new place. */
+        fun onRulerMoved()
     }
 
-    enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY, SELECT, SHAPE, TEXT }
+    enum class Tool { BRUSH, SMUDGE, ERASER, FILL, LIQUIFY, SELECT, SHAPE, TEXT, CLONE }
 
     companion object {
         private const val M_NONE = 0
@@ -75,6 +83,9 @@ class CanvasView(ctx: Context) : View(ctx) {
         private const val M_QUICK = 12
         /** v8 step 10 — dragging a perspective grid's vanishing-point handle. */
         private const val M_VP = 13
+        private const val M_FILL_LASSO = 14
+        private const val M_RULER = 15
+        private const val M_CLONE = 16
     }
 
     var listener: Listener? = null
@@ -86,6 +97,27 @@ class CanvasView(ctx: Context) : View(ctx) {
     /** True when the phone has a pen and "S Pen Only" is on: fingers never draw. */
     var spenOnly = false
     var symmetry = false
+    /** Ruler / ellipse stencil lying on the canvas. */
+    val ruler = Ruler()
+    /** Photo shown faintly under the layers for tracing (never exported). */
+    var traceBitmap: android.graphics.Bitmap? = null
+        set(v) { field = v; invalidate() }
+    var traceAlpha = 0.35f
+    /** Fill tool draws a loop instead of tapping. */
+    var fillLasso = false
+    /** Clone tool settings and state. */
+    var cloneSize = 40f
+    var cloneHardness = 0.5f
+    var cloneSetArmed = true
+    private var cloneSrcX = Float.NaN; private var cloneSrcY = Float.NaN
+    private var cloneOff: FloatArray? = null
+    private var clone: CloneEngine? = null
+    private val fillPath = android.graphics.Path()
+    private val fillPts = ArrayList<Float>()
+    private var rulerLastX = 0f; private var rulerLastY = 0f
+    private var rulerSnap = false
+    private var lastCloneX = 0f; private var lastCloneY = 0f
+    fun resetCloneSource() { cloneSrcX = Float.NaN; cloneSrcY = Float.NaN; cloneOff = null; cloneSetArmed = true; invalidate() }
         set(v) { field = v; invalidate() }
     val guides = Guides()
     /** When on, each stroke adds a straight custom guide line instead of drawing. */
@@ -390,12 +422,32 @@ class CanvasView(ctx: Context) : View(ctx) {
         c.save()
         c.clipRect(0f, 0f, dw, dh)
         Renderer.drawPaper(c, d)
+        traceBitmap?.let { tb ->
+            if (!tb.isRecycled) {
+                val tp = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (traceAlpha * 255).toInt().coerceIn(0, 255) }
+                c.drawBitmap(tb, ImageTools.fitInto(tb, d.width, d.height), tp)
+            }
+        }
         vis.set(0f, 0f, width.toFloat(), height.toFloat())
         inv.mapRect(vis)
         if (!vis.intersect(0f, 0f, dw, dh)) vis.setEmpty()
         if (!vis.isEmpty && !drawSuspended) Renderer.drawLayers(c, d, vis, currentScale() < 1.5f)
         floating?.let { fs -> c.save(); c.concat(fs.effM()); c.drawBitmap(fs.bmp, 0f, 0f, floatPaint); c.restore() }
         drawGuides(c, d)
+        ruler.draw(c, dw, dh, s0, resources.displayMetrics.density)
+        if (mode == M_FILL_LASSO) {
+            val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = context.dp(1.5f) / s0; color = 0xFFC96442.toInt(); pathEffect = android.graphics.DashPathEffect(floatArrayOf(10f / s0, 6f / s0), 0f) }
+            c.drawPath(fillPath, lp)
+            val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = (color and 0x00FFFFFF) or 0x44000000 }
+            c.drawPath(fillPath, fp)
+        }
+        if (tool == Tool.CLONE && !cloneSrcX.isNaN()) {
+            val cp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = context.dp(2f) / s0; color = 0xFF2B6CB0.toInt() }
+            val off = cloneOff
+            val (sx, sy) = if (off != null && mode == M_CLONE) (lastCloneX + off[0]) to (lastCloneY + off[1]) else cloneSrcX to cloneSrcY
+            c.drawCircle(sx, sy, cloneSize, cp)
+            c.drawLine(sx - cloneSize / 2, sy, sx + cloneSize / 2, sy, cp); c.drawLine(sx, sy - cloneSize / 2, sx, sy + cloneSize / 2, cp)
+        }
         drawSelectionTools(c, s0)
         if (tool == Tool.TEXT) drawTextOutlines(c, s0)
         c.restore()
@@ -574,6 +626,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         else -> when (tool) {
             Tool.BRUSH -> Icon.BRUSH; Tool.SMUDGE -> Icon.SMUDGE; Tool.ERASER -> Icon.ERASER; Tool.FILL -> Icon.FILL
             Tool.LIQUIFY -> Icon.LIQUIFY; Tool.SELECT -> Icon.SELECT; Tool.SHAPE -> Icon.SHAPE; Tool.TEXT -> Icon.TEXT
+            Tool.CLONE -> Icon.DUPLICATE
         }
     }
     private val pointerIconCache = HashMap<Icon, IconDrawable>()
@@ -582,6 +635,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         val b = listener?.brushFor(if (hoverEraser || tool == Tool.ERASER) ToolKind.ERASE else if (tool == Tool.SMUDGE) ToolKind.SMUDGE else ToolKind.PAINT)
         val r = when (tool) {
             Tool.LIQUIFY -> liquifySize * sc
+            Tool.CLONE -> cloneSize * sc
             Tool.BRUSH, Tool.SMUDGE, Tool.ERASER -> (b?.size ?: 4f) / 2f * sc
             else -> 0f
         }.coerceAtLeast(2f)
@@ -632,6 +686,7 @@ class CanvasView(ctx: Context) : View(ctx) {
         val b = listener?.brushFor(if (hoverEraser || tool == Tool.ERASER) ToolKind.ERASE else if (tool == Tool.SMUDGE) ToolKind.SMUDGE else ToolKind.PAINT)
         val r = when (tool) {
             Tool.LIQUIFY -> liquifySize * sc
+            Tool.CLONE -> cloneSize * sc
             Tool.BRUSH, Tool.SMUDGE, Tool.ERASER -> (b?.size ?: 4f) / 2f * sc
             else -> 0f
         }.coerceAtLeast(2f) + context.dp(32).toFloat()
@@ -700,6 +755,8 @@ class CanvasView(ctx: Context) : View(ctx) {
                 // the user never finished.
                 if (mode == M_XFORM) revertXform()
                 if (mode == M_LASSO) { lasso.reset(); lassoN = 0 }
+                if (mode == M_FILL_LASSO) { fillPts.clear(); fillPath.reset() }
+                if (mode == M_CLONE) { val ce = clone; clone = null; val d0 = doc; if (ce != null && d0 != null && ce.touched) ce.edit.swap(d0) }
                 // v8 step 4 — a system cancel mid-drag puts the text back where it was.
                 if (mode == M_TEXT_DRAG) {
                     textDragLayer?.let { l -> textDragStart?.let { s -> l.text = s; l.thumbDirty = true } }
@@ -747,6 +804,15 @@ class CanvasView(ctx: Context) : View(ctx) {
                 if (hit >= 0) { vpDrag = hit; mode = M_VP; invalidate(); return }
             }
         }
+        run {
+            val d = doc
+            if (d != null && !pen && ruler.kind != Ruler.OFF) {
+                val p = toDoc(e.x, e.y)
+                if (ruler.hit(p[0], p[1], d.width.toFloat(), d.height.toFloat(), context.dp(22) / max(0.0001f, currentScale()))) {
+                    mode = M_RULER; rulerLastX = p[0]; rulerLastY = p[1]; return
+                }
+            }
+        }
         if (pen || !spenOnly) {
             requestUnbufferedDispatch(e)
             if (!customGridEdit && (tool == Tool.SELECT || tool == Tool.SHAPE)) {
@@ -784,7 +850,31 @@ class CanvasView(ctx: Context) : View(ctx) {
                     val dd = doc
                     if (dd != null && dd.colouringMode && dd.isLineArt(dd.active)) { mode = M_TAP; tapIsPick = false }
                     else if (dd != null && (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active) || dd.active.isAdjustment)) { mode = M_IGNORE; listener?.onLayerBlocked() }
+                    else if (fillLasso) {
+                        mode = M_FILL_LASSO
+                        val p = toDoc(e.x, e.y)
+                        fillPts.clear(); fillPts.add(p[0]); fillPts.add(p[1])
+                        fillPath.reset(); fillPath.moveTo(p[0], p[1])
+                        invalidate()
+                    }
                     else { mode = M_TAP; tapIsPick = false }
+                }
+                tool == Tool.CLONE && !eraserEnd -> {
+                    val dd = doc
+                    val p = toDoc(e.x, e.y)
+                    if (dd == null) { mode = M_IGNORE }
+                    else if (cloneSetArmed) {
+                        cloneSrcX = p[0]; cloneSrcY = p[1]; cloneOff = null; cloneSetArmed = false
+                        mode = M_IGNORE; listener?.onCloneSourceSet(); invalidate()
+                    } else if (cloneSrcX.isNaN()) { mode = M_IGNORE; listener?.onCloneNeedsSource() }
+                    else if (dd.active.locked || !dd.active.visible || !dd.shownInGroup(dd.active) || dd.active.isAdjustment || dd.active.isText) { mode = M_IGNORE; listener?.onLayerBlocked() }
+                    else {
+                        val off = cloneOff ?: floatArrayOf(cloneSrcX - p[0], cloneSrcY - p[1]).also { cloneOff = it }
+                        val ce = CloneEngine(dd, dd.active, cloneSize, cloneHardness, off[0], off[1])
+                        clone = ce; mode = M_CLONE
+                        lastCloneX = p[0]; lastCloneY = p[1]
+                        ce.add(p[0], p[1]); invalidate()
+                    }
                 }
                 tool == Tool.TEXT && !eraserEnd && !(button && stylusButtonAction == "eraser") -> {
                     val dd = doc
@@ -885,6 +975,29 @@ class CanvasView(ctx: Context) : View(ctx) {
                 changed()
             }
             M_TAP -> if (tapIsPick) pickAt(e.x, e.y)
+            M_FILL_LASSO -> {
+                for (h in 0 until e.historySize) { val p = toDoc(e.getHistoricalX(0, h), e.getHistoricalY(0, h)); fillPts.add(p[0]); fillPts.add(p[1]); fillPath.lineTo(p[0], p[1]) }
+                val p = toDoc(e.x, e.y); fillPts.add(p[0]); fillPts.add(p[1]); fillPath.lineTo(p[0], p[1])
+                invalidate()
+            }
+            M_CLONE -> {
+                val ce = clone
+                if (ce != null) {
+                    for (h in 0 until e.historySize) { val p = toDoc(e.getHistoricalX(0, h), e.getHistoricalY(0, h)); ce.add(p[0], p[1]) }
+                    val p = toDoc(e.x, e.y); ce.add(p[0], p[1]); lastCloneX = p[0]; lastCloneY = p[1]
+                    invalidate()
+                }
+            }
+            M_RULER -> {
+                val d = doc
+                if (d != null) {
+                    val p = toDoc(e.x, e.y)
+                    ruler.cx = (ruler.cx + (p[0] - rulerLastX) / d.width).coerceIn(-0.2f, 1.2f)
+                    ruler.cy = (ruler.cy + (p[1] - rulerLastY) / d.height).coerceIn(-0.2f, 1.2f)
+                    rulerLastX = p[0]; rulerLastY = p[1]
+                    invalidate()
+                }
+            }
             M_TEXT_DRAG -> {
                 val l = textDragLayer
                 val t = l?.text
@@ -936,6 +1049,17 @@ class CanvasView(ctx: Context) : View(ctx) {
     private fun onUp(e: MotionEvent) {
         removeCallbacks(longPressCheck)
         when (mode) {
+            M_FILL_LASSO -> {
+                if (fillPts.size >= 8) listener?.onLassoFill(fillPts.toFloatArray())
+                else { val p = toDoc(e.x, e.y); listener?.onFillAt(p[0].toInt(), p[1].toInt()) }
+                fillPts.clear(); fillPath.reset()
+            }
+            M_CLONE -> {
+                val ce = clone; clone = null
+                val d = doc
+                if (ce != null && d != null && ce.touched) { d.undo.push(ce.edit); listener?.onStrokeCommitted() }
+            }
+            M_RULER -> listener?.onRulerMoved()
             M_LASSO -> finishSelection(e)
             M_SHAPE -> finishShape()
             M_XFORM -> { /* transform stays floating until Done */ }
@@ -1354,6 +1478,8 @@ class CanvasView(ctx: Context) : View(ctx) {
         qn = 0; qp = 0f
         assistOn = guides.assist && guides.type != GridType.NONE
         assistDir = null
+        rulerSnap = ruler.kind != Ruler.OFF && ruler.distance(p[0], p[1], d.width.toFloat(), d.height.toFloat()) * currentScale() < context.dp(36)
+        if (rulerSnap) { ruler.project(p, d.width.toFloat(), d.height.toFloat()); assistOn = false }
         assistSX = p[0]; assistSY = p[1]
         record(p[0], p[1], pressure(e, 0))
         s.begin(p[0], p[1], pressure(e, 0), tilt(e, 0), orient(e, 0))
@@ -1411,6 +1537,7 @@ class CanvasView(ctx: Context) : View(ctx) {
 
     /** Drawing assist: once the direction is clear, keeps the point on a straight grid line. Returns false while undecided. */
     private fun assisted(p: FloatArray): Boolean {
+        if (rulerSnap) { val d0 = doc; if (d0 != null) ruler.project(p, d0.width.toFloat(), d0.height.toFloat()); return true }
         if (!assistOn) return true
         val d = doc ?: return true
         var dir = assistDir

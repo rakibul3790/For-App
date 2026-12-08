@@ -48,4 +48,6 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    // On-device face landmarks for the reference "face guide" (bundled model, works offline)
+    implementation("com.google.mlkit:face-detection:16.1.7")
 }
