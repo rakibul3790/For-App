@@ -542,7 +542,10 @@ class StrokeEngine(
             !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
-        paint.blendMode = if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) brush.blendMode.mode else null
+        // Brush blend mode only for painting. Never assign null here: on Android the blend mode
+        // and the xfermode are the same setting, so blendMode = null wiped the eraser's DST_OUT
+        // and the eraser painted black ink instead of erasing.
+        if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) paint.blendMode = brush.blendMode.mode
         val ext = r * 1.45f + 2f
         val tx0 = floor((cx - ext) / TILE).toInt().coerceAtLeast(0)
         val tx1 = floor((cx + ext) / TILE).toInt().coerceAtMost(doc.cols - 1)
@@ -590,7 +593,10 @@ class StrokeEngine(
             !maskMode && layer.alphaLock -> atopMode
             else -> null
         }
-        paint.blendMode = if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) brush.blendMode.mode else null
+        // Brush blend mode only for painting. Never assign null here: on Android the blend mode
+        // and the xfermode are the same setting, so blendMode = null wiped the eraser's DST_OUT
+        // and the eraser painted black ink instead of erasing.
+        if (mode == ToolKind.PAINT && !maskMode && !layer.alphaLock && brush.blendMode != LayerBlend.NORMAL) paint.blendMode = brush.blendMode.mode
         val ellipse = brush.shape == TipShape.NIB && round < 0.98f
         for (ty in ty0..ty1) for (tx in tx0..tx1) {
             val idx = ty * doc.cols + tx

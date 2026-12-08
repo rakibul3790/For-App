@@ -28,12 +28,17 @@ import kotlin.math.roundToInt
  * and checks your work when you ask.
  */
 class AiAssistant(private val a: DrawActivity) {
-    private val history = ArrayList<Pair<String, String>>() // role ("user"/"model"), text
+    private val history = ArrayList<Pair<String, String>>() // role ("user"/"model"), text — the open chat
+    private lateinit var titleTv: TextView
+    private lateinit var statusTv: TextView
+    private var typing: View? = null
+    private val chats = ArrayList<Chat>()
+    private var openId = ""
     private var busy = false
 
     // ---------------------------------------------------------------- head (bubble)
     val bubble = FrameLayout(a)
-    private val bubbleIcon = ImageView(a)
+    private val face = AiFaceView(a)
     private var bubbleSizeDp = a.prefs.aiBubbleSize.coerceIn(40, 96)
 
     // ---------------------------------------------------------------- chat window
@@ -51,28 +56,32 @@ class AiAssistant(private val a: DrawActivity) {
 
     init {
         // head
-        bubble.background = rounded(C.ACCENT, a.dp(48).toFloat())
-        bubble.elevation = a.dp(10).toFloat()
-        bubbleIcon.setImageDrawable(IconDrawable(Icon.AI, 0xFFFFFFFF.toInt()).apply { filled = true })
-        bubble.addView(bubbleIcon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
-            val m = a.dp(10); setMargins(m, m, m, m)
-        })
+        bubble.elevation = a.dp(12).toFloat()
+        bubble.outlineProvider = android.view.ViewOutlineProvider.OVAL
+        bubble.addView(face, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         bubble.contentDescription = a.getString(R.string.ai_assistant)
         bubble.visibility = View.GONE
         setupBubbleTouch()
 
         // chat
-        chat.background = rounded(C.PANEL, a.dp(18).toFloat(), C.STROKE, 1)
-        chat.elevation = a.dp(12).toFloat()
-        chat.setPadding(a.dp(8), a.dp(4), a.dp(8), a.dp(8))
+        chat.background = rounded(C.PANEL, a.dp(22).toFloat(), C.STROKE, 1)
+        chat.elevation = a.dp(16).toFloat()
+        chat.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
         chat.isClickable = true
         val head = a.hbox()
-        head.addView(ImageView(a).apply { setImageDrawable(IconDrawable(Icon.AI, C.ACCENT).apply { filled = true }) }, llp(a.dp(22), a.dp(22)))
-        head.addView(a.label(a.getString(R.string.ai_tutor), 14f, C.TEXT, true), llp(0, WRAP, 1f).apply { leftMargin = a.dp(6) })
-        head.addView(IconButton(a, Icon.TRASH, null, 18).onClick { clearChat() }.apply { tooltipText = a.getString(R.string.ai_clear_chat) }, llp(a.dp(32), a.dp(32)))
-        head.addView(IconButton(a, Icon.GRID, null, 18).onClick { clearGuides() }.apply { tooltipText = a.getString(R.string.ai_clear_guides) }, llp(a.dp(32), a.dp(32)))
-        head.addView(IconButton(a, Icon.DOWN, null, 18).onClick { closeChat() }.apply { tooltipText = a.getString(R.string.ai_minimize) }, llp(a.dp(32), a.dp(32)))
+        head.gravity = Gravity.CENTER_VERTICAL
+        val mini = AiFaceView(a)
+        head.addView(mini, llp(a.dp(34), a.dp(34)))
+        val titles = a.vbox()
+        titleTv = a.label(a.getString(R.string.ai_tutor), 14.5f, C.TEXT, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        statusTv = a.label(a.getString(R.string.ai_status_ready), 11f, 0xFF2E9E5B.toInt())
+        titles.addView(titleTv); titles.addView(statusTv)
+        head.addView(titles, llp(0, WRAP, 1f).apply { leftMargin = a.dp(8) })
+        head.addView(IconButton(a, Icon.PLUS, null, 18).onClick { newChat() }.apply { tooltipText = a.getString(R.string.ai_new_chat) }, llp(a.dp(34), a.dp(34)))
+        head.addView(IconButton(a, Icon.MORE_V, null, 18).onClick { chatsMenu() }.apply { tooltipText = a.getString(R.string.ai_chats) }, llp(a.dp(34), a.dp(34)))
+        head.addView(IconButton(a, Icon.DOWN, null, 18).onClick { closeChat() }.apply { tooltipText = a.getString(R.string.ai_minimize) }, llp(a.dp(34), a.dp(34)))
         chat.addView(head, llp(MATCH, WRAP))
+        chat.addView(View(a).apply { setBackgroundColor(C.STROKE) }, llp(MATCH, 1).apply { topMargin = a.dp(6) })
         msgs.setPadding(0, a.dp(4), 0, a.dp(4))
         scroll.addView(msgs)
         chat.addView(scroll, llp(MATCH, 0, 1f))
@@ -83,22 +92,26 @@ class AiAssistant(private val a: DrawActivity) {
             quick.addView(a.chip(a.getString(res), false) { send(a.getString(res)) }, llp(WRAP, WRAP).apply { rightMargin = a.dp(5) })
         }
         val qs = android.widget.HorizontalScrollView(a); qs.isHorizontalScrollBarEnabled = false; qs.addView(quick)
-        chat.addView(qs, llp(MATCH, WRAP).apply { topMargin = a.dp(2); bottomMargin = a.dp(4) })
+        chat.addView(qs, llp(MATCH, WRAP).apply { topMargin = a.dp(4); bottomMargin = a.dp(6) })
 
         val row = a.hbox()
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = rounded(C.SURFACE2, a.dp(24).toFloat())
+        row.setPadding(a.dp(12), a.dp(2), a.dp(4), a.dp(2))
         input.hint = a.getString(R.string.ai_input_hint)
         input.textSize = 14f
         input.setTextColor(C.TEXT); input.setHintTextColor(C.TEXT2)
-        input.background = rounded(C.SURFACE2, a.dp(14).toFloat())
-        input.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
+        input.background = null
+        input.setPadding(0, a.dp(8), 0, a.dp(8))
         input.maxLines = 4
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        input.imeOptions = EditorInfo.IME_ACTION_SEND
         row.addView(input, llp(0, WRAP, 1f))
         row.addView(IconButton(a, Icon.MIC, null, 20).onClick { voice() }.apply { tooltipText = a.getString(R.string.ai_voice) }, llp(a.dp(38), a.dp(38)))
-        val sendBtn = IconButton(a, Icon.SEND, null, 20).onClick { send(input.text.toString()) }
-        sendBtn.background = rounded(C.ACCENT_DIM, a.dp(19).toFloat())
-        row.addView(sendBtn, llp(a.dp(38), a.dp(38)))
+        val sendBtn = FrameLayout(a)
+        sendBtn.background = rounded(C.ACCENT, a.dp(19).toFloat())
+        sendBtn.addView(ImageView(a).apply { setImageDrawable(IconDrawable(Icon.SEND, 0xFFFFFFFF.toInt())) }, FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.CENTER))
+        sendBtn.setOnClickListener { send(input.text.toString()) }
+        row.addView(sendBtn, llp(a.dp(36), a.dp(36)).apply { leftMargin = a.dp(2) })
         chat.addView(row, llp(MATCH, WRAP))
 
         val grip = View(a).apply { background = rounded(C.ACCENT, a.dp(4).toFloat()) }
@@ -107,7 +120,8 @@ class AiAssistant(private val a: DrawActivity) {
         chat.addView(gripHolder, llp(MATCH, a.dp(16)))
         setupChatTouch(head, grip)
 
-        if (history.isEmpty()) addMsg("model", a.getString(R.string.ai_welcome))
+        loadChats()
+        showChat(currentId())
     }
 
     // ---------------------------------------------------------------- placement
@@ -259,27 +273,144 @@ class AiAssistant(private val a: DrawActivity) {
 
     // ---------------------------------------------------------------- messages
 
-    private fun addMsg(role: String, text: String): TextView {
-        val tv = a.label(text, 13.5f, if (role == "user") 0xFFFFFFFF.toInt() else C.TEXT)
+    private fun bubbleBg(user: Boolean): android.graphics.drawable.GradientDrawable {
+        val r = a.dp(16).toFloat(); val small = a.dp(4).toFloat()
+        return android.graphics.drawable.GradientDrawable().apply {
+            setColor(if (user) C.ACCENT else C.SURFACE)
+            if (!user) setStroke(1, C.STROKE)
+            cornerRadii = if (user) floatArrayOf(r, r, r, r, small, small, r, r) else floatArrayOf(small, small, r, r, r, r, r, r)
+        }
+    }
+
+    private fun addMsg(role: String, text: String): View {
+        val user = role == "user"
+        val tv = a.label(text, 13.5f, if (user) 0xFFFFFFFF.toInt() else C.TEXT)
         tv.setTextIsSelectable(true)
-        tv.setPadding(a.dp(10), a.dp(7), a.dp(10), a.dp(7))
-        tv.background = rounded(if (role == "user") C.ACCENT else C.SURFACE2, a.dp(14).toFloat())
+        tv.setLineSpacing(0f, 1.15f)
+        tv.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8))
+        tv.background = bubbleBg(user)
         val lp = llp(WRAP, WRAP).apply {
-            topMargin = a.dp(5)
-            gravity = if (role == "user") Gravity.END else Gravity.START
-            if (role == "user") leftMargin = a.dp(40) else rightMargin = a.dp(30)
+            topMargin = a.dp(6)
+            gravity = if (user) Gravity.END else Gravity.START
+            if (user) leftMargin = a.dp(44) else rightMargin = a.dp(28)
         }
         msgs.addView(tv, lp)
+        tv.alpha = 0f; tv.translationY = a.dp(8).toFloat()
+        tv.animate().alpha(1f).translationY(0f).setDuration(220).start()
         scrollDown()
         return tv
     }
 
+    /** Three bouncing dots while Gemini is thinking. */
+    private fun showTyping(on: Boolean) {
+        typing?.let { msgs.removeView(it) }; typing = null
+        face.thinking = on
+        statusTv.text = a.getString(if (on) R.string.ai_status_thinking else R.string.ai_status_ready)
+        statusTv.setTextColor(if (on) C.ACCENT else 0xFF2E9E5B.toInt())
+        if (!on) return
+        val box = a.hbox()
+        box.background = bubbleBg(false)
+        box.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+        for (i in 0 until 3) {
+            val d = View(a).apply { background = rounded(C.TEXT2, a.dp(4).toFloat()) }
+            box.addView(d, llp(a.dp(7), a.dp(7)).apply { if (i > 0) leftMargin = a.dp(5) })
+            val an = android.animation.ObjectAnimator.ofFloat(d, "translationY", 0f, -a.dp(4).toFloat(), 0f)
+            an.duration = 700; an.startDelay = i * 140L; an.repeatCount = android.animation.ValueAnimator.INFINITE
+            an.start()
+        }
+        msgs.addView(box, llp(WRAP, WRAP).apply { topMargin = a.dp(6) })
+        typing = box
+        scrollDown()
+    }
+
     private fun scrollDown() { scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
 
-    private fun clearChat() {
-        history.clear(); msgs.removeAllViews()
-        addMsg("model", a.getString(R.string.ai_welcome))
+    // ---------------------------------------------------------------- saved chats (per project)
+
+    private class Chat(val id: String, var title: String, var updated: Long, val messages: ArrayList<Pair<String, String>>)
+    private fun file() = java.io.File(a.dir, "ai_chats.json")
+    private fun currentId(): String = openId.ifEmpty { chats.maxByOrNull { it.updated }?.id ?: newChatObj().id }
+
+    private fun newChatObj(): Chat {
+        val c = Chat("c" + System.currentTimeMillis(), a.getString(R.string.ai_new_chat), System.currentTimeMillis(), ArrayList())
+        chats.add(c); return c
     }
+
+    private fun loadChats() {
+        chats.clear()
+        try {
+            val f = file()
+            if (f.exists()) {
+                val j = JSONObject(f.readText())
+                val arr = j.optJSONArray("chats")
+                if (arr != null) for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val m = ArrayList<Pair<String, String>>()
+                    val ma = o.optJSONArray("messages")
+                    if (ma != null) for (k in 0 until ma.length()) { val mo = ma.getJSONObject(k); m.add(mo.optString("r") to mo.optString("t")) }
+                    chats.add(Chat(o.optString("id"), o.optString("title"), o.optLong("updated"), m))
+                }
+                openId = j.optString("current")
+                if (chats.none { it.id == openId }) openId = ""
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun saveChats() {
+        val j = JSONObject().put("current", openId)
+        val arr = org.json.JSONArray()
+        for (c in chats) {
+            val ma = org.json.JSONArray()
+            for ((r, t) in c.messages) ma.put(JSONObject().put("r", r).put("t", t))
+            arr.put(JSONObject().put("id", c.id).put("title", c.title).put("updated", c.updated).put("messages", ma))
+        }
+        j.put("chats", arr)
+        val txt = j.toString()
+        ProjectStore.io.execute { try { file().writeText(txt) } catch (_: Throwable) { } }
+    }
+
+    private fun showChat(id: String) {
+        val c = chats.firstOrNull { it.id == id } ?: newChatObj()
+        openId = c.id
+        history.clear(); history.addAll(c.messages)
+        msgs.removeAllViews()
+        titleTv.text = if (c.messages.isEmpty()) a.getString(R.string.ai_tutor) else c.title
+        addMsg("model", a.getString(R.string.ai_welcome))
+        for ((r, t) in c.messages) addMsg(r, t)
+        saveChats()
+    }
+
+    private fun record(role: String, text: String) {
+        val c = chats.firstOrNull { it.id == openId } ?: return
+        c.messages.add(role to text)
+        c.updated = System.currentTimeMillis()
+        if (role == "user" && c.messages.count { it.first == "user" } == 1) { c.title = text.take(40); titleTv.text = c.title }
+        saveChats()
+    }
+
+    private fun newChat() {
+        val cur = chats.firstOrNull { it.id == openId }
+        if (cur != null && cur.messages.isEmpty()) { showChat(cur.id); return }
+        showChat(newChatObj().id)
+    }
+
+    private fun chatsMenu() {
+        val sorted = chats.filter { it.messages.isNotEmpty() || it.id == openId }.sortedByDescending { it.updated }
+        val fmt = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+        val names = sorted.map { (if (it.id == openId) "● " else "") + (if (it.messages.isEmpty()) a.getString(R.string.ai_new_chat) else it.title) + "  ·  " + fmt.format(java.util.Date(it.updated)) }
+        val items = (names + listOf(a.getString(R.string.ai_clear_guides), a.getString(R.string.ai_delete_chat))).toTypedArray()
+        a.dialogBuilder().setTitle(R.string.ai_chats).setItems(items) { _, w ->
+            when {
+                w < sorted.size -> showChat(sorted[w].id)
+                w == sorted.size -> clearGuides()
+                else -> a.confirm(a.getString(R.string.ai_delete_chat), a.getString(R.string.ai_delete_chat_q), a.getString(R.string.delete)) {
+                    chats.removeAll { it.id == openId }; openId = ""
+                    showChat(currentId())
+                }
+            }
+        }.show()
+    }
+
 
     private fun clearGuides() {
         val g = a.canvas.guides
@@ -319,7 +450,8 @@ class AiAssistant(private val a: DrawActivity) {
         hideKeyboard()
         addMsg("user", text)
         history.add("user" to text)
-        val thinking = addMsg("model", a.getString(R.string.ai_thinking))
+        record("user", text)
+        showTyping(true)
         busy = true
         val ref: Bitmap? = a.references.firstOrNull()?.picture()?.let { try { it.copy(Bitmap.Config.ARGB_8888, false) } catch (_: Throwable) { null } }
             ?: a.practice?.window?.picture()?.let { try { it.copy(Bitmap.Config.ARGB_8888, false) } catch (_: Throwable) { null } }
@@ -342,8 +474,8 @@ class AiAssistant(private val a: DrawActivity) {
             a.runOnUiThread {
                 busy = false
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
-                msgs.removeView(thinking)
-                if (res == null) { addMsg("model", a.getString(R.string.ai_failed, err ?: "")); history.removeLastOrNull(); return@runOnUiThread }
+                showTyping(false)
+                if (res == null) { addMsg("model", a.getString(R.string.ai_failed, err ?: "")); return@runOnUiThread }
                 handleAnswer(res)
             }
         }
@@ -352,8 +484,10 @@ class AiAssistant(private val a: DrawActivity) {
     private fun handleAnswer(raw: String) {
         val j = try { JSONObject(raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```")) } catch (_: Exception) { null }
         val reply = j?.optString("reply")?.takeIf { it.isNotBlank() } ?: raw
-        addMsg("model", reply.replace("**", ""))
-        history.add("model" to reply)
+        val clean = reply.replace("**", "")
+        addMsg("model", clean)
+        history.add("model" to clean)
+        record("model", clean)
         if (j == null) return
         val lines = j.optJSONArray("lines")
         val ells = j.optJSONArray("ellipses")
@@ -406,5 +540,63 @@ Answer ONLY with JSON: {"reply": string, "clear_guides": boolean, "lines": [[x1,
 All numbers are fractions of the canvas: x of the width, y of the height (0 = left/top, 1 = right/bottom).
 Use at most 20 lines and 4 ellipses. Set clear_guides true when your new guides replace the old ones. Use empty arrays when you place no guides.
 """.trimIndent()
+    }
+}
+
+
+/** The AI's face: a soft gradient orb with blinking eyes and a smile; it pulses while thinking. */
+class AiFaceView(ctx: android.content.Context) : View(ctx) {
+    private val orb = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val white = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+    private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = android.graphics.Paint.Style.STROKE; strokeCap = android.graphics.Paint.Cap.ROUND }
+    private val glow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE }
+    private var blink = 0f
+    private var pulse = 0f
+    private val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 4200; repeatCount = android.animation.ValueAnimator.INFINITE
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener {
+            val t = it.animatedValue as Float
+            // a quick blink near the end of every cycle
+            blink = if (t > 0.94f) kotlin.math.sin((t - 0.94f) / 0.06f * Math.PI).toFloat() else 0f
+            pulse = t
+            invalidate()
+        }
+    }
+    var thinking = false
+        set(v) { field = v; invalidate() }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
+    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val r = min(w, h) / 2f; val cx = w / 2f; val cy = h / 2f
+        if (thinking) {
+            val p = (pulse * 3f) % 1f
+            glow.color = C.ACCENT; glow.alpha = ((1f - p) * 140).toInt(); glow.strokeWidth = r * 0.12f
+            c.drawCircle(cx, cy, r * (0.82f + 0.16f * p), glow)
+        }
+        val rr = if (thinking) r * 0.84f else r * 0.94f
+        orb.shader = android.graphics.RadialGradient(cx - rr * 0.35f, cy - rr * 0.4f, rr * 1.5f,
+            intArrayOf(0xFFF2A57E.toInt(), C.ACCENT_SOFT, C.ACCENT), floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, rr, orb)
+        // shine
+        white.alpha = 70
+        c.drawOval(cx - rr * 0.55f, cy - rr * 0.78f, cx + rr * 0.05f, cy - rr * 0.42f, white)
+        white.alpha = 255
+        // eyes
+        val ex = rr * 0.32f; val ey = cy - rr * 0.08f
+        val eh = rr * 0.24f * (1f - blink * 0.9f); val ew = rr * 0.15f
+        c.drawRoundRect(cx - ex - ew / 2, ey - eh / 2, cx - ex + ew / 2, ey + eh / 2, ew / 2, ew / 2, white)
+        c.drawRoundRect(cx + ex - ew / 2, ey - eh / 2, cx + ex + ew / 2, ey + eh / 2, ew / 2, ew / 2, white)
+        // smile
+        line.strokeWidth = rr * 0.09f
+        c.drawArc(cx - rr * 0.26f, cy + rr * 0.02f, cx + rr * 0.26f, cy + rr * 0.42f, 20f, 140f, false, line)
+        // little sparkle
+        val sx = cx + rr * 0.62f; val sy = cy - rr * 0.62f; val s = rr * 0.16f * (0.8f + 0.2f * kotlin.math.sin(pulse * Math.PI * 4).toFloat())
+        val path = android.graphics.Path()
+        path.moveTo(sx, sy - s); path.quadTo(sx, sy, sx + s, sy); path.quadTo(sx, sy, sx, sy + s); path.quadTo(sx, sy, sx - s, sy); path.quadTo(sx, sy, sx, sy - s)
+        c.drawPath(path, white)
     }
 }

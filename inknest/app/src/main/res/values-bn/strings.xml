@@ -234,7 +234,7 @@
     <string name="horizon">দিগন্তের উচ্চতা</string>
     <string name="hue">হিউ</string>
     <string name="icons_credit">আইকন</string>
-    <string name="icons_credit_sub">Google-এর Material Symbols (Apache 2.0)</string>
+    <string name="icons_credit_sub">Lucide icons (ISC licence)</string>
     <string name="image_layer">ছবি</string>
     <string name="import_">ইমপোর্ট</string>
     <string name="import_brush_failed">ফাইলটি থেকে কোনো ব্রাশ পড়া যায়নি</string>
@@ -799,4 +799,10 @@
     <string name="ai_always_on">AI সহকারী সবসময় দেখাও</string>
     <string name="ai_always_on_hint">AI-এর মাথা সবসময় স্ক্রিনে থাকবে। চেপে ধরে টেনে সরান, দুই আঙুলে ছোট-বড় করুন, ট্যাপ করলে চ্যাট খুলবে।</string>
     <string name="ai_bubble_size">AI মাথার সাইজ</string>
+    <string name="ai_status_ready">অনলাইন · সাহায্যের জন্য প্রস্তুত</string>
+    <string name="ai_status_thinking">ভাবছে…</string>
+    <string name="ai_new_chat">নতুন চ্যাট</string>
+    <string name="ai_chats">চ্যাটগুলো</string>
+    <string name="ai_delete_chat">এই চ্যাট মুছুন</string>
+    <string name="ai_delete_chat_q">এই চ্যাট ও এর মেসেজগুলো মুছবেন?</string>
 </resources>

@@ -321,14 +321,31 @@ class IconButton(ctx: Context, icon: Icon, text: String? = null, iconDp: Int = 2
         refresh()
     }
 
+    /** False when a [SlidingRow] draws the moving highlight behind this button. */
+    var ownPill = true
+        set(v) { field = v; refresh() }
+    private var colorAnim: android.animation.ValueAnimator? = null
+    private var shownOn: Boolean? = null
+
     private fun refresh() {
-        icd.color = if (isOn) C.ACCENT else C.TEXT
+        val target = if (isOn) C.ACCENT else C.TEXT
+        val was = shownOn
+        shownOn = isOn
+        colorAnim?.cancel()
+        if (was == null || was == isOn || !isAttachedToWindow) icd.color = target
+        else {
+            colorAnim = android.animation.ValueAnimator.ofArgb(icd.color, target).apply {
+                duration = 220
+                addUpdateListener { icd.color = it.animatedValue as Int }
+                start()
+            }
+            if (isOn) { scaleX = 0.86f; scaleY = 0.86f; animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start() }
+        }
         icd.filled = isOn
-        // round (pill/circle) highlight that matches the rounded bars
         val r = context.dp(100).toFloat()
         background = RippleDrawable(
             ColorStateList.valueOf(C.RIPPLE),
-            if (isOn) rounded(C.ACCENT_DIM, r) else null,
+            if (isOn && ownPill) rounded(C.ACCENT_DIM, r) else null,
             rounded(0xFFFFFFFF.toInt(), r)
         )
     }
@@ -362,6 +379,12 @@ class ColorDot(ctx: Context) : View(ctx) {
 }
 
 /** Vertical slider on the side bar. SIZE draws a growing wedge, OPACITY a colour fade over a checkerboard. */
+/**
+ * Minimal capsule slider (size / opacity): a soft rounded track that fills from the
+ * bottom, with a small grip line at the top of the fill. It widens slightly while
+ * touched. Size fills with the accent colour, opacity with the brush colour over a
+ * faint checkerboard.
+ */
 class VSlider(ctx: Context) : View(ctx) {
     enum class Kind { SIZE, OPACITY }
     var kind = Kind.SIZE
@@ -376,19 +399,17 @@ class VSlider(ctx: Context) : View(ctx) {
     var onChange: ((Float) -> Unit)? = null
     var onStart: (() -> Unit)? = null
     var onEnd: (() -> Unit)? = null
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.TRACK }
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = C.STROKE; strokeWidth = 2f }
-    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); setShadowLayer(6f, 0f, 2f, 0x40000000) }
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
+    private val grip = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val r = RectF()
-    private val p = android.graphics.Path()
+    private val clip = android.graphics.Path()
     private var checker: android.graphics.BitmapShader? = null
+    private var press = 0f
+    private var pressAnim: android.animation.ValueAnimator? = null
 
-    init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
-
-    private fun pad() = context.dp(14).toFloat()
+    private fun pad() = context.dp(4).toFloat()
 
     private fun checkerShader(): android.graphics.BitmapShader {
         checker?.let { return it }
@@ -396,10 +417,20 @@ class VSlider(ctx: Context) : View(ctx) {
         val b = android.graphics.Bitmap.createBitmap(cell * 2, cell * 2, android.graphics.Bitmap.Config.ARGB_8888)
         val cv = Canvas(b)
         cv.drawColor(0xFFFFFFFF.toInt())
-        val pp = Paint().apply { color = 0xFFDEDBD2.toInt() }
+        val pp = Paint().apply { color = 0xFFE6E3DA.toInt() }
         cv.drawRect(0f, 0f, cell.toFloat(), cell.toFloat(), pp)
         cv.drawRect(cell.toFloat(), cell.toFloat(), cell * 2f, cell * 2f, pp)
         return android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT).also { checker = it }
+    }
+
+    private fun animatePress(to: Float) {
+        pressAnim?.cancel()
+        pressAnim = android.animation.ValueAnimator.ofFloat(press, to).apply {
+            duration = 160
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { press = it.animatedValue as Float; invalidate() }
+            start()
+        }
     }
 
     override fun onDraw(c: Canvas) {
@@ -407,41 +438,38 @@ class VSlider(ctx: Context) : View(ctx) {
         val vw = if (horizontal) height else width
         val vh = if (horizontal) width else height
         val cx = vw / 2f
+        val w = context.dp(24) + context.dp(6) * press
         val top = pad(); val bottom = vh - pad()
+        r.set(cx - w / 2, top, cx + w / 2, bottom)
+        val rad = w / 2
+        clip.reset(); clip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW)
+        c.save()
+        c.clipPath(clip)
+        // track
+        if (kind == Kind.OPACITY) { bg.shader = checkerShader(); c.drawRect(r, bg); bg.shader = null }
+        else { bg.color = C.SURFACE2; c.drawRect(r, bg) }
+        // fill
         val y = bottom - value * (bottom - top)
         if (kind == Kind.SIZE) {
-            val wTop = context.dp(14).toFloat(); val wBot = context.dp(3).toFloat()
-            p.reset()
-            p.moveTo(cx - wBot / 2, bottom); p.lineTo(cx + wBot / 2, bottom)
-            p.lineTo(cx + wTop / 2, top); p.lineTo(cx - wTop / 2, top); p.close()
-            c.drawPath(p, track)
-            c.save()
-            c.clipRect(0f, y, vw.toFloat(), bottom + 2f)
             fill.shader = android.graphics.LinearGradient(0f, bottom, 0f, top, C.ACCENT_SOFT, C.ACCENT, android.graphics.Shader.TileMode.CLAMP)
-            c.drawPath(p, fill)
-            c.restore()
-            fill.shader = null
+            c.drawRect(r.left, y, r.right, bottom, fill)
         } else {
-            val tw = context.dp(12).toFloat()
-            r.set(cx - tw / 2, top, cx + tw / 2, bottom)
-            fill.shader = checkerShader()
-            c.drawRoundRect(r, tw / 2, tw / 2, fill)
-            fill.shader = android.graphics.LinearGradient(0f, bottom, 0f, top, tint and 0x00FFFFFF, tint or 0xFF000000.toInt(), android.graphics.Shader.TileMode.CLAMP)
-            c.drawRoundRect(r, tw / 2, tw / 2, fill)
-            fill.shader = null
-            c.drawRoundRect(r, tw / 2, tw / 2, border)
+            val col = tint or 0xFF000000.toInt()
+            fill.shader = android.graphics.LinearGradient(0f, bottom, 0f, top, col and 0x00FFFFFF, col, android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(r.left, top, r.right, bottom, fill)
+            // dim the part above the value so the level reads clearly
+            fill.shader = null; fill.color = (C.SURFACE2 and 0x00FFFFFF) or 0xD0000000.toInt()
+            c.drawRect(r.left, top, r.right, y, fill)
         }
-        val tr = context.dp(10).toFloat()
-        c.drawCircle(cx, y, tr, thumb)
-        ring.color = if (kind == Kind.SIZE) C.ACCENT else (tint or 0xFF000000.toInt())
-        c.drawCircle(cx, y, tr - 2f, ring)
-        if (kind == Kind.SIZE) {
-            dot.color = C.ACCENT
-            c.drawCircle(cx, y, 1.5f + (tr - 6f) * value, dot)
-        } else {
-            dot.color = tint or 0xFF000000.toInt(); dot.alpha = (value * 255).toInt().coerceIn(20, 255)
-            c.drawCircle(cx, y, tr - 6f, dot)
-        }
+        fill.shader = null
+        // grip line at the top of the fill
+        val gy = (y + context.dp(7)).coerceAtMost(bottom - context.dp(5)).coerceAtLeast(top + context.dp(5))
+        grip.strokeWidth = context.dp(3).toFloat()
+        grip.color = if (kind == Kind.SIZE || value > 0.35f) 0xF2FFFFFF.toInt() else C.TEXT2
+        c.drawLine(cx - w * 0.22f, gy, cx + w * 0.22f, gy, grip)
+        c.restore()
+        border.color = C.STROKE
+        c.drawRoundRect(r, rad, rad, border)
         if (horizontal) c.restore()
     }
 
@@ -453,10 +481,57 @@ class VSlider(ctx: Context) : View(ctx) {
             onChange?.invoke(value)
         }
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); onStart?.invoke(); set() }
+            MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); animatePress(1f); onStart?.invoke(); set() }
             MotionEvent.ACTION_MOVE -> set()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onEnd?.invoke()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { animatePress(0f); onEnd?.invoke() }
         }
         return true
+    }
+}
+
+
+/**
+ * A row of buttons with ONE highlight pill behind them that glides smoothly to the
+ * selected button (instead of each button switching its own background on and off).
+ */
+class SlidingRow(ctx: Context) : FrameLayout(ctx) {
+    val row: LinearLayout = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val pill = View(ctx).apply { background = rounded(C.ACCENT_DIM, ctx.dp(100).toFloat()); alpha = 0f }
+    private var target: View? = null
+    private var anim: android.animation.ValueAnimator? = null
+
+    init {
+        clipChildren = false
+        addView(pill, LayoutParams(0, LayoutParams.MATCH_PARENT))
+        addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> target?.let { snap(it) } }
+    }
+
+    private fun snap(v: View) {
+        if (v.width == 0) return
+        if (anim?.isRunning == true) return
+        pill.translationX = v.left.toFloat()
+        val lp = pill.layoutParams; if (lp.width != v.width) { lp.width = v.width; pill.layoutParams = lp }
+        pill.alpha = 1f
+    }
+
+    /** Moves the highlight to [v] (a child of [row]); null hides it. */
+    fun moveTo(v: View?, animate: Boolean = true) {
+        target = v
+        anim?.cancel()
+        if (v == null) { pill.animate().alpha(0f).setDuration(150).start(); return }
+        if (v.width == 0 || !animate || pill.alpha == 0f) { post { anim = null; snap(v) }; return }
+        val fromX = pill.translationX; val fromW = pill.layoutParams.width.toFloat()
+        val toX = v.left.toFloat(); val toW = v.width.toFloat()
+        anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                pill.translationX = fromX + (toX - fromX) * t
+                val lp = pill.layoutParams; lp.width = (fromW + (toW - fromW) * t).toInt(); pill.layoutParams = lp
+            }
+            start()
+        }
     }
 }

@@ -142,6 +142,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     internal val references = ArrayList<ReferenceWindow>()
     internal var practice: PracticeSession? = null
     internal var aiBtn: IconButton? = null
+    internal val toolRows = ArrayList<SlidingRow>()
     internal var assistant: AiAssistant? = null
     /** A failed timelapse capture is toasted once per drawing session, not per frame. */
     internal var tlErrorShown = false
@@ -325,6 +326,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         quickPie = null
         canvas.quickPieForwarder = null
         tools.clear()
+        toolRows.clear()
         val keepTool = if (::canvas.isInitialized) canvas.tool else CanvasView.Tool.BRUSH
         val sideEdge = if (prefs.leftHanded) Gravity.END else Gravity.START
         appliedLeftHanded = prefs.leftHanded
@@ -439,6 +441,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         applyCanvasSettings()
         canvas.tool = keepTool
         for ((k, b) in tools) b.isOn = k == keepTool
+        for (r in toolRows) r.moveTo(tools[keepTool], animate = false)
         syncSliders()
         updateUndoButtons()
         updateSidebar()
@@ -629,7 +632,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         return list
     }
 
-    private fun scroller(row: LinearLayout): HorizontalScrollView = HorizontalScrollView(this).apply {
+    private fun scroller(row: View): HorizontalScrollView = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         addView(row)
@@ -667,6 +670,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             b.tooltipText = getString(label)
             b.onClick { toolTapped(t) }
             b.setOnLongClickListener { openToolSettings(t); true }
+            b.ownPill = false
             tools[t] = b
             row.addView(b, llp(dp(44), dp(44)))
         }
@@ -686,9 +690,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
 
     /** Portrait bottom pill: the pen tools scroll. */
     internal fun buildToolsScroll(): HorizontalScrollView {
-        val row = hbox()
-        addToolButtons(row)
-        return scroller(row)
+        val sr = SlidingRow(this)
+        addToolButtons(sr.row)
+        toolRows.add(sr)
+        return scroller(sr)
     }
 
     /** Landscape top bar: Undo/Redo fixed left, Layers and ⋮ fixed right. The middle
@@ -705,7 +710,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(3); rightMargin = dp(3) })
         val row = hbox()
-        addToolButtons(row)
+        val sr = SlidingRow(this)
+        addToolButtons(sr.row)
+        toolRows.add(sr)
+        row.addView(sr, llp(WRAP, dp(44)))
         gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
         gridBtn.contentDescription = getString(R.string.grid); gridBtn.tooltipText = getString(R.string.grid)
         row.addView(gridBtn, llp(dp(44), dp(44)))
@@ -1173,6 +1181,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         val same = canvas.tool == t
         canvas.tool = t
         for ((k, b) in tools) b.isOn = k == t
+        for (r in toolRows) r.moveTo(tools[t])
         syncSliders()
         if (!same && canvas.floating != null) canvas.commitSelection()
         val own = ownPanel(t)

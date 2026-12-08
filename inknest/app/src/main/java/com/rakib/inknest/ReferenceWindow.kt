@@ -45,6 +45,9 @@ class ReferenceWindow(
         card.background = rounded(C.PANEL, a.dp(14).toFloat(), C.STROKE, 1)
         card.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(6))
         card.isClickable = true
+        // Always on top of the bars, side strip and panels: views with elevation are drawn
+        // above views without it, so a plain card slid underneath the (elevated) top bar.
+        card.elevation = a.dp(24).toFloat()
         val head = a.hbox()
         titleTv = a.label(a.getString(R.string.reference), 12f, C.TEXT, true).apply { maxLines = 1 }
         head.addView(titleTv, llp(0, WRAP, 1f).apply { leftMargin = a.dp(4) })
@@ -80,7 +83,7 @@ class ReferenceWindow(
         var lastX = 0f; var lastY = 0f
         head.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { lastX = e.rawX; lastY = e.rawY }
+                MotionEvent.ACTION_DOWN -> { lastX = e.rawX; lastY = e.rawY; card.bringToFront() }
                 MotionEvent.ACTION_MOVE -> {
                     lp.leftMargin = (lp.leftMargin + (e.rawX - lastX)).toInt().coerceIn(0, max(0, parent.width - lp.width))
                     lp.topMargin = (lp.topMargin + (e.rawY - lastY)).toInt().coerceIn(0, max(0, parent.height - a.dp(40)))
@@ -250,7 +253,8 @@ class ReferenceWindow(
         var out = if (tones > 0) ImageTools.posterize(b, tones) else null
         val fl = faceLines
         if (fl != null) {
-            val o = out ?: b.copy(Bitmap.Config.ARGB_8888, true)
+            // posterize() can return an immutable bitmap: Canvas needs a mutable one
+            val o = (out ?: b).let { src -> if (src !== b && src.isMutable) src else src.copy(Bitmap.Config.ARGB_8888, true).also { if (src !== b) src.recycle() } }
             val c = Canvas(o)
             val w = max(2f, min(o.width, o.height) / 220f)
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = w; color = 0xFFE53935.toInt() }

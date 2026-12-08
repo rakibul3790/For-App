@@ -187,7 +187,7 @@ object ImageTools {
             val g = (q * 255).roundToInt()
             px[i] = (c and 0xFF000000.toInt()) or (g shl 16) or (g shl 8) or g
         }
-        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, w, 0, 0, w, h) }
     }
 
     /** The [k] main colours of a picture (k-means on a small copy), darkest first. */

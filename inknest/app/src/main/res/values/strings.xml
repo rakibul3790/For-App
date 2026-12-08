@@ -234,7 +234,7 @@
     <string name="horizon">Horizon height</string>
     <string name="hue">Hue</string>
     <string name="icons_credit">Icons</string>
-    <string name="icons_credit_sub">Material Symbols by Google (Apache 2.0)</string>
+    <string name="icons_credit_sub">Lucide icons (ISC licence)</string>
     <string name="image_layer">Image</string>
     <string name="import_">Import</string>
     <string name="import_brush_failed">Couldn\'t read any brush from that file</string>
@@ -807,4 +807,10 @@
     <string name="ai_always_on">Always show the AI assistant</string>
     <string name="ai_always_on_hint">The AI head stays on the screen. Hold and drag it to move, pinch it to resize, tap it to chat.</string>
     <string name="ai_bubble_size">AI head size</string>
+    <string name="ai_status_ready">Online · ready to help</string>
+    <string name="ai_status_thinking">Thinking…</string>
+    <string name="ai_new_chat">New chat</string>
+    <string name="ai_chats">Chats</string>
+    <string name="ai_delete_chat">Delete this chat</string>
+    <string name="ai_delete_chat_q">Delete this chat and its messages?</string>
 </resources>
