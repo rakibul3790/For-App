@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RectF
 import android.view.Gravity
 import android.view.MotionEvent
@@ -13,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.TextView
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -36,6 +38,10 @@ class ReferenceWindow(
 ) {
     val card: LinearLayout = a.vbox()
     private val image = ImageView(a)
+    /** Post-v8 — the header labels, kept so their text size can shrink to fit
+     *  the panel width (see fitHeaderText()). */
+    private lateinit var titleTv: TextView
+    private lateinit var opTv: TextView
     /** The image as picked/loaded. [bmp] is the same image after flip/rotate. */
     private var base: Bitmap? = null
     private var bmp: Bitmap? = null
@@ -49,7 +55,8 @@ class ReferenceWindow(
         card.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(6))
         card.isClickable = true
         val head = a.hbox()
-        head.addView(a.label(a.getString(R.string.reference), 12f, C.TEXT, true), llp(0, WRAP, 1f).apply { leftMargin = a.dp(4) })
+        titleTv = a.label(a.getString(R.string.reference), 12f, C.TEXT, true).apply { maxLines = 1 }
+        head.addView(titleTv, llp(0, WRAP, 1f).apply { leftMargin = a.dp(4) })
         head.addView(IconButton(a, Icon.FLIP, null, 18).onClick { flip() }, llp(a.dp(30), a.dp(30)))
         head.addView(IconButton(a, Icon.ROTATE, null, 18).onClick { rotate() }, llp(a.dp(30), a.dp(30)))
         head.addView(IconButton(a, Icon.IMAGE, null, 18).onClick { a.pickReferenceImage() }, llp(a.dp(30), a.dp(30)))
@@ -58,7 +65,8 @@ class ReferenceWindow(
 
         // Opacity: the picture fades so the drawing underneath shows through.
         val opRow = a.hbox()
-        opRow.addView(a.label(a.getString(R.string.ref_opacity), 11f, C.TEXT2).apply { setPadding(a.dp(4), 0, a.dp(6), 0) }, llp(WRAP, WRAP))
+        opTv = a.label(a.getString(R.string.ref_opacity), 11f, C.TEXT2).apply { setPadding(a.dp(4), 0, a.dp(6), 0); maxLines = 1 }
+        opRow.addView(opTv, llp(WRAP, WRAP))
         val sb = SeekBar(a).apply {
             max = 100
             progress = (state.opacity * 100).roundToInt()
@@ -151,6 +159,41 @@ class ReferenceWindow(
             lp.topMargin = lp.topMargin.coerceIn(0, max(0, parent.height - lp.height))
             card.layoutParams = lp
         }
+        // Post-v8 — re-fit the header text whenever the card's size changes
+        // (resize drag, rotation, reopening) and once laid out.
+        card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitHeaderText() }
+        card.post { fitHeaderText() }
+    }
+
+    /** Post-v8 — the "Reference" title and "Opacity" label shrink to fit the
+     *  panel width as it narrows (single line, never wrap — the old layout
+     *  stacked "Reference" letter-by-letter when the panel got narrow) and
+     *  never grow past their normal size when the panel is dragged bigger:
+     *  text size = min(normal size, largest size that fits the current
+     *  panel width), floored at 6sp so the labels stay readable. */
+    private fun fitHeaderText() {
+        if (!::titleTv.isInitialized || !::opTv.isInitialized) return
+        val w = card.width
+        if (w <= 0) return
+        val sd = a.resources.displayMetrics.scaledDensity
+        fun fit(tv: TextView, normalSp: Float, availPx: Int): Float {
+            if (availPx <= 0) return normalSp
+            var size = normalSp
+            val paint = Paint(tv.paint)
+            while (size > 6f) {
+                paint.textSize = size * sd
+                if (paint.measureText(tv.text.toString()) <= availPx) break
+                size -= 0.5f
+            }
+            return size.coerceAtLeast(6f)
+        }
+        // Title: card padding (6dp each side) + its left margin (4dp) + the
+        // four 30dp header buttons (flip, rotate, image, close).
+        val titleAvail = w - a.dp(6 + 6 + 4) - 4 * a.dp(30)
+        titleTv.textSize = fit(titleTv, 12f, titleAvail)
+        // Opacity: card padding + the label's own padding + room for the slider.
+        val opAvail = w - a.dp(6 + 6 + 4 + 6) - a.dp(48)
+        opTv.textSize = fit(opTv, 11f, opAvail)
     }
 
     /** Scale of the last fit(), used as the reference for clamping pinch zoom. */

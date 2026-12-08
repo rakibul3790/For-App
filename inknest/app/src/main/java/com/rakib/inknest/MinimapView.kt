@@ -6,8 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import kotlin.math.max
 import kotlin.math.min
 
@@ -39,6 +41,25 @@ class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
         color = C.TEXT2; textSize = context.dp(11).toFloat()
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
+    /** Post-v8 fix round — the × that hides the minimap (top-right corner of
+     *  the caption strip) and the caption strip itself, which drags the whole
+     *  minimap to any position on screen. */
+    private val closePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = C.TEXT2; textSize = context.dp(16).toFloat()
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.RIGHT
+    }
+    /** Set by DrawActivity: hide the minimap (same as turning its toggle off)
+     *  and persist a dragged position (fractions of the available travel). */
+    var onClose: (() -> Unit)? = null
+    var onMoved: ((Float, Float) -> Unit)? = null
+    /** While the caption strip is being dragged, the view's position at the
+     *  start of the drag (in parent px) and the finger's raw position. */
+    private var moving = false
+    private var moveStartRawX = 0f
+    private var moveStartRawY = 0f
+    private var moveStartLeft = 0
+    private var moveStartTop = 0
     /** While dragging, the offset (in doc px) between the grabbed point and
      *  the viewport centre, so the viewport follows the finger 1:1 instead
      *  of jumping its centre under the finger. */
@@ -111,6 +132,8 @@ class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
             context.getString(R.string.minimap),
             context.dp(8).toFloat(), context.dp(14).toFloat(), captionPaint
         )
+        // Post-v8: the × that hides the minimap, top-right of the caption strip.
+        c.drawText("×", width - context.dp(8).toFloat(), context.dp(15).toFloat(), closePaint)
         layoutThumb()
         val b = thumb
         if (b != null) c.drawBitmap(b, null, thumbRect, thumbPaint)
@@ -126,11 +149,55 @@ class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
         }
     }
 
+    /** Available travel for the dragged minimap (parent size minus its
+     *  padding and this view's size): the same measure DrawActivity uses
+     *  when restoring a saved position, so a saved fraction lands back
+     *  exactly where it was dragged to. */
+    private fun travelW(): Int {
+        val p = parent as? View ?: return 0
+        return max(0, p.width - p.paddingLeft - p.paddingRight - width)
+    }
+    private fun travelH(): Int {
+        val p = parent as? View ?: return 0
+        return max(0, p.height - p.paddingTop - p.paddingBottom - height)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val d = canvas.doc ?: return true
+        // Post-v8: the caption strip is the minimap's own handle — its × hides
+        // it, dragging the strip moves the whole minimap. Touches on the
+        // thumbnail below still move the viewport, exactly as before.
+        val captionH = context.dp(22).toFloat()
+        val closeW = context.dp(28).toFloat()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (e.y <= captionH && e.x >= width - closeW) {
+                    onClose?.invoke()
+                    return true
+                }
+                if (e.y <= captionH) {
+                    // Anchor the view to its current on-screen position, then
+                    // drag it by margins (TOP|START) so it can go anywhere.
+                    val lp = layoutParams as? FrameLayout.LayoutParams
+                    if (lp != null) {
+                        // Margins count from the parent's padded content edge,
+                        // while left/top count from the parent's outer edge.
+                        val pv = parent as? View
+                        moveStartLeft = left - (pv?.paddingLeft ?: 0)
+                        moveStartTop = top - (pv?.paddingTop ?: 0)
+                        lp.gravity = Gravity.TOP or Gravity.START
+                        lp.leftMargin = moveStartLeft
+                        lp.topMargin = moveStartTop
+                        lp.bottomMargin = 0
+                        lp.rightMargin = 0
+                        layoutParams = lp
+                    }
+                    moveStartRawX = e.rawX
+                    moveStartRawY = e.rawY
+                    moving = true
+                    return true
+                }
                 val p = viewToDoc(e.x, e.y)
                 val vis = canvas.viewportDocRect()
                 grabDX = p[0] - vis.centerX()
@@ -140,6 +207,15 @@ class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
                 canvas.centerOnDocPoint(p[0], p[1])
             }
             MotionEvent.ACTION_MOVE -> {
+                if (moving) {
+                    val lp = layoutParams as? FrameLayout.LayoutParams ?: return true
+                    lp.leftMargin = (moveStartLeft + (e.rawX - moveStartRawX)).toInt()
+                        .coerceIn(0, travelW())
+                    lp.topMargin = (moveStartTop + (e.rawY - moveStartRawY)).toInt()
+                        .coerceIn(0, travelH())
+                    layoutParams = lp
+                    return true
+                }
                 if (!dragging) return true
                 val p = viewToDoc(e.x, e.y)
                 canvas.centerOnDocPoint(
@@ -147,7 +223,19 @@ class MinimapView(ctx: Context, private val canvas: CanvasView) : View(ctx) {
                     (p[1] - grabDY).coerceIn(0f, d.height.toFloat())
                 )
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (moving) {
+                    moving = false
+                    // Persist the position as a fraction of the available
+                    // travel, so it survives rotation / reopening.
+                    val lp = layoutParams as? FrameLayout.LayoutParams
+                    val fx = (lp?.leftMargin ?: left).toFloat() / max(1, travelW()).toFloat()
+                    val fy = (lp?.topMargin ?: top).toFloat() / max(1, travelH()).toFloat()
+                    onMoved?.invoke(fx.coerceIn(0f, 1f), fy.coerceIn(0f, 1f))
+                    return true
+                }
+                dragging = false
+            }
         }
         return true
     }

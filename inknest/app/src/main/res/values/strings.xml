@@ -182,7 +182,7 @@
     <string name="gesture_none">Nothing</string>
     <string name="gesture_quick_menu">Quick menu</string>
     <string name="minimap">Minimap</string>
-    <string name="minimap_hint">Small live overview of the whole canvas. Drag inside it to move around.</string>
+    <string name="minimap_hint">Small live overview of the whole canvas. Drag inside it to move around. Drag its title bar to move it anywhere, tap × to hide it.</string>
     <string name="quick_menu">Quick menu</string>
     <string name="quick_menu_hint">Hold a finger on the canvas to open it. Drag to an option and release to use it.</string>
     <string name="quick_colour">Colour</string>

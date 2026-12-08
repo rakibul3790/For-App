@@ -109,9 +109,19 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private var colorSetScrim: View? = null
     /** Throttle (ms) for the top-bar re-layout request in reconcileTopBar(). */
     private var lastTopBarTopFixAt = 0L
-    /** v8 step 2 — live zoom % (both top bars) and rotation angle (landscape bar). */
-    private var zoomLabel: TextView? = null
+    /** Post-v8 — the top bar no longer carries a live zoom % (see updateZoomLabel:
+     *  it is a transient pill below the bar now). The rotation angle (landscape
+     *  bar) is unchanged. */
     private var angleLabel: TextView? = null
+    /** Post-v8 — transient zoom % pill (top-right, just below the top bar) and
+     *  the last zoom % it showed, so panning does not re-show it. */
+    private lateinit var zoomToast: TextView
+    private val hideZoomToast = Runnable { if (::zoomToast.isInitialized) zoomToast.animate().alpha(0f).setDuration(250).start() }
+    private var lastZoomPct = -1
+    /** Post-v8 — throttles the transient "Saved" flash so autosaves while
+     *  drawing do not flash constantly (first save shows, then at most one
+     *  per 4 s). */
+    private var lastSavedFlashAt = 0L
     /** v8 step 3 — the "Colouring Mode: On" chip under the top bar, or null before buildChrome(). */
     private var colourChip: TextView? = null
     /** Live zoom % / current layer shown in the View panel (also in Settings). */
@@ -145,14 +155,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     private val hideFlash = Runnable { flashText.animate().alpha(0f).setDuration(250).start() }
     private val worker = Executors.newSingleThreadExecutor()
 
-    /** v8 step 1 — save-status indicator (top bar, portrait + landscape):
-     *  a small dot + short text showing whether the project is saved, saving
-     *  or failed to save. The bar is rebuilt by buildChrome(), so the views
-     *  are re-bound there and the stored state is re-applied. */
+    /** Post-v8 — save state is no longer shown permanently in the top bar
+     *  (the dot + "Saved" text are gone). A completed save flashes "Saved"
+     *  briefly instead; see setSaveStatus(). The bar is rebuilt by
+     *  buildChrome(), so the stored state is re-applied there. */
     private enum class SaveState { SAVED, SAVING, ERROR }
     private var saveState = SaveState.SAVED
-    private var saveDot: View? = null
-    private var saveLabel: TextView? = null
 
     var color: Int = 0
         private set
@@ -203,6 +211,7 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onDestroy() {
         handler.removeCallbacks(saveTask)
         handler.removeCallbacks(hideFlash)
+        handler.removeCallbacks(hideZoomToast)
         worker.shutdownNow()
         ProjectStore.saveErrorListener = null
         ProjectStore.saveDoneListener = null
@@ -412,6 +421,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
         ui.addView(flashText, flp(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = below + dp(4) })
 
+        // Post-v8 — transient zoom % pill: top-right corner, JUST BELOW the
+        // top bar (never inside it). Hidden until the zoom % changes.
+        zoomToast = label("", 12f, 0xFFFFFFFF.toInt(), true).apply {
+            background = rounded(0xEE2A2824.toInt(), dp(16).toFloat())
+            setPadding(dp(12), dp(6), dp(12), dp(6)); alpha = 0f
+        }
+        ui.addView(zoomToast, flp(WRAP, WRAP, Gravity.TOP or Gravity.END).apply { topMargin = below + dp(4); rightMargin = dp(10) })
+
         customBar = hbox().apply {
             background = rounded(C.ACCENT, dp(20).toFloat())
             elevation = dp(6).toFloat()
@@ -461,6 +478,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         updateUndoButtons()
         updateSidebar()
         updateTopBar()
+        // Post-v8 — seed the transient zoom pill's last-seen % so the rebuild
+        // itself does not flash it; it only appears on a real zoom change.
+        lastZoomPct = (canvas.currentScale() * 100).roundToInt()
         onViewChanged()
 
         // P1 — PORTRAIT TOP-BAR GUARD (the e899354 self-heal, extended): the
@@ -579,9 +599,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         prefs.topBarHidden = h
         updateTopBar()
         val below = belowTop()
-        for (v in listOf<View>(flashText, customBar, selBar)) {
+        val underBar = mutableListOf<View>(flashText, customBar, selBar)
+        if (::zoomToast.isInitialized) underBar.add(zoomToast)
+        for (v in underBar) {
             val lp = v.layoutParams as FrameLayout.LayoutParams
-            lp.topMargin = if (v === flashText) below + dp(4) else below
+            lp.topMargin = if (v === flashText || v === zoomToast) below + dp(4) else below
             v.layoutParams = lp
         }
         // v8 step 3 — the Colouring Mode chip sits just under the top bar too.
@@ -700,18 +722,18 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(8) })
-        bar.addView(buildSaveStatus(), llp(WRAP, WRAP))
-        // v8 step 2 — zoom controls (− / % / +) next to the save status, as in mockup A8.
-        bar.addView(buildZoomControl(), llp(WRAP, WRAP).apply { leftMargin = dp(6) })
+        // Post-v8 — the save status (green dot + "Saved") and the zoom cluster
+        // ("− 72% +") are gone from the top bar. In their place: the screen-
+        // rotate button, which used to live only in the landscape bar and in
+        // the View panel.
+        bar.addView(topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }, llp(bw, dp(42)))
 
         // An empty flexible spacer keeps the right-hand icons aligned.
         bar.addView(View(this), llp(0, WRAP, 1f))
 
-        // v8 step 2 — dark-mode toggle and share (mockup A8). The screen-rotate,
-        // Layers, View and Export buttons left this bar: with zoom + share it no
-        // longer fits in one row on a portrait phone. Nothing is lost — rotate is
-        // the Vertical-mode switch in the View panel, and Layers / View / Export
-        // are buttons at the top of the More panel. The landscape bar keeps them all.
+        // v8 step 2 — dark-mode toggle and share (mockup A8). Layers, View and
+        // Export left this bar long ago: they are buttons at the top of the
+        // More panel, and rotate is now the button next to Undo/Redo.
         val darkBtn = topIcon(Icon.DARK, R.string.dark_mode) { toggleDarkMode() }
         darkBtn.isOn = prefs.darkMode
         bar.addView(darkBtn, llp(bw, dp(42)))
@@ -772,16 +794,16 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         bar.addView(undoBtn, llp(bw, dp(42)))
         bar.addView(redoBtn, llp(bw, dp(42)))
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        bar.addView(buildSaveStatus(), llp(WRAP, WRAP).apply { leftMargin = dp(2); rightMargin = dp(2) })
+        // Post-v8 — the save status and the zoom cluster are gone from this bar
+        // too (same as portrait); the rotate button below stays.
         val rot = topIcon(Icon.SCREEN_ROTATE, if (prefs.verticalMode) R.string.vertical_off_btn else R.string.vertical_on_btn) { toggleVertical() }
         // P3: stateless, same as the portrait bar — neutral on page open.
         bar.addView(rot, llp(bw, dp(42)))
         bar.addView(buildToolsScroll(), llp(0, dp(44), 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
-        // v8 step 2 — zoom controls and the rotation angle (mockup B8, "− 100% +" and "15°").
-        // The tools scroller flexes, so on a narrow window it scrolls a little instead
-        // of pushing these off the bar. The dark toggle is not here — Settings and
-        // the portrait bar have it, and this row is already full.
-        bar.addView(buildZoomControl(), llp(WRAP, WRAP).apply { leftMargin = dp(4) })
+        // v8 step 2 — the rotation angle (mockup B8, "15°"). The tools scroller
+        // flexes, so on a narrow window it scrolls a little instead of pushing
+        // this off the bar. The dark toggle is not here — Settings and the
+        // portrait bar have it, and this row is already full.
         bar.addView(buildAngleControl(), llp(WRAP, WRAP).apply { leftMargin = dp(4) })
         bar.addView(View(this).apply { setBackgroundColor(C.STROKE) }, llp(1, dp(24)).apply { leftMargin = dp(4); rightMargin = dp(4) })
         gridBtn = IconButton(this, Icon.GRID, null, 23).onClick { togglePanel("grid") }
@@ -2028,65 +2050,43 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         }
     }
 
-    /** v8 step 1 — update the top-bar save indicator. Safe to call before the
-     *  bars exist (views are null until buildChrome()). */
+    /** Post-v8 — the save state is no longer shown permanently in the top
+     *  bar. A completed save flashes a transient "Saved" instead (throttled
+     *  so autosaves while drawing do not flash constantly); a failed save
+     *  flashes the error; "Saving" shows nothing. Safe to call before the
+     *  bars exist (flash() no-ops until buildChrome()). */
     private fun setSaveStatus(state: SaveState) {
         saveState = state
-        val dot = saveDot ?: return
-        val tv = saveLabel ?: return
-        val (dotColor, text) = when (state) {
-            SaveState.SAVED -> 0xFF4CAF50.toInt() to getString(R.string.saved)
-            SaveState.SAVING -> 0xFFFFA726.toInt() to getString(R.string.saving)
-            SaveState.ERROR -> 0xFFE53935.toInt() to getString(R.string.save_error)
+        when (state) {
+            SaveState.SAVED -> {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastSavedFlashAt >= 4000) {
+                    lastSavedFlashAt = now
+                    flash(getString(R.string.saved), 2500)
+                }
+            }
+            SaveState.ERROR -> flash(getString(R.string.save_error))
+            SaveState.SAVING -> Unit
         }
-        dot.background = rounded(dotColor, dp(4).toFloat())
-        tv.text = text
-    }
-
-    /** v8 step 1 — the save-status chip for the top bar: a small coloured dot
-     *  + short text. Rebuilt with the bar, so it re-reads the stored state. */
-    private fun buildSaveStatus(): View {
-        val row = hbox()
-        val dot = View(this)
-        saveDot = dot
-        val tv = label("", 11f, C.TEXT2).apply { maxLines = 1 }
-        saveLabel = tv
-        row.addView(dot, llp(dp(8), dp(8)))
-        row.addView(tv, llp(WRAP, WRAP).apply { leftMargin = dp(4) })
-        setSaveStatus(saveState)
-        return row
     }
 
     // ------------------------------------------------------------ v8 step 2: zoom, rotation, share, dark mode
 
-    /** The "− 100% +" zoom cluster (mockup A8): −/+ step the zoom by 1.25×,
-     *  the % shows the live zoom level and updates as the user pinches. */
-    private fun buildZoomControl(): View {
-        val box = hbox()
-        box.background = rounded(C.SURFACE2, dp(14).toFloat())
-        box.setPadding(dp(2), dp(2), dp(2), dp(2))
-        fun step(text: String, tip: Int, f: () -> Unit): TextView =
-            label(text, 16f, C.TEXT, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(2), dp(8), dp(2))
-                contentDescription = getString(tip)
-                setOnClickListener { f() }
-            }
-        box.addView(step("−", R.string.zoom_out) { if (::canvas.isInitialized) canvas.setZoom(canvas.currentScale() / 1.25f) })
-        zoomLabel = label("", 12f, C.TEXT, true).apply {
-            gravity = Gravity.CENTER
-            minWidth = dp(34)
-            contentDescription = getString(R.string.zoom)
-        }
-        box.addView(zoomLabel)
-        box.addView(step("+", R.string.zoom_in) { if (::canvas.isInitialized) canvas.setZoom(canvas.currentScale() * 1.25f) })
-        updateZoomLabel()
-        return box
-    }
-
+    /** Post-v8 — the top bar no longer carries a "− 100% +" zoom cluster.
+     *  The live zoom % is a transient pill at the top-right, just below the
+     *  top bar: it appears only when the zoom % actually changes (panning or
+     *  rotating does not show it), updates on zoom in/out, and fades away
+     *  after ~1.5 s. Called from onViewChanged() on every view change. */
     private fun updateZoomLabel() {
-        if (!::canvas.isInitialized) return
-        zoomLabel?.text = "${(canvas.currentScale() * 100).roundToInt()}%"
+        if (!::canvas.isInitialized || !::zoomToast.isInitialized) return
+        val pct = (canvas.currentScale() * 100).roundToInt()
+        if (pct == lastZoomPct) return
+        lastZoomPct = pct
+        zoomToast.text = "$pct%"
+        zoomToast.animate().cancel()
+        zoomToast.alpha = 1f
+        handler.removeCallbacks(hideZoomToast)
+        handler.postDelayed(hideZoomToast, 1500)
     }
 
     /** The current canvas rotation angle (mockup B8, "15°"): tapping it opens
@@ -2205,13 +2205,17 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         scheduleSave()
     }
 
-    fun flash(text: String) {
+    fun flash(text: String) = flash(text, 1100)
+
+    /** A transient message in the middle under the top bar; it fades away by
+     *  itself after [durationMs]. Post-v8 the "Saved" notice uses 2500 ms. */
+    fun flash(text: String, durationMs: Long) {
         if (!::flashText.isInitialized) return
         flashText.text = text
         flashText.animate().cancel()
         flashText.alpha = 1f
         handler.removeCallbacks(hideFlash)
-        handler.postDelayed(hideFlash, 1100)
+        handler.postDelayed(hideFlash, durationMs)
     }
 
     private fun recordFrame() {
@@ -2652,10 +2656,15 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (::canvas.isInitialized) canvas.quickPieForwarder = null
     }
 
-    /** v8 step 7 — (re)build the minimap overlay for the current orientation
-     *  and the saved on/off setting. Portrait: bottom-left, above the bottom
-     *  pill. Landscape: the side opposite the tool strip. The view is sized
-     *  from the document's aspect ratio (112dp wide, at most 200dp tall). */
+    /** Post-v8 — (re)build the minimap overlay for the current orientation
+     *  and the saved on/off setting. OFF by default (Prefs.minimapShown).
+     *  Default spot — portrait: bottom-left, above the bottom pill;
+     *  landscape: the side opposite the tool strip — unless Rakib dragged it
+     *  somewhere else, in which case the saved position (a fraction of the
+     *  screen, Prefs.minimapX/Y) is restored. The view is sized from the
+     *  document's aspect ratio (112dp wide, at most 200dp tall). Its × hides
+     *  it (same as turning its toggle off); dragging its caption strip moves
+     *  it and persists the new spot. */
     private fun updateMinimap() {
         minimap?.let { ui.removeView(it) }
         minimap = null
@@ -2667,17 +2676,37 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // empty and taps mapped to the wrong place. Keep a usable minimum.
         val h = min(dp(200), dp(20) + (w * d.height.toFloat() / max(1, d.width)).toInt()).coerceAtLeast(dp(48))
         val mm = MinimapView(this, canvas)
+        mm.onClose = { prefs.minimapShown = false; updateMinimap() }
+        mm.onMoved = { fx, fy -> prefs.minimapX = fx; prefs.minimapY = fy }
         val vertical = prefs.verticalMode
-        val gravity = if (vertical) Gravity.BOTTOM or Gravity.START
+        val hasPos = prefs.minimapX >= 0f && prefs.minimapY >= 0f
+        val gravity = if (hasPos) Gravity.TOP or Gravity.START
+            else if (vertical) Gravity.BOTTOM or Gravity.START
             else Gravity.CENTER_VERTICAL or (if (prefs.leftHanded) Gravity.START else Gravity.END)
         val lp = flp(w, h, gravity).apply {
-            if (vertical) { bottomMargin = dp(78); leftMargin = dp(10); rightMargin = dp(10) }
-            else { leftMargin = dp(10); rightMargin = dp(10) }
+            if (!hasPos && vertical) { bottomMargin = dp(78); leftMargin = dp(10); rightMargin = dp(10) }
+            else if (!hasPos) { leftMargin = dp(10); rightMargin = dp(10) }
         }
         ui.addView(mm, lp)
         mm.visibility = if (uiHidden) View.GONE else View.VISIBLE
         minimap = mm
         mm.refreshThumb()
+        if (hasPos) {
+            // The saved spot is a fraction of the available travel, so apply
+            // it once laid out, when ui's size is known.
+            mm.post {
+                val m = minimap ?: return@post
+                if (m !== mm) return@post
+                val lp2 = m.layoutParams as? FrameLayout.LayoutParams ?: return@post
+                lp2.gravity = Gravity.TOP or Gravity.START
+                lp2.leftMargin = (prefs.minimapX * max(0, ui.width - ui.paddingLeft - ui.paddingRight - m.width)).toInt().coerceAtLeast(0)
+                lp2.topMargin = (prefs.minimapY * max(0, ui.height - ui.paddingTop - ui.paddingBottom - m.height)).toInt().coerceAtLeast(0)
+                lp2.bottomMargin = 0
+                lp2.rightMargin = 0
+                m.layoutParams = lp2
+            }
+            return
+        }
         // The portrait side column is centred on the same (left) edge: if the
         // minimap reaches up into it, shrink the minimap so it sits below the
         // column instead of overlapping it. The thumbnail letterboxes inside

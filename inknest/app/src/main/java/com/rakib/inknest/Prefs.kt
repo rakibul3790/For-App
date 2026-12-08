@@ -71,10 +71,20 @@ class Prefs(ctx: Context) {
         set(v) = put("quick_pie", v)
     fun quickPieActions(): List<QuickAction> =
         QuickActions.fromIds(quickPie.split(",").map { it.trim() }.filter { it.isNotEmpty() })
-    /** v8 step 7 — minimap on/off (toggle lives in the View panel). */
+    /** Post-v8 fix round — minimap on/off (toggles live in the View panel and
+     *  in Settings → Interface; the minimap's own × hides it too). OFF by
+     *  default: a fresh start shows no minimap until Rakib turns it on. */
     var minimapShown: Boolean
-        get() = sp.getBoolean("minimap_shown", true)
+        get() = sp.getBoolean("minimap_shown", false)
         set(v) = putB("minimap_shown", v)
+    /** Post-v8 fix round — the minimap's dragged position, as a fraction of
+     *  the drawing screen (0..1). -1 = never moved: use the default corner. */
+    var minimapX: Float
+        get() = fl("minimap_x", -1f, -1f, 1f)
+        set(v) { sp.edit().putFloat("minimap_x", v).apply() }
+    var minimapY: Float
+        get() = fl("minimap_y", -1f, -1f, 1f)
+        set(v) { sp.edit().putFloat("minimap_y", v).apply() }
     var leftHanded: Boolean
         get() = sp.getBoolean("left_handed", false)
         set(v) = putB("left_handed", v)

@@ -256,6 +256,9 @@ class SettingsActivity : BaseActivity() {
         }
         switchRow(ui, Icon.SWIPE, getString(R.string.left_handed), getString(R.string.left_handed_hint), prefs.leftHanded) { prefs.leftHanded = it }
         switchRow(ui, Icon.TUNE, getString(R.string.show_side_bar), getString(R.string.side_bar_hint), !prefs.sidebarHidden) { prefs.sidebarHidden = !it }
+        // Post-v8 — minimap on/off (off by default; the same toggle also lives
+        // in the drawing screen's View panel, and the minimap's own × hides it).
+        switchRow(ui, Icon.CANVAS, getString(R.string.minimap), getString(R.string.minimap_hint), prefs.minimapShown) { prefs.minimapShown = it }
 
         // Files
         val files = group(getString(R.string.files))
