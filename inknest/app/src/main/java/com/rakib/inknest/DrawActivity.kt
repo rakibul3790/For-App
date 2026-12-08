@@ -500,7 +500,10 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         // bottom pill; B8: right side in landscape).
         updateMinimap()
 
-        for (w in references) ui.addView(w.card)
+        // CHECK 3 — re-clamp every reference after re-adding it: a rotation
+        // to a narrower window can otherwise leave a card fully off-screen
+        // with no way to drag it back (see ReferenceWindow.reclamp()).
+        for (w in references) { ui.addView(w.card); w.reclamp() }
 
         applyCanvasSettings()
         canvas.tool = keepTool
@@ -552,6 +555,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             restoreBtn.visibility = View.VISIBLE
             bottomBar.visibility = View.GONE
             if (::zoomToast.isInitialized) zoomToast.visibility = View.GONE
+            // CHECK 3 — buildChrome() creates these two visible from their
+            // own state (custom-grid edit mode / floating selection), so a
+            // rebuild with hidden UI resurrected them too.
+            customBar.visibility = View.GONE
+            selBar.visibility = View.GONE
             for (w in references) w.card.visibility = View.GONE
         }
     }
@@ -861,7 +869,12 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         layersBtn = topIcon(Icon.LAYERS, R.string.layers) { togglePanel("layers") }
         bar.addView(layersBtn, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.FLIP, R.string.view) { togglePanel("view") }, llp(bw, dp(42)))
-        bar.addView(topIcon(Icon.EXPORT, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
+        // CHECK 3 — Export used to share the exact same EXPORT glyph as
+        // Share, so the bar showed two identical icons side by side. Export
+        // (save to a file) now uses the existing FILE document icon, while
+        // Share keeps the arrow-out-of-box glyph — both from Icons.kt, no
+        // new artwork needed.
+        bar.addView(topIcon(Icon.FILE, R.string.export) { togglePanel("export") }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.EXPORT, R.string.share) { shareImage() }, llp(bw, dp(42)))
         bar.addView(topIcon(Icon.MORE_V, R.string.more) { togglePanel("more") }, llp(bw, dp(42)))
         bar.addView(IconButton(this, Icon.ARROW_UP, null, 20).onClick { setTopHidden(true) }
@@ -1255,6 +1268,25 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
         if (!prefs.verticalMode) { topBar.visibility = if (h || prefs.topBarHidden) View.GONE else View.VISIBLE; updateTopBar() }
         else { bottomBar.visibility = vis; updateTopBar() } // updateTopBar() now reconciles the portrait bar too (visibility + translation + alpha)
         if (h) closePanel()
+        // CHECK 3 — the rest of the floating interface hid with the chrome,
+        // but these did not: an in-flight "Saved" flash lingered up to
+        // 2.5 s over the hidden UI, the selection bar stayed up while a
+        // selection was floating, the custom-grid bar stayed up in
+        // custom-grid edit mode, and the floating colour-set panel (with
+        // its full-screen scrim, added above even the restore button)
+        // stayed up with the strip's palette panel open.
+        if (h) {
+            if (::flashText.isInitialized) {
+                flashText.animate().cancel(); flashText.alpha = 0f
+                handler.removeCallbacks(hideFlash)
+            }
+            hideColorSetPanel()
+        }
+        // Restore each bar only if its own state still wants it shown.
+        if (::customBar.isInitialized) customBar.visibility =
+            if (h) View.GONE else if (::canvas.isInitialized && canvas.customGridEdit) View.VISIBLE else View.GONE
+        if (::selBar.isInitialized) selBar.visibility =
+            if (h) View.GONE else if (::canvas.isInitialized && canvas.floating != null) View.VISIBLE else View.GONE
         for (w in references) w.card.visibility = vis
         // v8 step 7 — the minimap hides with the rest of the interface.
         minimap?.visibility = vis
@@ -2292,6 +2324,11 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
      *  itself after [durationMs]. Post-v8 the "Saved" notice uses 2500 ms. */
     fun flash(text: String, durationMs: Long) {
         if (!::flashText.isInitialized) return
+        // CHECK 3 — a flash (autosave "Saved" included) must never appear
+        // over a hidden UI: flashText is not part of the chrome that
+        // setUiHidden() hides, so an autosave while drawing full-screen
+        // used to paint "Saved" on top of the hidden interface.
+        if (uiHidden) return
         flashText.text = text
         flashText.animate().cancel()
         flashText.alpha = 1f
@@ -2782,7 +2819,14 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
             if (!hasPos && vertical) { bottomMargin = dp(78); leftMargin = dp(10); rightMargin = dp(10) }
             else if (!hasPos) { leftMargin = dp(10); rightMargin = dp(10) }
         }
-        ui.addView(mm, lp)
+        // CHECK 3 — the minimap used to be added last, so it drew ABOVE an
+        // open panel: in portrait the panel is ~380dp wide (nearly full
+        // width) and the minimap sits bottom-left in the same band, so it
+        // covered the panel's left side and swallowed its touches. Insert
+        // it just below panelHost instead — everything else keeps its
+        // order (top bar / side bar above it, reference cards above all).
+        val panelIdx = if (::panelHost.isInitialized) ui.indexOfChild(panelHost) else -1
+        if (panelIdx >= 0) ui.addView(mm, panelIdx, lp) else ui.addView(mm, lp)
         // CHECK 2 — with a saved position the view starts at the top-left
         // (TOP|START, zero margins) until the post{} below lands it: keep it
         // INVISIBLE until then so it never flashes one frame in the corner
@@ -2837,7 +2881,9 @@ class DrawActivity : BaseActivity(), CanvasView.Listener {
     override fun onLayerBlocked() = flash(getString(R.string.layer_blocked))
 
     override fun onSelectionChanged(active: Boolean) {
-        selBar.visibility = if (active) View.VISIBLE else View.GONE
+        // CHECK 3 — a selection can still be made with the UI hidden (the
+        // canvas stays touchable); the bar must not pop up over it.
+        selBar.visibility = if (active && !uiHidden) View.VISIBLE else View.GONE
         syncWarpButton()
         if (active) { closePanel(); flash(getString(R.string.sel_move_hint)) }
         layersPanel?.refreshThumbs()

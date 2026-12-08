@@ -158,8 +158,21 @@ class ReferenceWindow(
         }
 
         parent.addView(card, lp)
-        // Clamp the starting position once laid out: the saved offset can start the card
-        // partly off-screen in split-screen / narrow windows.
+        reclamp()
+        // Post-v8 — re-fit the header text whenever the card's size changes
+        // (resize drag, rotation, reopening) and once laid out.
+        card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitHeaderText() }
+        card.post { fitHeaderText() }
+    }
+
+    /** CHECK 3 — re-clamp the card inside the parent once laid out. The
+     *  saved offset can start the card partly off-screen in split-screen /
+     *  narrow windows, and a rotation to a narrower window can push a card
+     *  that was reachable fully off-screen: its header is the only drag
+     *  handle, so an off-screen card was unreachable in-session except via
+     *  "Close all" (which deletes the saved image). buildChrome() calls
+     *  this after re-adding the cards, so every rebuild re-lands them. */
+    fun reclamp() {
         card.post {
             lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
             lp.topMargin = lp.topMargin.coerceIn(0, max(0, parent.height - lp.height))
@@ -170,10 +183,6 @@ class ReferenceWindow(
             lp.leftMargin = lp.leftMargin.coerceIn(0, max(0, parent.width - lp.width))
             card.layoutParams = lp
         }
-        // Post-v8 — re-fit the header text whenever the card's size changes
-        // (resize drag, rotation, reopening) and once laid out.
-        card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitHeaderText() }
-        card.post { fitHeaderText() }
     }
 
     /** Post-v8 — the "Reference" title and "Opacity" label shrink to fit the
